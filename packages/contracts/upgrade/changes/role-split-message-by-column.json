@@ -1,0 +1,8 @@
+{
+  "steps": [
+    {
+      "when": "a test or script that matches checkRoleSplit's control_update_whole message",
+      "do": "The message now reads 'grant it by column, never on the whole table: UPDATE (<columns>) is the set controlTableGrants grants, and an app that writes more columns adds them to it'. The check itself is unchanged: an app whose own writes name more columns of a control table grants those columns too."
+    }
+  ]
+}

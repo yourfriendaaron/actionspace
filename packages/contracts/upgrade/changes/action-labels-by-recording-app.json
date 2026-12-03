@@ -1,0 +1,8 @@
+{
+  "steps": [
+    {
+      "when": "a composition whose app definitions word actions named for a domain other than the app's own name (CAP-09: the prefix is the domain), such as an app named crm recording ir.* actions",
+      "do": "Nothing to change: the admin pages read an app definition's actionLabels for the rows that app recorded, whatever domain names the action, so those words show again. A kernel.* entry is still refused at declaration and never read."
+    }
+  ]
+}

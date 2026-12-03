@@ -1,0 +1,12 @@
+{
+  "exports": [
+    { "package": "@yourfriendaaron/design-system", "name": "RouteTransitions (./app)", "change": "changed" },
+    { "package": "@yourfriendaaron/design-system", "name": "Router (./app)", "change": "changed" }
+  ],
+  "steps": [
+    {
+      "when": "an app under RouteTransitions whose shell re-keys the screen on a path change (a <main> keyed by its tab rows), with a stand-in that scrolls, focuses or animates the re-keyed screen itself",
+      "do": "Delete the stand-in: the path last shown now lives in RouteTransitions, so a Router the re-key remounts scrolls to the top and focuses #main-content as a path change does, and its <ViewTransition> cross-fades the leaving and entering screen as a share at Carbon's $duration-fast-02."
+    }
+  ]
+}

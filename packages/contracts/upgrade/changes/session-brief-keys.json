@@ -1,0 +1,8 @@
+{
+  "steps": [
+    {
+      "when": "an adopter whose tracked .claude/settings.json SessionStart hook runs scripts/prime",
+      "do": "Replace its flags with --keys (\"$CLAUDE_PROJECT_DIR\"/scripts/prime --keys), so the brief lists memory keys instead of their bodies. The old caps still work; the brief and scripts/handoffs text update with the package."
+    }
+  ]
+}

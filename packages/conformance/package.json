@@ -1,0 +1,94 @@
+{
+  "name": "@yourfriendaaron/conformance",
+  "version": "0.0.0",
+  "description": "The conformance pack: lint rules, wire-shape schemas, the registry snapshot classifier, and layer boundaries.",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/yourfriendaaron/actionspace.git",
+    "directory": "packages/conformance"
+  },
+  "publishConfig": {
+    "registry": "https://npm.pkg.github.com"
+  },
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./app-declarations": {
+      "types": "./dist/discover-apps.d.ts",
+      "default": "./dist/discover-apps.js"
+    },
+    "./boundaries": {
+      "types": "./dist/boundaries/index.d.ts",
+      "default": "./dist/boundaries/index.js"
+    },
+    "./eslint": {
+      "types": "./dist/eslint/index.d.ts",
+      "default": "./dist/eslint/index.js"
+    },
+    "./schemas": {
+      "types": "./dist/schemas/index.d.ts",
+      "default": "./dist/schemas/index.js"
+    },
+    "./local-only-scripts": {
+      "types": "./dist/local-only-scripts.d.ts",
+      "default": "./dist/local-only-scripts.js"
+    },
+    "./screenshot-renderer": {
+      "types": "./dist/screenshot-renderer.d.ts",
+      "default": "./dist/screenshot-renderer.js"
+    },
+    "./fault-injection-coverage": {
+      "types": "./dist/fault-injection-coverage.d.ts",
+      "default": "./dist/fault-injection-coverage.js"
+    },
+    "./source-reach": {
+      "types": "./dist/source-reach.d.ts",
+      "default": "./dist/source-reach.js"
+    },
+    "./search-projection": {
+      "types": "./dist/search-projection.d.ts",
+      "default": "./dist/search-projection.js"
+    }
+  },
+  "bin": {
+    "enforcement-table": "./bin/enforcement-table.mjs",
+    "pr-guards": "./bin/pr-guards.mjs"
+  },
+  "files": [
+    "bin",
+    "dist",
+    "src"
+  ],
+  "engines": {
+    "node": ">=24.12"
+  },
+  "scripts": {
+    "build": "tsc --build",
+    "typecheck": "tsc --build"
+  },
+  "dependencies": {
+    "@typescript-eslint/eslint-plugin": "^8.69.0",
+    "@typescript-eslint/utils": "^8",
+    "eslint-plugin-react-hooks": "7.1.1"
+  },
+  "peerDependencies": {
+    "@typescript-eslint/parser": "^8.72.1",
+    "@yourfriendaaron/capability": "workspace:^",
+    "eslint": "^10.14.0",
+    "typescript": "^6.0.2",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@typescript-eslint/parser": "8.72.1",
+    "@typescript-eslint/rule-tester": "^8",
+    "@yourfriendaaron/capability": "workspace:*",
+    "dependency-cruiser": "^18",
+    "eslint": "10.14.0",
+    "typescript": "6.0.3",
+    "zod": "4.6.7"
+  }
+}

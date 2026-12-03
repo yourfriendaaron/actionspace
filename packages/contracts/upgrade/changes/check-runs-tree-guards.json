@@ -1,0 +1,22 @@
+{
+  "workflow_tools": [
+    {
+      "path": "templates/workflow/check",
+      "what": "the lint tier runs every pr-guards guard that reads only the tree and its diff (suppressions, lint-config, deploy-triggers, auto-confirm, supply-chain, destructive-scripts, agent-baseline, append-only-migrations), so a branch the gate would refuse fails when it is built, not when it lands; a package that knows only the first two runs those, saying so; re-copy it (scripts/drift --write)"
+    },
+    {
+      "path": "templates/workflow/test-check-guards.sh",
+      "what": "covers a destructive script failing the lint tier and a package that knows only the diff guards; its fixture repository states a release-age floor; re-copy it (scripts/drift --write)"
+    },
+    {
+      "path": "templates/workflow/README.md",
+      "what": "the check row names the guards the lint tier runs; re-copy it (scripts/drift --write)"
+    }
+  ],
+  "steps": [
+    {
+      "when": "a branch whose lint tier now fails on a pr-guards tree guard (a destructive script outside the safety wrapper, an unpinned action, a missing release-age floor)",
+      "do": "Fix what the finding names, as the gate would require at the pull request; the branch was already one ci refuses."
+    }
+  ]
+}

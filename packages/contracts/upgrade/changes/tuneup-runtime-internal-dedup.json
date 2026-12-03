@@ -1,0 +1,3 @@
+{
+  "none": "agent-runtime drops its unused @temporalio/activity dependency, and agent-runtime's fault-injection runner and the design system's timers each share one internal copy of code they already carried; no exported name, type or behaviour changes; an adopter does nothing."
+}

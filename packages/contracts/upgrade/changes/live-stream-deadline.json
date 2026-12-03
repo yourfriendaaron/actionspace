@@ -1,0 +1,7 @@
+{
+  "traps": [
+    {
+      "what": "From 7.0.0 to 7.2.0 the design-system live client's fetch (useLiveFetch) held one readTimeoutMs, 15 s by default, over the whole exchange, body included, so a streamed answer longer than that was cut off mid-stream, and raising readTimeoutMs on LiveProvider lengthened every read's hang with it. From this release the deadline bounds the wait for the response and each wait for the next body chunk: a stream that keeps sending runs to its end and one that stalls still fails. An app that raised readTimeoutMs or routed its streams around the live fetch for this goes back to the default and the live fetch."
+    }
+  ]
+}

@@ -1,0 +1,27 @@
+{
+  "exports": [
+    {
+      "package": "@yourfriendaaron/design-system",
+      "name": "CalendarProps (./calendar): optional layersLabel",
+      "change": "changed"
+    }
+  ],
+  "steps": [
+    {
+      "when": "an app that passes loading while it refetches the events of the dates already drawn (after a selection or a filter change)",
+      "do": "Nothing to do: the Calendar now keeps the grid and the last events it drew, marked aria-busy, until the new events arrive, instead of blanking to the skeleton, and it keeps them for the four ranges drawn most recently, so going back to one (month, week, month) holds it the same way. A wait for the skeleton after such a refetch in a test no longer resolves: wait for the new events instead. Other dates while loading still show the skeleton."
+    },
+    {
+      "when": "an app whose layers set no color (kinds of activity: email, meeting, call, note)",
+      "do": "Each layer now marks its events with a dot in the next of Carbon's fourteen categorical colours, in the order listed, and the legend shows that colour beside its label; past the fourteenth a layer takes none. Pass layersLabel (\"Activity\") when the legend is not a list of calendars. When any layer sets a color, no layer takes a category and nothing changes on screen."
+    },
+    {
+      "when": "an app or test that reads an event's spoken name or its text, on a calendar with layers or an event spanning weeks",
+      "do": "A layered event's name now carries its layer's label after its day and time, and the piece of an event that began in an earlier week shows \"From <Mon D>\" (\"From Nov 12\") where its time would be. Match on the title rather than the whole text."
+    },
+    {
+      "when": "an app or test that reads an event's title attribute, its hint, or the \"+N more\" link's text",
+      "do": "An event's hint (or its title) now shows at once in a Carbon tooltip on hover and on keyboard focus instead of the browser's delayed title tooltip, so no event and no \"+N more\" link carries a title attribute. A hint that differs from the title is said after the event's day and time in its name, and \"+N more\" is named \"+N more events\" (the words \"+N more\" stay what is seen). Read the name or hover the event instead of the title attribute. The tooltip sits on the side of the event it fits, or the roomier one cut to that room and scrolling, and closes on a window resize or when the grid draws other dates or events: hover again to see it."
+    }
+  ]
+}

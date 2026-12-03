@@ -1,0 +1,47 @@
+{
+  "steps": [
+    {
+      "when": "every kernel",
+      "do": "Deploy in the usual order: migrate, then the new release. migrateKernel applies 0031_identity_assertion_link.sql, which adds kernel.identity_assertion_link; the runtime role may read, insert and update it. With identityAssertion on, the grant now links each assistant account (the assertion's iss and sub) to the one kernel user it first signs in, primary-address matches included: that account never signs in anyone else, and a person holds one live account per issuer. A person who moves to a new assistant account is refused until an administrator ends their sessions (end_person_sessions), which releases the old link; the released account still signs in no one else. Links start empty, so every person's next presentation links the account they use today. Without identityAssertion nothing changes."
+    },
+    {
+      "when": "a kernel with identityAssertion whose people's assistant accounts use a mailbox alias, not the address they sign in to the kernel with",
+      "do": "Set identityAssertion.aliasDomains to the lower-case mail domains the aliases live in, and pass an accountDirectory that answers ownersOfAddress: createEntraAccountDirectory does, through Microsoft Graph with the User.Read.All permission account standing already uses; give it the Entra verifier's stableSubject when that is not the default tenant-and-object. Alias lookup is off unless aliasDomains is set. An address that matches no stored one, in an alias domain, is then looked up as an smtp proxy address: exactly one enabled account must hold it and that person must have signed in to the kernel once. A directory error or a lookup past 3 s answers 503 temporarily_unavailable, and the client retries. Prove it with one auto-connect by a person whose assistant account uses an alias."
+    }
+  ],
+  "exports": [
+    { "package": "@yourfriendaaron/kernel", "name": "IdentityAssertionConfig.aliasDomains, ALIAS_LOOKUP_DEADLINE_MS, checkAliasDomains, identityAssertionAliases (./protocol/identity-assertion)", "change": "added" },
+    { "package": "@yourfriendaaron/kernel", "name": "IdentityAssertionAccess.aliases, IdentityAssertionAliases (./protocol/token-types)", "change": "added" },
+    { "package": "@yourfriendaaron/kernel", "name": "AccountDirectory.ownersOfAddress, AddressOwner (./identity/account-standing)", "change": "added" },
+    { "package": "@yourfriendaaron/kernel", "name": "EntraAccountDirectoryConfig.stableSubject, GRAPH_ADDRESS_LOOKUP_TIMEOUT_MS (./adapters/entra/accounts)", "change": "added" },
+    { "package": "@yourfriendaaron/kernel", "name": "IdentityAssertionStore.link, LinkOutcome (./db/identity/identity-assertions)", "change": "added" },
+    { "package": "@yourfriendaaron/kernel", "name": "AccountStandingUnavailable (./protocol/token-issue): takes an optional description", "change": "changed" }
+  ],
+  "fixtures": [
+    {
+      "what": "A pinned list or count of the kernel migrations or tables sees 0031_identity_assertion_link.sql and kernel.identity_assertion_link.",
+      "grep": "0030_|kernel.identity_assertion_jti"
+    },
+    {
+      "what": "A hand-written IdentityAssertionStore needs link.",
+      "grep": "findUsersByEmail"
+    }
+  ],
+  "migrations": [
+    {
+      "package": "@yourfriendaaron/kernel",
+      "files": ["0031_identity_assertion_link.sql"],
+      "grants": "packages/kernel/migrations/role-split.sql gives kernel_runtime SELECT, INSERT and UPDATE on kernel.identity_assertion_link, and the operator and read-only roles nothing"
+    }
+  ],
+  "rule_meanings": [
+    {
+      "rule": "JWT-04",
+      "what": "an identity assertion's email may also name the person through an alias: in an alias domain the composition names, the one account the provider's directory says holds the address"
+    },
+    {
+      "rule": "JWT-16",
+      "what": "the identity-assertion grant looks an unmatched address in an alias domain up in the provider's directory, refuses with a retry when it does not answer, and keeps each assertion account linked to the one person it first signed in"
+    }
+  ]
+}

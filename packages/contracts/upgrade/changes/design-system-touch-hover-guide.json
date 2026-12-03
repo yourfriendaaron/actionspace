@@ -1,0 +1,18 @@
+{
+  "steps": [
+    {
+      "when": "an app with its own (hover: none) or touch rule for a Button's hover",
+      "do": "Remove the rule. Where the primary pointer cannot hover, a hovered Button of every kind (primary, secondary, tertiary, ghost, danger, danger tertiary, danger ghost) is now drawn at rest after a tap, focused or not and after a script hands focus back to it, while a mouse hover, the pressed (:active) fill, the keyboard's focus ring, a disabled Button and a selected icon Button stay as Carbon draws them (GUIDE.md \"Deviations\")."
+    },
+    {
+      "when": "an app that follows a step citing a GUIDE section",
+      "do": "Read it in the installed package: GUIDE.md now ships in @yourfriendaaron/design-system, at node_modules/@yourfriendaaron/design-system/GUIDE.md, holding every section an upgrade step cites."
+    }
+  ],
+  "fixtures": [
+    {
+      "what": "A screenshot or paint assertion taken on a touch screen after a tap on a Button now shows the Button at rest instead of in its hover fill (packages/design-system/_pointer-focus.scss).",
+      "grep": "\\.tap\\(|hasTouch"
+    }
+  ]
+}

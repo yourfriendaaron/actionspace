@@ -1,0 +1,65 @@
+# The test files that hold reads of the machine's clock with no fake timer and no
+# `// real time:` reason (eslint-hygiene.mjs beside it, `no-real-clock`):
+# `<count> <path>`, the unmarked reads the file may hold. A new read in a
+# listed file is past its count and reported; a file that drops a read is
+# reported until its count is lowered, and a file at 0 leaves the list.
+# eslint.config.js reads this file; packages/conformance/test/repo/eslint-hygiene.test.ts checks
+# every listed path exists. A read here is no flake on record: each builds a
+# timestamp, an expiry or a start for a clock the code under test also reads.
+1 packages/agent-runtime/test/agent-task.test.ts
+1 packages/agent-runtime/test/eval-loop.test.ts
+1 packages/agent-runtime/test/harness.test.ts
+1 packages/agent-runtime/test/journey/grant-watcher.test.ts
+1 packages/agent-runtime/test/journey/kernel.ts
+2 packages/agent-runtime/test/journey/lab-kernel.ts
+1 packages/agent-runtime/test/red-team/runner.ts
+1 packages/agent-runtime/test/sandbox-secret.test.ts
+1 packages/agent-runtime/test/support/fixture.ts
+1 packages/agent-runtime/test/support/learning-world.ts
+1 packages/agent-runtime/test/turn-bounds.test.ts
+4 packages/agent-runtime/test/worker-end.test.ts
+3 packages/agent-runtime/test/worker-task.test.ts
+1 packages/capability/test/agent-admission.test.ts
+1 packages/capability/test/auth-failure-logging.test.ts
+1 packages/capability/test/cross-surface.test.ts
+3 packages/capability/test/invoice-files.test.ts
+1 packages/capability/test/jwt-strictness.test.ts
+2 packages/capability/test/live/cross-domain-briefing.test.ts
+4 packages/capability/test/live/invoice-approval.test.ts
+2 packages/capability/test/live/metric-evaluation-job.test.ts
+1 packages/capability/test/live/metric-subscriptions.test.ts
+2 packages/capability/test/live/metrics-compose.ts
+1 packages/capability/test/live/metrics-dashboard-probe.ts
+3 packages/capability/test/live/metrics-journeys.test.ts
+1 packages/capability/test/live/metrics.test.ts
+3 packages/capability/test/live/runtime-pg-pipeline.test.ts
+2 packages/capability/test/mcp-real-transport.test.ts
+1 packages/capability/test/metrics-example.test.ts
+1 packages/capability/test/money-dispatch.test.ts
+1 packages/capability/test/now-line.test.ts
+1 packages/capability/test/test-tokens.test.ts
+1 packages/dev-stack/test/stand-in-identity-provider.test.ts
+2 packages/kernel-fixture/journeys/stack-process.ts
+2 packages/kernel-fixture/journeys/stack.ts
+1 packages/kernel-fixture/journeys/support.ts
+1 packages/kernel-fixture/test/composition.test.ts
+2 packages/kernel-fixture/test/live/machine-principals.test.ts
+3 packages/kernel-fixture/test/live/sign-in.test.ts
+3 packages/kernel-fixture/test/sign-in-journey.test.ts
+4 packages/kernel/test/client-metadata.test.ts
+2 packages/kernel/test/cloud-agents.test.ts
+2 packages/kernel/test/credential.test.ts
+1 packages/kernel/test/freeze-agents.test.ts
+1 packages/kernel/test/freeze-keys.test.ts
+7 packages/kernel/test/inbox-confirmation.test.ts
+13 packages/kernel/test/live/client-metadata.test.ts
+2 packages/kernel/test/live/cloud-agents.test.ts
+1 packages/kernel/test/live/displays.test.ts
+7 packages/kernel/test/machine-principals.test.ts
+7 packages/kernel/test/mandates.test.ts
+3 packages/runtime-pg/test/files.test.ts
+3 packages/runtime-pg/test/live/agent-tasks.test.ts
+1 packages/runtime-pg/test/live/change-marks.test.ts
+2 packages/runtime-pg/test/live/derived-erasure.test.ts
+1 packages/runtime-pg/test/live/notifications.test.ts
+1 packages/runtime-pg/test/metric-subscriptions.test.ts

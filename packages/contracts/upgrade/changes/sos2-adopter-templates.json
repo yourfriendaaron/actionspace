@@ -1,0 +1,46 @@
+{
+  "steps": [
+    {
+      "when": "every adopter that copied eslint.config.js, .dependency-cruiser.js or .gitignore from actionspace or test/canary",
+      "do": "Ignore both agent worktree roots, scripts/worktree.sh's .worktrees and Claude Code's .claude/worktrees: add \"**/.worktrees/**\" and \"**/.claude/worktrees/**\" to eslint.config.js's ignores, \\.worktrees|\\.claude/worktrees to .dependency-cruiser.js's options.exclude.path, and .worktrees and .claude/worktrees lines to .gitignore. An eslint . or depcruise over the primary checkout otherwise lints every worktree's whole tree."
+    },
+    {
+      "when": "every adopter whose vitest.config.ts sets maxWorkers without WF_WORKERS",
+      "do": "Cap maxWorkers at WF_WORKERS when it is set, as test/canary/vitest.config.ts does (the lower of half the threads and WF_WORKERS): scripts/check hands a tier that share of the machine's worker budget, and a runner that starts more oversubscribes the lanes checking beside it."
+    },
+    {
+      "when": "every adopter that pins its toolchain",
+      "do": "Optionally set WF_TOOLS in scripts/workflow.conf to <tool> <version> pairs (node 24.22.2 gh 2.83.0 gitleaks 8.30.1): adopter-gate then fails a candidate run infra on a tool missing or at another version, and fail on an .nvmrc or a ci.yml gitleaks install that disagrees with the pin."
+    },
+    {
+      "when": "every adopter that keeps a workflow tool as its own copy (WF_DRIFT_KEEP)",
+      "do": "Read the port lines upgrade-manifest apply prints after its scripts, upgrade-manifest: port <release> into <path> by hand, ...: each names a change to a template you keep, which drift no longer compares, to port into your copy."
+    }
+  ],
+  "workflow_tools": [
+    {
+      "path": "templates/workflow/regen",
+      "what": "re-sync: a run that changed nothing records its worktree tree, node version, arguments and WF_* settings under <git-common-dir>/regen, and a later run with the same inputs regenerates nothing; WF_REGEN_FORCE=1 runs it regardless"
+    },
+    {
+      "path": "templates/workflow/test-regen-merge.sh",
+      "what": "re-sync: covers the regen pass record"
+    },
+    {
+      "path": "templates/workflow/ci.yml",
+      "what": "re-copy: the workflow tool fixtures run at once (WF_CI_FIXTURE_JOBS, default the runner's threads), each printed in name order with its exit status and seconds, and the step names every one that failed"
+    },
+    {
+      "path": "templates/workflow/test-ci-route.sh",
+      "what": "re-sync: covers the parallel fixtures step"
+    },
+    {
+      "path": "templates/workflow/adopter-gate",
+      "what": "re-sync: a candidate run checks the WF_TOOLS pins, infra on a tool missing or at another version, fail on a malformed pin or an .nvmrc or ci.yml gitleaks install that disagrees"
+    },
+    {
+      "path": "templates/workflow/README.md",
+      "what": "re-copy: rows for WF_REGEN_FORCE, WF_CI_FIXTURE_JOBS and WF_TOOLS, and the regen pass record"
+    }
+  ]
+}

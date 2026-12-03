@@ -1,0 +1,139 @@
+{
+  "exports": [
+    {
+      "package": "@yourfriendaaron/design-system",
+      "name": "BarList",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/design-system",
+      "name": "FilterBar",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/design-system",
+      "name": "Sparkline",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/design-system",
+      "name": "MetricChart",
+      "change": "changed"
+    },
+    {
+      "package": "@yourfriendaaron/design-system",
+      "name": "StatTile",
+      "change": "changed"
+    },
+    {
+      "package": "@yourfriendaaron/design-system",
+      "name": "PageTemplate",
+      "change": "changed"
+    },
+    {
+      "package": "@yourfriendaaron/design-system",
+      "name": "AppHeader",
+      "change": "changed"
+    },
+    {
+      "package": "@yourfriendaaron/design-system",
+      "name": "KeyNumberStrip",
+      "change": "changed"
+    },
+    {
+      "package": "@yourfriendaaron/design-system",
+      "name": "METRIC_TONES",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/design-system",
+      "name": "MetricTone",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/design-system",
+      "name": "MetricFormat",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/design-system",
+      "name": "METRIC_CHART_KINDS",
+      "change": "changed"
+    },
+    {
+      "package": "@yourfriendaaron/design-system",
+      "name": "MetricChartProps",
+      "change": "changed"
+    },
+    {
+      "package": "@yourfriendaaron/design-system",
+      "name": "StatTileProps",
+      "change": "changed"
+    },
+    {
+      "package": "@yourfriendaaron/design-system",
+      "name": "METRIC_CHART_SIZES",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/design-system",
+      "name": "MetricChartSize",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/design-system",
+      "name": "MetricDimensionLabels.tone",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/design-system",
+      "name": "DashboardPanelCopy.href",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/design-system",
+      "name": "DashboardProps.titled",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/design-system",
+      "name": "KeyNumberStripProps",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/design-system",
+      "name": "AppliedFilter",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/design-system",
+      "name": "BarListItem",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/design-system",
+      "name": "BarListProps",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/design-system",
+      "name": "FilterBarProps",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/design-system",
+      "name": "SparklineProps",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/design-system/stories",
+      "name": "MINIMAL_PROPS",
+      "change": "changed"
+    }
+  ],
+  "traps": [
+    {
+      "what": "StatTile reads its change on one line as \"Up 12.2% vs $13.7M\" (the move as a percent, or as the amount when the previous value is 0) and right-aligns numbers in tabular figures; MetricChart takes kind, tone, format and size; packages/design-system/_pointer-focus.scss drops the pointer focus ring on the table expand button, and the batch action bar clips while inactive; PageTemplate draws its actions at one width, the widest label's; AppHeader wraps the brand name in a span that ends in an ellipsis when the header runs out of room; a KeyNumberStrip of six or more cells holds one row at 1280 px, with each cell's trend at its foot; BarList and a MetricChart status dimension refuse a tone outside METRIC_TONES; a condensed Grid inside a PageTemplate keeps the page's outer edges, so its tiles start where the title does. A test reading StatTile's change text or asserting the header's markup, or a visual baseline of a metric screen, a page's actions or an expandable DataTable, changes with it."
+    }
+  ]
+}

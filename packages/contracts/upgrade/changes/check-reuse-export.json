@@ -1,0 +1,18 @@
+{
+  "workflow_tools": [
+    {
+      "path": "templates/workflow/check",
+      "what": "with WF_CHECK_EXPORT set, copies each pass it records there, group-readable, and `--reuse <tier>` answers by exit status whether WF_CHECK_RECORDS holds a pass this clean checkout would record now at its commit, at most WF_CHECK_REUSE_MAX_AGE seconds (default a day) old: the question a ci runner on the landing's machine asks before running a tier; re-copy it, and set nothing to keep today's behaviour"
+    },
+    {
+      "path": "templates/workflow/test-check.sh",
+      "what": "covers the export and --reuse; re-copy it"
+    }
+  ],
+  "rule_meanings": [
+    {
+      "rule": "WF-18",
+      "what": "the required ci may accept a pass the landing recorded on the runner's own machine at the same clean tree and toolchain, instead of rerunning that tier; it runs the fixtures only when their paths change, always runs the security scans, and a nightly run on main runs every step in full"
+    }
+  ]
+}

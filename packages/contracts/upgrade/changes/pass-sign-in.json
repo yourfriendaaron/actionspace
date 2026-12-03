@@ -1,0 +1,14 @@
+{
+  "steps": [
+    {
+      "when": "an adopter that runs a pass (scripts/pass-browser)",
+      "do": "Set WF_PASS_SESSION_URL in scripts/workflow.conf to an app address that answers 2xx only to a signed-in session, and on each machine that runs a pass set WF_PASS_SIGN_IN in mise.local.toml (machine-local, never committed) to the fill broker command that signs the named test account in. scripts/pass-browser start runs it when status reads signed-in: no, with WF_PASS_PORT, WF_PASS_SESSION_URL, DISPLAY and WF_PASS_DISPLAY set, then reads status again; the director acts only for a step the broker names as its last line (a push approval, a CAPTCHA). A pass records no Playwright trace, HAR or video."
+    }
+  ],
+  "workflow_tools": [
+    {
+      "path": "scripts/pass-browser",
+      "what": "start runs WF_PASS_SIGN_IN when signed out and reports its failure line; run scripts/drift --write to take the new copy and its test."
+    }
+  ]
+}

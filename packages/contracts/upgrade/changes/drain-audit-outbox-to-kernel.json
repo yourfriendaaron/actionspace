@@ -1,0 +1,44 @@
+{
+  "exports": [
+    {
+      "package": "@yourfriendaaron/runtime-pg",
+      "name": "drainAuditOutboxToKernel",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/runtime-pg",
+      "name": "KernelAuditDrainOptions",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/runtime-pg",
+      "name": "KernelAuditDrainReport",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/conformance",
+      "name": "workspacePackages",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/conformance",
+      "name": "WorkspaceSource",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/conformance",
+      "name": "AuditDrainOptions.workspace",
+      "change": "added"
+    }
+  ],
+  "steps": [
+    {
+      "when": "an app whose audit drain job composes createPgAuditOutboxReader on RUNTIME_PG_TABLES.audit_outbox, createKernelAuditEmitter on <kernel issuer>/v1/audit/entries, createOutboxDrain and the reader's pruneDelivered",
+      "do": "Replace the composition with one call: drainAuditOutboxToKernel({ client, kernelIssuer, serviceToken, logger, now, deliveredRetentionSeconds }) from @yourfriendaaron/runtime-pg, passing the same drain-role client, the kernel's issuer (a trailing slash is dropped), the service token function, the logger, the clock if the job passed one, and the retention it pruned with; no contract names a default, so it is required. It returns the drain report with delivered_pruned, the rows pruned. The pool stays the job's to open and end. A drain that throws prunes nothing and rethrows, as the hand-written job did. A job that pruned with PruneBatchOptions, or posted to another path, keeps its own composition."
+    },
+    {
+      "when": "a repository whose apps share one drain composition in a workspace package",
+      "do": "The drain job at src/jobs/audit-drain.ts may call the shared package's function: checkAuditDrain (AUD-10) passes a job that calls drainAuditOutboxToKernel or createOutboxDrain, or references a name that reaches either through relative imports, export … from and named or namespace imports of a workspace package (one installed inside the repository, not from the store). A job that only imports such a function without referencing it, or reaches neither call, still fails, and so does a job that names createOutboxDrain without calling it."
+    }
+  ]
+}

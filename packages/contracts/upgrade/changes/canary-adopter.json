@@ -1,0 +1,3 @@
+{
+  "none": "Each release is installed from its packs into a reference adopter (scripts/canary.mjs, test/canary/) and must pass its lint, checkRepository, capability snapshot and unit tests before it merges; an adopter does nothing."
+}

@@ -1,0 +1,186 @@
+// The `layers` and `miniMonth` features' styles (lane D,
+// `research/calendar/FEATURES.md` "layers" and "miniMonth"), `@use`d by
+// `calendar.scss`. Their classes are `as-ds-calendar-layers__*` and
+// `as-ds-calendar-mini-month__*`. Both panels fit the 256 px rail and the
+// full width of a compact calendar's disclosure.
+
+@use '@carbon/react/scss/type';
+@use '@carbon/react/scss/spacing' as *;
+@use '@carbon/react/scss/motion' as *;
+
+// The legend: a group of checkboxes, each with its layer's swatch.
+.as-ds-calendar-layers {
+  min-inline-size: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.as-ds-calendar-layers__title {
+  @include type.type-style('heading-compact-01');
+
+  margin-block-end: $spacing-03;
+  padding: 0;
+  color: var(--cds-text-primary);
+}
+
+.as-ds-calendar-layers__list {
+  display: flex;
+  flex-direction: column;
+  gap: $spacing-02;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.as-ds-calendar-layers__item {
+  min-inline-size: 0;
+}
+
+.as-ds-calendar-layers__label {
+  display: inline-flex;
+  align-items: center;
+  gap: $spacing-03;
+  min-inline-size: 0;
+}
+
+// A swatch in the colour its layer's events take: the primary fill when it sets none.
+.as-ds-calendar-layers__swatch {
+  flex: none;
+  inline-size: $spacing-04;
+  block-size: $spacing-04;
+  border-radius: 2px;
+  background-color: var(--cds-button-primary);
+}
+
+@each $color in blue, cyan, teal, green, purple, magenta, red, gray {
+  .as-ds-calendar-layers__swatch--#{$color} {
+    background-color: var(--cds-tag-color-#{$color});
+  }
+}
+
+.as-ds-calendar-layers__name {
+  overflow-wrap: anywhere;
+}
+
+// Every layer hidden: what the grid's empty state means, and the way back.
+.as-ds-calendar-layers__note {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: $spacing-02 $spacing-03;
+  margin-block-start: $spacing-03;
+
+  p {
+    @include type.type-style('helper-text-01');
+
+    color: var(--cds-text-secondary);
+  }
+}
+
+// The small month: its title and steps, then seven columns of day buttons.
+.as-ds-calendar-mini-month {
+  inline-size: 100%;
+  max-inline-size: 20rem;
+}
+
+.as-ds-calendar-mini-month__header {
+  display: flex;
+  align-items: center;
+  gap: $spacing-01;
+}
+
+.as-ds-calendar-mini-month__title {
+  @include type.type-style('heading-compact-01');
+
+  flex: 1;
+  min-inline-size: 0;
+  color: var(--cds-text-primary);
+}
+
+.as-ds-calendar-mini-month__grid {
+  inline-size: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+
+  th {
+    @include type.type-style('label-01');
+
+    padding-block: $spacing-02;
+    color: var(--cds-text-secondary);
+    font-weight: 400;
+    text-align: center;
+  }
+
+  td {
+    padding: 1px 0;
+    text-align: center;
+  }
+}
+
+.as-ds-calendar-mini-month__day {
+  @include type.type-style('label-01');
+
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  inline-size: $spacing-07;
+  block-size: $spacing-07;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--cds-text-primary);
+  font: inherit;
+  cursor: pointer;
+
+  &:hover {
+    background-color: var(--cds-layer-hover-01);
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--cds-focus);
+    outline-offset: -2px;
+  }
+}
+
+.as-ds-calendar-mini-month__day--outside {
+  color: var(--cds-text-helper);
+}
+
+// On the drawn band, helper text falls under 4.5:1 in the light themes; secondary holds it.
+.as-ds-calendar-mini-month__day--outside.as-ds-calendar-mini-month__day--drawn {
+  color: var(--cds-text-secondary);
+}
+
+// The days the calendar draws: a band behind their numbers.
+.as-ds-calendar-mini-month__day--drawn {
+  background-color: var(--cds-highlight);
+
+  &:hover {
+    background-color: var(--cds-layer-selected-hover-01);
+  }
+}
+
+// The calendar's focused day: an edge, so it reads without colour.
+.as-ds-calendar-mini-month__day--focused {
+  box-shadow: inset 0 0 0 1px var(--cds-border-interactive);
+}
+
+.as-ds-calendar-mini-month__day--today,
+.as-ds-calendar-mini-month__day--today:hover {
+  background-color: var(--cds-button-primary);
+  color: var(--cds-text-on-color);
+  font-weight: 600;
+}
+
+.as-ds-calendar-mini-month__day--today:focus-visible {
+  outline-offset: 1px;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .as-ds-calendar-mini-month__day {
+    transition: background-color $duration-fast-01 motion(standard, productive);
+  }
+}

@@ -1,0 +1,14 @@
+{
+  "steps": [
+    {
+      "when": "an adopter that installs @yourfriendaaron/design-system or renders the kernel's screens",
+      "do": "Move @carbon/react to 1.120.0 or later and @carbon/styles to 1.119.0 or later, the Carbon the shipped baselines render on and the new peer floor. The design system's @carbon/charts-react moves to 1.27.27 with it."
+    }
+  ],
+  "fixtures": [
+    {
+      "what": "A screenshot baseline of text carrying a <sup> or <sub>, such as an AgentProse reply with a footnote reference, moves: @carbon/styles 1.119 draws a superscript raised and a subscript lowered where its reset held both on the baseline, and the line holding one grows by a few pixels, moving everything below it. A baseline of a MetricChart whose every value is zero moves: Carbon Charts 1.27.27 draws the zero series on the axis's baseline instead of at the middle of the plot.",
+      "grep": "<sup|<sub|\\[\\^"
+    }
+  ]
+}

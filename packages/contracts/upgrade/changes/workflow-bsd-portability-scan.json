@@ -1,0 +1,52 @@
+{
+  "workflow_tools": [
+    {
+      "path": "templates/workflow/test-prime.sh",
+      "what": "scans the shell scripts the manifest installs (an adopter's own scripts beside them are not read) for what macOS does not run: a GNU-only flag (readlink -f, date -d or +%N, stat -c, xargs -r, grep -P, sed -r, cp --reflink, find -printf, sort -V, base64 -w, head with a negative count, a mktemp template with text after its X's), timeout outside a fixture, a /proc read and a bash 4 feature (mapfile, ${x,,}, declare -A, &>>, |&, wait -n, [[ -v ]] and more). A line the same command retries after ||, a tested /proc path and a line marked # portable: <why> pass; the marked lines are counted. The sed -i, nice and paste -s guard reads the same installed files. Re-copy test-prime.sh (scripts/drift --write)"
+    },
+    {
+      "path": "templates/workflow/fixture-env.sh",
+      "what": "where PATH has no timeout (macOS), puts one first on PATH for the fixture and every stub it starts: Homebrew's gtimeout where installed, else a perl stand-in with GNU's exit statuses (124 past the time); fixture_timeout_shim names which. Re-copy fixture-env.sh (scripts/drift --write)"
+    },
+    {
+      "path": "templates/workflow/test-check.sh",
+      "what": "the racy-index case waits for the start of a second where date has no %N (BSD) instead of not waiting, and the exported copy's mode is read with stat -f %Lp where stat -c fails, so that case runs on macOS too; new cases run the memory floor and the load wait with stand-in sysctl and vm_stat and no /proc files; the two at-once cases pass either tier order, which a loaded machine can swap. Re-copy test-check.sh (scripts/drift --write)"
+    },
+    {
+      "path": "templates/workflow/test-pass-hold.sh",
+      "what": "the case of a take under timeout runs only under coreutils' own timeout, not the prelude's stand-in, whose process has another name. Re-copy test-pass-hold.sh (scripts/drift --write)"
+    },
+    {
+      "path": "templates/workflow/adopter-gate",
+      "what": "its /proc/loadavg read carries the # portable: reason test-prime.sh asks for; no behaviour change. Re-copy adopter-gate (scripts/drift --write)"
+    },
+    {
+      "path": "templates/workflow/check",
+      "what": "the memory floor and the load wait run on macOS: without /proc/meminfo (WF_CHECK_MEMINFO overrides the path) the default floor is an eighth of sysctl hw.memsize and the available memory the free, inactive and speculative pages of vm_stat; without /proc/pressure/cpu or /proc/loadavg the load is sysctl vm.loadavg's 1-minute figure. Linux reads /proc first, as before. Re-copy check (scripts/drift --write)"
+    },
+    {
+      "path": "templates/workflow/model-probe",
+      "what": "its /proc reads carry the # portable: reason test-prime.sh asks for; no behaviour change. Re-copy model-probe (scripts/drift --write)"
+    },
+    {
+      "path": "templates/workflow/pass-hold",
+      "what": "its /proc reads carry the # portable: reason test-prime.sh asks for; no behaviour change. Re-copy pass-hold (scripts/drift --write)"
+    },
+    {
+      "path": "templates/workflow/test-visual-docker.sh",
+      "what": "its stub's /proc path carries the # portable: reason test-prime.sh asks for; no behaviour change. Re-copy test-visual-docker.sh (scripts/drift --write)"
+    },
+    {
+      "path": "templates/workflow/test-worktree-prune.sh",
+      "what": "a case runs prune with no /proc (WF_WORKTREE_PROC) and a stand-in lsof: the worktree a process works under stays, the idle one goes. When prune keeps a removed lane's container, the case prints what prune said of that lane. Re-copy test-worktree-prune.sh (scripts/drift --write)"
+    },
+    {
+      "path": "templates/workflow/visual-docker.sh",
+      "what": "its in-container /proc read carries the # portable: reason test-prime.sh asks for; no behaviour change. Re-copy visual-docker.sh (scripts/drift --write)"
+    },
+    {
+      "path": "templates/workflow/worktree.sh",
+      "what": "prune keeps a worktree a live process works in on macOS too: without /proc (WF_WORKTREE_PROC overrides the root) it reads every process's working directory from lsof -a -d cwd -Fn, once a run, where it treated nothing as in use. Re-copy worktree.sh (scripts/drift --write)"
+    }
+  ]
+}

@@ -1,0 +1,20 @@
+{
+  "steps": [
+    {
+      "when": "an app that committed the notifications migration before 4.0",
+      "do": "Render renderNotificationsEnvelopeMigration({ schema }) from @yourfriendaaron/runtime-pg, in the schema its notifications migration used, and commit it as the app's next numbered migration: it adds envelope_id and agent_sub, the held status and held rows in idx_notifications_owed, so the table matches what renderNotificationsMigration renders today and the schema test passes. Do not edit the migration already applied. Then paste notificationTableGrants(...) into role-split.sql again: each staging domain's GRANT INSERT now names envelope_id and agent_sub, which the staging call always inserts. An app that hand-copied the ALTER from the metrics example's 0004_notification_envelopes.sql already holds the same statements and commits nothing new."
+    }
+  ],
+  "exports": [
+    {
+      "package": "@yourfriendaaron/runtime-pg",
+      "name": "renderNotificationsEnvelopeMigration",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/runtime-pg",
+      "name": "NOTIFICATIONS_ENVELOPE_MIGRATION_TEMPLATE",
+      "change": "added"
+    }
+  ]
+}

@@ -1,0 +1,14 @@
+{
+  "steps": [
+    {
+      "when": "an app whose UI bundle is served by a host or edge cache",
+      "do": "Make the host revalidate the page's HTML entry, its SPA fallback included, on every load (Cache-Control: no-cache, with no edge minimum TTL above 0), and keep previous builds' hashed assets served for at least 24 hours after a deploy (DSN-18a). contracts/guides/platform-adapters.md \"Hosting platform\" gives the way on Azure Static Web Apps, Blob behind Front Door, S3 behind CloudFront and Vercel; record yours in your platform adapter's new row."
+    }
+  ],
+  "rule_meanings": [
+    {
+      "rule": "DSN-18",
+      "what": "18a: the host revalidates a page's HTML on every load (neither the browser nor an edge cache answers without asking the origin) and serves previous builds' hashed assets for at least 24 hours after a deploy; it binds by its text, with no check in the core"
+    }
+  ]
+}

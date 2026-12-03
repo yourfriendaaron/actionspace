@@ -1,0 +1,16 @@
+{
+  "exports": [
+    { "package": "@yourfriendaaron/design-system", "name": "holdAnimation (./testing)", "change": "added" },
+    { "package": "@yourfriendaaron/design-system", "name": "HeldAnimation (./testing)", "change": "added" }
+  ],
+  "steps": [
+    {
+      "when": "an app with a unit test that fakes getAnimations on an element to see usePresence, Collapse, Toast, RecordModal or RecordSidePanel leaving (its own stand-in animation object with playState, timeline, effect and finished)",
+      "do": "In a test DOM with document.timeline and a global DocumentTimeline (happy-dom), delete the stand-in and import holdAnimation from @yourfriendaaron/design-system/testing: const exit = holdAnimation(element) before the render that closes it, then await exit.finish(), which ends the transition inside act. jsdom has neither, so there holdAnimation holds nothing: keep the stand-in, with a DocumentTimeline of its own, or move the test to happy-dom."
+    },
+    {
+      "when": "an app whose code reads usePresence's result as an object (presence.shown, presence.leaving) and silences or works around react-hooks/refs for it",
+      "do": "Destructure the result instead (const { mounted, shown, leaving, ref } = usePresence(value)) and drop the silencer: the lint takes an object whose member is passed as a JSX ref for a ref, whatever that member is named."
+    }
+  ]
+}

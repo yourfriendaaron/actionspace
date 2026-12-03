@@ -1,0 +1,3 @@
+{
+  "none": "runFaultInjection's row workers run workflows on the calling thread (debugMode, the 5 s deadlock timeout kept), so an app's WF-26 suites run about twice as fast with the same rows and results; templates/job-claim.test.ts holds each dispatch until the other tick is dispatching or done instead of sleeping 50 ms. An adopter's existing job-claim copy keeps passing, and a fresh copy overlaps its ticks at any machine speed. Nothing to change in an adopter."
+}

@@ -1,0 +1,92 @@
+{
+  "steps": [
+    {
+      "when": "an app that passes `theme` to mountApp",
+      "do": "Remove it, and any hook it called that follows prefers-color-scheme: mountApp no longer reads it (it is deprecated and still compiles). Every app now renders in the viewer's theme choice (ThemeChoiceProvider): it follows the device, and the Theme control every AppHeader carries, immediately before Sign out, sets Light or Dark, kept per browser in localStorage under actionspace.theme. The light and dark themes are themePair(designSystemConfig): white and g100 for the worked configuration."
+    },
+    {
+      "when": "an app that mounts through mountApp and renders in its product theme only",
+      "do": "Nothing to wire: it now serves the dark theme too, so look at its own screens in g100 (or its configured dark theme) and fix any colour of its own that is not a Carbon token (DSN-01, DSN-23)."
+    },
+    {
+      "when": "an app whose narrow-screen menu holds its tabs and Sign out, or whose header actions fill the bar at 320 px",
+      "do": "Leave the Theme control in the bar: AppHeader places it, 48 px wide, and it never moves into a menu. Check the bar still fits at 320 px with the app's own actions."
+    },
+    {
+      "when": "an adopter whose wordmark has a descender, so its lettering sits above the name's baseline in the header",
+      "do": "Name the descent: brand.logoDescent on AppHeader, and assets.logoDescent in the kernel's configureKernelSurfaces, both in px below the glyph baseline at the logo's 16 px height (from 0 to 8, kept to the half pixel; for an SVG, 16 x the units from the glyph baseline to the viewBox bottom / the viewBox height). The logo and the name then share one text baseline. Absent, they stay centred as boxes."
+    }
+  ],
+  "exports": [
+    {
+      "package": "@yourfriendaaron/design-system",
+      "name": "ThemeChoiceProvider",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/design-system",
+      "name": "ThemeChoiceProviderProps",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/design-system",
+      "name": "ThemeChoiceState",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/design-system",
+      "name": "ThemeChoice",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/design-system",
+      "name": "THEME_CHOICES",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/design-system",
+      "name": "THEME_CHOICE_LABELS",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/design-system",
+      "name": "THEME_CHOICE_STORAGE_KEY",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/design-system",
+      "name": "isThemeChoice",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/design-system",
+      "name": "useThemeChoice",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/design-system",
+      "name": "themePair",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/design-system",
+      "name": "AppHeaderProps",
+      "change": "changed"
+    },
+    {
+      "package": "@yourfriendaaron/design-system",
+      "name": "MountAppOptions",
+      "change": "changed"
+    },
+    {
+      "package": "@yourfriendaaron/kernel/surfaces/config",
+      "name": "KernelPageAssets.logoDescent, KernelLogo.descent",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/kernel/surfaces/page-theme",
+      "name": "PAGE_THEME_PATH, pageThemeForm, isPageThemeReturn",
+      "change": "added"
+    }
+  ]
+}

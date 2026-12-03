@@ -1,0 +1,8 @@
+{
+  "workflow_tools": [
+    {
+      "path": "templates/workflow/test-regen-merge.sh",
+      "what": "the surface record round trip takes a package directory only when its package.json names the @yourfriendaaron package, so leftover ignored build output under packages/<name>/dist no longer shadows the installed copy and fails the fixture; re-copy it (scripts/drift --write)"
+    }
+  ]
+}

@@ -1,0 +1,8 @@
+{
+  "steps": [
+    {
+      "when": "an app under RouteTransitions with its own stand-in rule that sizes ::view-transition-old or ::view-transition-new(.as-ds-route-change) (block-size: auto, object-fit: none, object-position: top left)",
+      "do": "Delete the stand-in rule: styles.scss now draws the old and new screens at their own size from the top left, under either motion preference, so neither stretches while the group resizes between a tall screen and a short one."
+    }
+  ]
+}

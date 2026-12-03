@@ -1,0 +1,18 @@
+{
+  "steps": [
+    {
+      "when": "an app on createWebSession",
+      "do": "Nothing to change in the app's code. POST /auth/logout now continues to the kernel's sign-out, so an app's Sign out ends every session: it still checks Origin, revokes the family and clears the cookie, then answers 200 with a short signed-out page whose meta refresh and plain link go to the kernel's /sign-out?after=<app>, built from kernel.dialUrl and the app name (a page, not a 303, because a browser refuses a form POST's cross-origin redirect under form-action 'self'). An app that relied on the 303 to / now lands on the kernel's sign-out and then wherever the kernel's chain ends, never back on its own /; a test that expected 303 expects 200 and that page, and a recorded header snapshot of the sign-out moves from a 303 with a location to a 200 text/html answer, as the core's test/canary/records/headers.json does. The kit also serves GET /auth/sign-out, where the kernel's single sign-out reaches each app: on an arrival from the app's own site (Sec-Fetch-Site same-origin or same-site) it revokes the family as POST /auth/logout does and answers 303 to the kernel's /sign-out?after=<app>; any other arrival is refused 403 and the session stands. The chain carries the app's kernel.app.name as after, so check that the app passed to createWebSession is that name: a different one ends the chain at this app and skips the apps after it. sign-in-journey's logout case now checks the signed-out page and the hop, and fails a sign-out POST answered with a redirect off the app's origin."
+    },
+    {
+      "when": "an app on createWebSession that serves its own GET /auth/sign-out (a page or form that posts to /auth/logout, as a workaround for the missing hop), or its own middleware that continues POST /auth/logout to the kernel's sign-out (a signed-out page that refreshes to /sign-out?after=<app>, such as a mountSignOut)",
+      "do": "Remove that route or middleware and its tests: the kit's mount now answers GET /auth/sign-out first, so the app's own handler no longer runs, and the kit's POST /auth/logout ends the session and continues to the kernel itself."
+    }
+  ],
+  "rule_meanings": [
+    {
+      "rule": "API-06",
+      "what": "a GET may revoke in one place: the single sign-out hop, GET /auth/sign-out, only on a same-origin or same-site arrival and redirecting only to the kernel's /sign-out"
+    }
+  ]
+}

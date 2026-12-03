@@ -1,0 +1,21 @@
+{
+  "exports": [
+    { "package": "@yourfriendaaron/design-system", "name": "RouteTransitions (./app)", "change": "added" },
+    { "package": "@yourfriendaaron/design-system", "name": "RouteTransitionsProps (./app)", "change": "added" },
+    { "package": "@yourfriendaaron/design-system", "name": "ROUTE_TRANSITION_TYPE (./app)", "change": "added" },
+    { "package": "@yourfriendaaron/design-system", "name": "Router (./app)", "change": "changed" },
+    { "package": "@yourfriendaaron/design-system", "name": "useLocation (./app)", "change": "changed" }
+  ],
+  "steps": [
+    {
+      "when": "an app that runs its navigations as React transitions with its own stand-in (a RouteTransitions or TransitionRouter wrapper, a useShownLocation hook, or its own <ViewTransition> around the Router and ::view-transition rules for it)",
+      "do": "Replace the stand-in with the package's: wrap the app header and the Router in <RouteTransitions> from @yourfriendaaron/design-system/app, read the location with useLocation instead of useShownLocation, and delete the stand-in's <ViewTransition> and its stylesheet rules. A path change now cross-fades the screen at Carbon's $duration-fast-02, a change of the query alone does not, and Back and Forward move the same way."
+    }
+  ],
+  "fixtures": [
+    {
+      "what": "Under RouteTransitions a navigation shows the new screen in a React transition, so it renders after the navigate call or click returns, and Back and Forward a task after popstate. A test reads the new screen with an assertion that retries (expect.poll, findBy, waitFor) or inside an awaited act; an app without RouteTransitions sees it at once as before.",
+      "grep": "RouteTransitions|TransitionRouter|useShownLocation"
+    }
+  ]
+}

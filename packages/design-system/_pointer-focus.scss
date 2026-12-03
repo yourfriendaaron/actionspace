@@ -1,0 +1,159 @@
+// A pointer act draws no focus ring; the keyboard keeps Carbon's (`DSN-29`).
+//
+// Carbon draws its ring on `:focus`, so a click, a tap, or a focus the app
+// moves right after one (the next row once one is removed, a panel's heading)
+// paints the same 2px ring that Tab does. The browser matches
+// `:focus-visible` for keyboard focus, for a text field however it is reached,
+// and for a programmatic move that follows a keyboard act, and not for a
+// pointer act on a button, tab, link, checkbox or row. Every rule below is
+// keyed on `:focus:not(:focus-visible)`, so Carbon's ring stays exactly as
+// Carbon draws it wherever `:focus-visible` holds (`WCAG 2.4.7`), and only the
+// pointer's copy of it goes.
+//
+// Carbon paints the ring three ways, and each has its rule here: an outline on
+// the control or one of its pseudo-elements (every control, an app's own
+// too); an outline or box-shadow on a sibling the focused input labels
+// (Checkbox, RadioButton, Toggle); and an inset box-shadow with a border
+// colour on the control itself (Button in every kind, DismissibleTag's close,
+// Modal's close, a DataTable row's expand button, ContentSwitcher, the AI label, the header's name, actions and
+// links, the danger menu items). The box-shadow and border resets name those
+// components alone, because others keep a box-shadow that is not focus (a
+// selected vertical tab's rule, a selected row's).
+//
+// `!important`: a pointer focus wins over every component's focus paint,
+// whatever its selector's weight. The classes are Carbon's, under the prefix
+// Carbon is configured with, and this partial is the design system's own
+// focus departure from Carbon, listed in `GUIDE.md` "Deviations" (`DSN-14`).
+// `styles.scss` uses it, so an app that imports the design system's stylesheet
+// has it; an app adds a ring of its own only on `:focus-visible`.
+@use '@carbon/react/scss/config' as config;
+@use '@carbon/react/scss/theme' as *;
+@use '@carbon/react/scss/components/button/tokens' as *;
+
+$p: config.$prefix;
+
+// Outline: on the control, its `::before` and its `::after`.
+:focus:not(:focus-visible),
+:focus:not(:focus-visible)::before,
+:focus:not(:focus-visible)::after {
+  outline: none !important;
+}
+
+// A ring on what the focused input labels. Toggle's `:active` copy of it goes
+// with the focus one; Space on a focused switch still draws it.
+.#{$p}--checkbox:focus:not(:focus-visible) + .#{$p}--checkbox-label::before,
+.#{$p}--radio-button:focus:not(:focus-visible) + .#{$p}--radio-button__label .#{$p}--radio-button__appearance,
+.#{$p}--toggle__button:not(:focus-visible) + .#{$p}--toggle__label .#{$p}--toggle__switch::after {
+  outline: none !important;
+}
+
+// An inset box-shadow and a border colour on the control. Every one of these
+// has a transparent border at rest but the tertiary kinds, whose rest paint
+// the next rules put back.
+.#{$p}--btn:focus:not(:focus-visible),
+.#{$p}--accordion__heading:focus:not(:focus-visible),
+.#{$p}--tag__close-icon:focus:not(:focus-visible),
+.#{$p}--modal-close:focus:not(:focus-visible),
+.#{$p}--table-expand__button:focus:not(:focus-visible),
+.#{$p}--header__action:focus:not(:focus-visible),
+a.#{$p}--header__name:focus:not(:focus-visible),
+a.#{$p}--header__menu-item:focus:not(:focus-visible),
+.#{$p}--menu-item--danger:focus:not(:focus-visible),
+.#{$p}--overflow-menu-options__option--danger .#{$p}--overflow-menu-options__btn:focus:not(:focus-visible) {
+  border-color: transparent !important;
+  box-shadow: none !important;
+}
+
+// The tertiary kinds are outlined at rest and filled on `:focus`, so a pointer
+// focus is drawn at rest: the border, no fill, the text in the border's
+// colour. A press keeps Carbon's `:active` fill. The hover fill comes back
+// only where the primary pointer hovers (`hover: hover`): a tap on a touch
+// screen leaves the button `:hover` until the next tap elsewhere, and Carbon's
+// `any-hover` would keep it filled there.
+.#{$p}--btn--tertiary:focus:not(:focus-visible):not(:active) {
+  border-color: $button-tertiary !important;
+  background-color: transparent !important;
+  color: $button-tertiary !important;
+}
+
+.#{$p}--btn--danger--tertiary:focus:not(:focus-visible):not(:active) {
+  border-color: $button-danger-secondary !important;
+  background-color: transparent !important;
+  color: $button-danger-secondary !important;
+}
+
+@media (hover: hover) {
+  .#{$p}--btn--tertiary:hover:focus:not(:focus-visible):not(:active) {
+    background-color: $button-tertiary-hover !important;
+    color: $text-inverse !important;
+  }
+
+  .#{$p}--btn--danger--tertiary:hover:focus:not(:focus-visible):not(:active) {
+    border-color: $button-danger-hover !important;
+    background-color: $button-danger-hover !important;
+    color: $text-on-color !important;
+  }
+}
+
+// A tap leaves every Button kind `:hover` until the next tap elsewhere, and
+// Carbon fills a hovered Button under `any-hover`, which a touch screen that
+// also reports a stylus, mouse or trackpad matches. Where the primary pointer
+// cannot hover (`hover: none`), a hovered Button is drawn at rest: its own
+// rest fill, and the tertiary kind's text in its border's colour. A mouse
+// hover where the primary pointer hovers, Carbon's `:active` fill and its keyboard ring are left as Carbon
+// draws them, and so are a disabled Button and a selected icon Button. The
+// tertiary kinds keep Carbon's fill while focused: the rules above draw a
+// pointer focus at rest, and the keyboard's is Carbon's.
+$-not-at-rest: ':active, :disabled, .#{$p}--btn--disabled, .#{$p}--btn--selected';
+
+@media (hover: none) {
+  @each $kind, $rest in (primary: $button-primary, secondary: $button-secondary, ghost: transparent, danger: $button-danger-primary, danger--ghost: transparent) {
+    .#{$p}--btn--#{$kind}:hover:not(#{$-not-at-rest}) {
+      background-color: $rest;
+    }
+  }
+
+  .#{$p}--btn--tertiary:hover:not(#{$-not-at-rest}, :focus) {
+    background-color: transparent;
+    color: $button-tertiary;
+  }
+
+  .#{$p}--btn--danger--tertiary:hover:not(#{$-not-at-rest}, :focus) {
+    background-color: transparent;
+  }
+}
+
+// The open header menu's button keeps its open state's side borders.
+.#{$p}--header__action--active:focus:not(:focus-visible) {
+  border-inline-color: $border-subtle !important;
+}
+
+// The AI label's button keeps its border at rest, which Carbon sets by kind:
+// one rule per rest rule of Carbon's, in Carbon's order, so each kind and size
+// lands on its own rest colour. The default and `inline-with-content` kinds
+// have `$border-inverse`, the bare `inline` kind transparent, and a hovered
+// `inline` label, of either kind, `$icon-secondary`.
+.#{$p}--ai-label__button:focus:not(:focus-visible) {
+  border-color: $border-inverse !important;
+  box-shadow: none !important;
+}
+
+.#{$p}--ai-label__button--inline:focus:not(:focus-visible) {
+  border-color: transparent !important;
+}
+
+.#{$p}--ai-label__button--inline-with-content:focus:not(:focus-visible) {
+  border-color: $border-inverse !important;
+}
+
+@media (any-hover: hover) {
+  .#{$p}--ai-label__button--inline:hover:focus:not(:focus-visible) {
+    border-color: $icon-secondary !important;
+  }
+}
+
+// ContentSwitcher draws its ring as a box-shadow on both pseudo-elements.
+.#{$p}--content-switcher-btn:focus:not(:focus-visible)::before,
+.#{$p}--content-switcher-btn:focus:not(:focus-visible)::after {
+  box-shadow: none !important;
+}

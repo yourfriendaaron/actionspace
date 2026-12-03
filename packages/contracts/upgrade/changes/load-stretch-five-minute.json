@@ -1,0 +1,8 @@
+{
+  "workflow_tools": [
+    {
+      "path": "templates/workflow/check",
+      "what": "a wall budget stretches by the higher of the 1- and 5-minute load averages over the hardware threads, not the 1-minute one alone, so a burst of other work that ended just before the judging still counts; re-copy it (scripts/drift --write)"
+    }
+  ]
+}

@@ -1,0 +1,3 @@
+{
+  "none": "scripts/land runs wf_land_proof after the tiers and before pr-guards when scripts/workflow.conf defines it: the trailers it prints are committed in an empty commit at the same tree, so every pass on record stands, and a non-zero exit stops the landing at check. A workflow.conf that defines no wf_land_proof lands as before; an adopter does nothing."
+}

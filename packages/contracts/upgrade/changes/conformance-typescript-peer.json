@@ -1,0 +1,3 @@
+{
+  "none": "@yourfriendaaron/conformance's typescript peer range is ^6.0.2, so an adopter on npm:@typescript/typescript6@^6.0.2, the alias actionspace pins, installs with no peer warning; an adopter does nothing."
+}

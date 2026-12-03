@@ -1,0 +1,86 @@
+{
+  "name": "@yourfriendaaron/kernel",
+  "version": "0.0.0",
+  "description": "The kernel's shared parts: prefixed ULIDs, its database interface and units of work over runtime-pg, the runtime stores and retention it runs on, the audit log, the identity store, the authorization protocol, the identity-provider port with its Entra adapter, the kernel's capabilities, its HTTP surface and admin pages, its composition from configuration with the database credential adapters, its operator commands, and its own migrations.",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/yourfriendaaron/actionspace.git",
+    "directory": "packages/kernel"
+  },
+  "publishConfig": {
+    "registry": "https://npm.pkg.github.com"
+  },
+  "type": "module",
+  "exports": {
+    "./admin.scss": "./styles/admin.scss",
+    "./*": {
+      "types": "./dist/*.d.ts",
+      "default": "./dist/*.js"
+    }
+  },
+  "files": [
+    "baseline",
+    "dist",
+    "migrations",
+    "styles",
+    "src"
+  ],
+  "engines": {
+    "node": ">=24.12"
+  },
+  "scripts": {
+    "build": "tsc --build",
+    "typecheck": "tsc --build",
+    "test": "vitest run --root ../.. --project test-node --project test-node-isolated packages/kernel/test/"
+  },
+  "peerDependencies": {
+    "@carbon/react": "^1.120.0",
+    "@carbon/styles": "^1.119.0",
+    "@yourfriendaaron/capability": "workspace:^",
+    "@yourfriendaaron/design-system": "workspace:^",
+    "hono": "^4.13.17",
+    "jose": "^6.2.15",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "zod": "^4.6.7"
+  },
+  "peerDependenciesMeta": {
+    "@carbon/react": {
+      "optional": true
+    },
+    "@carbon/styles": {
+      "optional": true
+    },
+    "@yourfriendaaron/design-system": {
+      "optional": true
+    },
+    "hono": {
+      "optional": true
+    },
+    "react": {
+      "optional": true
+    },
+    "react-dom": {
+      "optional": true
+    }
+  },
+  "dependencies": {
+    "@yourfriendaaron/runtime-pg": "workspace:^",
+    "pg": "^8.23.0"
+  },
+  "devDependencies": {
+    "@carbon/react": "1.120.0",
+    "@carbon/styles": "1.119.0",
+    "@types/pg": "^8.23.1",
+    "@types/react": "^19.3.0",
+    "@types/react-dom": "^19.3.0",
+    "@yourfriendaaron/capability": "workspace:*",
+    "@yourfriendaaron/design-system": "workspace:*",
+    "hono": "4.13.17",
+    "jose": "6.2.15",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "zod": "4.6.7"
+  }
+}

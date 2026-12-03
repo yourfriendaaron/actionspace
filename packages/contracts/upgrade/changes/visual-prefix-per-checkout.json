@@ -1,0 +1,28 @@
+{
+  "workflow_tools": [
+    {
+      "path": "templates/workflow/visual-docker.sh",
+      "what": "re-copy: the default WF_VISUAL_PREFIX is the primary checkout's directory name, a dash and the first 8 hex digits of the SHA-256 of its absolute path, so a same-named clone elsewhere no longer shares its volumes. The next visual run installs into the new volumes once; remove the old <basename>-* volumes with docker volume rm"
+    },
+    {
+      "path": "templates/workflow/pg.sh",
+      "what": "re-copy: the default WF_PG_PREFIX is the primary checkout's directory name, a dash and the first 8 hex digits of the SHA-256 of its real path, so a same-named clone elsewhere no longer shares its servers. The next pg run starts a new shared server once; remove the old <basename>-pg-shared container with docker rm -fv. A WF_PG_PREFIX in scripts/workflow.conf is unchanged, and every server it starts is labelled actionspace.checkout=<primary real path>, which rm, prune and the canary's sweep honour whatever the prefix; a server without the label (started before) is still judged by its name"
+    },
+    {
+      "path": "templates/workflow/worktree.sh",
+      "what": "re-copy: prune reads the same default WF_PG_PREFIX as pg.sh, so it no longer removes a same-named clone's <prefix>-pg-fresh-<lane> servers, and it keeps any server labelled actionspace.checkout for another checkout (logged as kept), whatever the prefix"
+    },
+    {
+      "path": "templates/workflow/test-pg.sh",
+      "what": "re-copy: asserts the per-checkout default prefix and the checkout label"
+    },
+    {
+      "path": "templates/workflow/test-worktree-prune.sh",
+      "what": "re-copy: asserts the per-checkout default prefix and that prune leaves a same-named or same-prefix checkout's labelled fresh server alone"
+    },
+    {
+      "path": "templates/workflow/test-visual-docker.sh",
+      "what": "re-copy: asserts the per-checkout default prefix and that two checkouts with one directory name get different prefixes"
+    }
+  ]
+}

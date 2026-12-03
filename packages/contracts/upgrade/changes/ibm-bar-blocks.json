@@ -1,0 +1,74 @@
+{
+  "exports": [
+    {
+      "package": "@yourfriendaaron/design-system",
+      "name": "PageTemplate",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/design-system",
+      "name": "PAGE_SECONDARY_ACTIONS_MAX",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/design-system",
+      "name": "KeyNumberStrip",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/design-system",
+      "name": "TitledTile",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/design-system",
+      "name": "Dashboard",
+      "change": "changed"
+    },
+    {
+      "package": "@yourfriendaaron/design-system",
+      "name": "StatTile",
+      "change": "changed"
+    },
+    {
+      "package": "@yourfriendaaron/design-system",
+      "name": "MetricChart",
+      "change": "changed"
+    },
+    {
+      "package": "@yourfriendaaron/design-system",
+      "name": "PageAction",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/design-system",
+      "name": "PageCrumb",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/design-system",
+      "name": "PageStatus",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/design-system",
+      "name": "PageTab",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/design-system",
+      "name": "PageTemplateProps",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/design-system",
+      "name": "TitledTileProps",
+      "change": "added"
+    }
+  ],
+  "traps": [
+    {
+      "what": "Dashboard now leads with its tiles as one KeyNumberStrip and lays its charts and tables two to a row as TitledTiles, so panels no longer render in declared order across views; StatTile shows its label above the number (a link when href is given) and MetricChart sits in a TitledTile 16rem high. A test reading panel order or StatTile text order, or a visual baseline of a metric screen, changes with it. Inside a PageTemplate, pass titled={false} to Dashboard."
+    }
+  ]
+}

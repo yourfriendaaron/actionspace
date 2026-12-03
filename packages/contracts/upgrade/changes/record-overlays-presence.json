@@ -1,0 +1,46 @@
+{
+  "exports": [
+    { "package": "@yourfriendaaron/design-system", "name": "usePresence", "change": "added" },
+    { "package": "@yourfriendaaron/design-system", "name": "Presence", "change": "added" },
+    { "package": "@yourfriendaaron/design-system", "name": "PresenceOptions", "change": "added" },
+    { "package": "@yourfriendaaron/design-system", "name": "RecordModal", "change": "added" },
+    { "package": "@yourfriendaaron/design-system", "name": "RecordModalProps", "change": "added" },
+    { "package": "@yourfriendaaron/design-system", "name": "RecordSidePanel", "change": "added" },
+    { "package": "@yourfriendaaron/design-system", "name": "RecordSidePanelProps", "change": "added" },
+    { "package": "@yourfriendaaron/design-system/stories", "name": "MINIMAL_PROPS", "change": "changed" },
+    { "package": "@yourfriendaaron/design-system/stories", "name": "ComponentExport", "change": "changed" },
+    {
+      "package": "@yourfriendaaron/design-system",
+      "name": "baselines/overlays-recordmodal--open-on-a-record--<theme>.png and baselines/overlays-recordsidepanel--open-on-a-record--<theme>.png (white, g10, g100)",
+      "change": "added"
+    }
+  ],
+  "steps": [
+    {
+      "when": "an app that opens a Carbon Modal or a side panel for a record (a row's details, an edit form)",
+      "do": "Render it as RecordModal, or RecordSidePanel, with value set to the record and null to close it, the heading and body read from the record, in place of mounting a Modal with open already true and unmounting it on close: the overlay then runs Carbon's enter and keeps the last record drawn, inert, through its $duration-moderate-02 exit. packages/design-system/GUIDE.md \"Deviations\" says what each takes."
+    },
+    {
+      "when": "an app that holds its own stand-in for overlay presence (a useModalPresence, usePresence or useHeld of its own, or any hook that keeps a closing overlay mounted or delays its open by a commit)",
+      "do": "Delete the stand-in and its tests, and import usePresence, RecordModal and RecordSidePanel from @yourfriendaaron/design-system in their place: usePresence(value) returns mounted, shown, leaving, the value to render and the ref of the element whose transitions the exit waits out. Keep any browser spec that opens and closes the overlay: it now proves the package's."
+    },
+    {
+      "when": "an app with a design-system export battery or a visual gate",
+      "do": "Nothing to write: MINIMAL_PROPS carries RecordModal and RecordSidePanel, and their shipped stories and baselines arrive with the bump. Copy the new overlays-* baselines from baselinesDirectory on the bump, as for every shipped story."
+    }
+  ],
+  "fixtures": [
+    {
+      "what": "A local overlay presence stand-in, now usePresence, RecordModal and RecordSidePanel in the package root: import them in its place.",
+      "grep": "useModalPresence|function usePresence|function useHeld"
+    }
+  ],
+  "traps": [
+    {
+      "what": "Under prefers-reduced-motion: reduce, styles.scss (its new _presence.scss) now also holds still the exit fade and lift Carbon's modal keeps under that preference, so a Carbon Modal leaves in one frame there; a spec that waited on that exit finds nothing to wait for."
+    },
+    {
+      "what": "An export battery that asserts the exact list of component exports gains RecordModal and RecordSidePanel."
+    }
+  ]
+}

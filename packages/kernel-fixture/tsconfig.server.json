@@ -1,0 +1,21 @@
+{
+  "$schema": "https://json.schemastore.org/tsconfig",
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "rootDir": ".",
+    "outDir": "dist/server",
+    "tsBuildInfoFile": "dist/server/.tsbuildinfo",
+    "composite": false,
+    "declaration": false,
+    "declarationMap": false,
+    "sourceMap": false
+  },
+  "include": [
+    "src/**/*.ts",
+    "test/fixture-google.ts",
+    "test/start-kernel.ts",
+    "journeys/constants.ts",
+    "journeys/stack.ts",
+    "journeys/start.ts"
+  ]
+}

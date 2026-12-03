@@ -1,0 +1,11 @@
+{
+  "exports": [
+    { "package": "@yourfriendaaron/capability", "name": "fixtureUiBuild (./testing)", "change": "added" }
+  ],
+  "steps": [
+    {
+      "when": "an app whose tests load a page `renderShellHtml` draws (the sign-in journey's callback, refresh_on_load, single_flight, outage and logout cases do) in a run that has not built the UI",
+      "do": "Pass `distDir: fixtureUiBuild()` (`@yourfriendaaron/capability/testing`) to the composition the test builds, as the journey template now does: it is a temp directory holding one `app.<12 hex>.js` and one `app.<12 hex>.css`, removed when the process exits. The app's page mount takes `distDir` and defaults it to `uiDistDir(<the app's directory URL>)`. Without it `renderShellHtml` throws naming `buildAppUi` and those pages answer 500. Delete a local stand-in build that does the same."
+    }
+  ]
+}

@@ -1,0 +1,13 @@
+{
+  "fixtures": [
+    {
+      "what": "The live client's fetch sends one request for identical same-origin GETs in flight at once (same URL, same headers, Accept among them), and each caller gets its own copy of the answer. A test that asks the same read twice at once through client.fetch, or through an API client or useResource over it, and counts the calls its fake fetch saw now sees one. A read asked after a write through client.fetch answers waits until that write's change read answers, so a test that counts calls right after a write sees the read only once the change read is answered.",
+      "grep": "\\.fetch\\.mock\\.calls|toHaveBeenCalledTimes"
+    }
+  ],
+  "traps": [
+    {
+      "what": "An app that wraps the live client's inner fetch to send each read once (its own in-flight read sharing, held behind the change read after a write) should delete that wrapper and pass its fetch to createLiveClient or LiveProvider directly: the client shares those reads itself, orders them against its own writes and change reads, and a wrapper beneath it only repeats that work on the client's internals."
+    }
+  ]
+}

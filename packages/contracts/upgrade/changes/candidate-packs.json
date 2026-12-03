@@ -1,0 +1,34 @@
+{
+  "steps": [
+    {
+      "when": "every adopter",
+      "do": "Re-copy the adopt skill where it is copied rather than linked (templates/skills/adopt/SKILL.md): it gains a candidate mode for 'try the candidate', 'prove it on <actionspace branch>' or an actionspace defect the adopter finds. The fix is proven on this repository's tiers before it lands upstream (WF-13d): `node <actionspace worktree>/packages/contracts/bin/candidate.mjs install <actionspace worktree>`, with the registry token in its environment, packs that tree into the self-ignoring .actionspace-candidate/ at the checkout's root, stamped 0.0.0+candidate.<commit>, and points every @yourfriendaaron package at its pack through marked lines in pnpm-workspace.yaml, uncommitted; `pnpm exec actionspace-candidate restore` puts the published pins back and removes the round's pass records and visual node_modules volumes. Re-copy scripts/drift, .githooks/pre-commit and their tests (`sh scripts/drift --write`)."
+    }
+  ],
+  "goes_red": [
+    {
+      "id": "checkSupplyChainConfig",
+      "kind": "conformance",
+      "what": "pr-guards' supply-chain guard refuses a pnpm-workspace.yaml that overrides a @yourfriendaaron package to a file: or link: source (WF-13d): a tree left on candidate packs no longer lands",
+      "silencer": "none: run `actionspace-candidate restore` and commit the published pins"
+    }
+  ],
+  "workflow_tools": [
+    {
+      "path": "templates/workflow/drift",
+      "what": "reads a line ending `# actionspace-candidate` as the candidate's, not drift, says so (`candidate: <path> points <n> package(s) at candidate packs`), also for a path WF_DRIFT_KEEP keeps, and keeps those lines under `overrides:` on --write; re-copy it"
+    },
+    {
+      "path": "templates/workflow/test-drift.sh",
+      "what": "covers the candidate lines; re-copy it"
+    },
+    {
+      "path": "templates/workflow/pre-commit",
+      "what": "while candidate packs are installed, the regen check leaves the uncommitted pnpm-workspace.yaml and pnpm-lock.yaml out instead of skipping, and never stages them; re-copy it"
+    },
+    {
+      "path": "templates/workflow/test-pre-commit.sh",
+      "what": "covers the candidate case; re-copy it"
+    }
+  ]
+}

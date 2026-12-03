@@ -1,0 +1,14 @@
+{
+  "steps": [
+    {
+      "when": "every app whose pages are not live yet",
+      "do": "Wire live pages as the new-app runsheet's \"The change read\" and \"Live pages\" give: register defineListChanges over the change-mark store bound as ports.changeMarks, watching each listable type the pages show (a type whose change timing is sensitive stays out of watch and is named in SECURITY.md); mount LiveProvider for a TanStack Query app, or drive createLiveClient through its LiveQueryClient slice for any other data layer; send every request through the layer's fetch; and meet DSN-18a on the host."
+    }
+  ],
+  "rule_meanings": [
+    {
+      "rule": "DSN-18",
+      "what": "binds every SPA, not only a TanStack Query one: a TanStack Query app stays current through LiveProvider and any other data layer through createLiveClient and its LiveQueryClient slice"
+    }
+  ]
+}

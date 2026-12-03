@@ -1,0 +1,15 @@
+{
+  "exports": [
+    {
+      "package": "@yourfriendaaron/conformance",
+      "name": "./speedometer-reporter (SpeedometerReporter, SpeedometerRecord)",
+      "change": "removed"
+    }
+  ],
+  "steps": [
+    {
+      "when": "an adopter whose vitest config imports @yourfriendaaron/conformance/speedometer-reporter",
+      "do": "Delete the import and drop new SpeedometerReporter() from test.reporters, leaving [\"default\"] or your other reporters: @yourfriendaaron/conformance no longer ships the ./speedometer-reporter export, so the config fails to load until it goes. Where you want the same per-run timings, run the suite under the speedometer instead: speedometer run -- <cmd> {junit}, which collects them from the run's JUnit file."
+    }
+  ]
+}

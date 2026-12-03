@@ -1,0 +1,8 @@
+{
+  "workflow_tools": [
+    {
+      "path": "templates/workflow/check",
+      "what": "each tier that runs prints how long it waited for its locks and budget slots (`check: running <tier> at tree <t> after <n>s waiting for its locks and slots`) and how long it took (`check: <tier> passed at tree <t> in <n>s — recorded`, `failed at tree <t> in <n>s`); a script that matches the old lines whole needs the new ones. Re-copy check and test-check.sh (scripts/drift --write)"
+    }
+  ]
+}

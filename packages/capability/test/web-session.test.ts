@@ -1,0 +1,684 @@
+/**
+ * The web sign-in kit (`IDN-09` 9b), driven over HTTP on a Hono app against
+ * the fake kernel: the spec's journey cases 1-11 and the cookie's size.
+ *
+ * SECURITY: case 10 holds every code, `state`, verifier and token the fake
+ * issued or received to no log line or response body, and the verifier to no
+ * URL.
+ */
+import { randomBytes } from "node:crypto";
+import { Hono } from "hono";
+import { describe, expect, it } from "vitest";
+import { problemDetails, statusFor, InvalidToken } from "../src/index.js";
+import { captureLogger, createTestTokens, fakeKernelOAuth } from "../src/testing.js";
+import type { FakeKernelFault } from "../src/testing.js";
+import { openEnvelope, sealEnvelope } from "../src/surfaces/web-session/envelope.js";
+import { createWebSession } from "../src/surfaces/web-session/index.js";
+
+const ORIGIN = "https://app.test";
+const SESSION = "__Host-demo_session";
+const FLOW = "__Host-demo_signin";
+const DEADLINE_MS = 300;
+const DOCUMENT = { accept: "text/html", "sec-fetch-dest": "document" };
+const API = { accept: "application/json", "sec-fetch-dest": "empty" };
+
+interface Seen {
+  readonly status: number;
+  readonly location: string | null;
+  readonly cacheControl: string | null;
+  readonly contentType: string | null;
+  readonly setCookies: readonly string[];
+  readonly body: string;
+  readonly dueIn: string | null;
+}
+
+function world(overrides: { fetch?: typeof globalThis.fetch } = {}) {
+  let clock = Date.parse("2026-11-06T09:00:00Z");
+  const now = (): number => clock;
+  const fake = fakeKernelOAuth({ now });
+  const log = captureLogger();
+  const key = randomBytes(32);
+
+  /** One copy of the app on a host: its own kit instance, the shared key, kernel and clock. */
+  const hostCopy = (): Hono => {
+    const kit = createWebSession({
+      app: "demo",
+      origin: ORIGIN,
+      redirectUri: `${ORIGIN}/auth/callback`,
+      kernel: { dialUrl: fake.dialUrl, clientId: fake.clientId, clientSecret: fake.clientSecret, resource: fake.resource, scopes: ["demo.read"] },
+      key,
+      tokenDeadlineMs: DEADLINE_MS,
+      logger: log,
+      fetch: overrides.fetch ?? fake.fetch,
+      now,
+    });
+    const app = new Hono();
+    app.use(kit.middleware());
+    kit.mount(app);
+    const page = async (c: Parameters<typeof kit.authenticate>[0]) => {
+      const ctx = await kit.authenticate(c, (token) => fake.verify(token));
+      return c.html(`<p>signed in as ${ctx.principal.sub}</p>`);
+    };
+    app.get("/", page);
+    app.get("/deep/path", page);
+    app.get("/assets/:file", (c) => c.body("export {};", 200, { "content-type": "text/javascript", "cache-control": "public, max-age=31536000, immutable" }));
+    app.get("/api/me", async (c) => {
+      const ctx = await kit.authenticate(c, (token) => fake.verify(token));
+      return c.json({ sub: ctx.principal.sub });
+    });
+    // Any other path is a signed-in page too, so a hostile request path reaches the kit's answers.
+    app.get("*", page);
+    app.onError((err, c) =>
+      c.body(JSON.stringify(problemDetails({ err, correlation_id: "cor_test", typeBaseUri: `${ORIGIN}/errors` })), statusFor(err) as 500, {
+        "content-type": "application/problem+json",
+      }),
+    );
+    return app;
+  };
+  const primary = hostCopy();
+
+  const seen: Seen[] = [];
+  const urls: string[] = [];
+
+  /** A browser's cookie jar: the newest value per name, a `Max-Age=0` line deletes. */
+  class Browser {
+    readonly jar = new Map<string, string>();
+    constructor(readonly host: Hono) {}
+    /** The same cookies; `host` sends its requests to another copy of the app. */
+    copy(host: Hono = this.host): Browser {
+      const twin = new Browser(host);
+      for (const [name, value] of this.jar) twin.jar.set(name, value);
+      return twin;
+    }
+    async request(path: string, init: { method?: string; headers?: Record<string, string> } = {}): Promise<Seen> {
+      urls.push(path);
+      const cookie = [...this.jar].map(([name, value]) => `${name}=${value}`).join("; ");
+      const response = await this.host.request(`${ORIGIN}${path}`, {
+        method: init.method ?? "GET",
+        headers: { ...DOCUMENT, ...(init.headers ?? {}), ...(cookie === "" ? {} : { cookie }) },
+      });
+      const result: Seen = {
+        status: response.status,
+        location: response.headers.get("location"),
+        cacheControl: response.headers.get("cache-control"),
+        contentType: response.headers.get("content-type"),
+        setCookies: response.headers.getSetCookie(),
+        body: await response.text(),
+        dueIn: response.headers.get("x-session-due-in"),
+      };
+      if (result.location !== null) urls.push(result.location);
+      seen.push(result);
+      for (const line of result.setCookies) {
+        const [pair = ""] = line.split(";");
+        const at = pair.indexOf("=");
+        const name = pair.slice(0, at);
+        if (/Max-Age=0(;|$)/.test(line)) this.jar.delete(name);
+        else this.jar.set(name, pair.slice(at + 1));
+      }
+      return result;
+    }
+    /**
+     * Sign-in start to callback answer, the person approving at the kernel.
+     * `scope` stands in for what the kernel grants, so a person holding none
+     * of the app's scopes can sign in.
+     */
+    async signIn(returnTo = "/", scope?: string): Promise<Seen> {
+      const start = await this.request(`/auth/login?return_to=${encodeURIComponent(returnTo)}`);
+      const authorize = new URL(start.location ?? "");
+      if (scope !== undefined) authorize.searchParams.set("scope", scope);
+      const back = new URL(fake.approve(authorize.toString()));
+      urls.push(back.toString());
+      return this.request(`${back.pathname}${back.search}`);
+    }
+  }
+
+  return {
+    fake,
+    log,
+    seen,
+    urls,
+    key,
+    hostCopy,
+    browser: () => new Browser(primary),
+    advance(ms: number) {
+      clock += ms;
+    },
+  };
+}
+
+const FIFTEEN_MINUTES = 15 * 60 * 1000;
+
+function cookieNamed(lines: readonly string[], name: string): string | undefined {
+  return lines.find((line) => line.startsWith(`${name}=`));
+}
+
+function clears(lines: readonly string[], name: string): boolean {
+  return lines.some((line) => line.startsWith(`${name}=;`) && /Max-Age=0(;|$)/.test(line));
+}
+
+describe("web sign-in kit", () => {
+  it("1. start redirects to authorize with S256, state and resource, under a __Host- Lax flow cookie", async () => {
+    const w = world();
+    const start = await w.browser().request("/auth/login");
+    expect(start.status).toBe(302);
+    const location = new URL(start.location ?? "");
+    expect(`${location.origin}${location.pathname}`).toBe("https://kernel.test/authorize");
+    expect(location.searchParams.get("code_challenge_method")).toBe("S256");
+    expect(location.searchParams.get("code_challenge")).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    expect(location.searchParams.get("state")).toMatch(/^[A-Za-z0-9_-]{20,}$/);
+    expect(location.searchParams.get("resource")).toBe(w.fake.resource);
+    expect(location.searchParams.get("redirect_uri")).toBe(`${ORIGIN}/auth/callback`);
+    expect(location.searchParams.has("code_verifier")).toBe(false);
+
+    const flow = cookieNamed(start.setCookies, FLOW);
+    expect(flow).toBeDefined();
+    const attributes = (flow ?? "").split(";").map((part) => part.trim());
+    expect(attributes).toEqual(expect.arrayContaining(["Path=/", "HttpOnly", "Secure", "SameSite=Lax"]));
+
+    // Of everything the kernel issued or received, the verifier and the tokens
+    // included, only the code and the state ride a URL.
+    await w.browser().signIn();
+    expect(w.fake.calls().authorizationCode).toBe(1);
+    for (const secret of w.fake.secrets()) {
+      for (const url of w.urls.filter((u) => u.includes(secret))) {
+        const params = new URL(url, ORIGIN).searchParams;
+        expect([params.get("code"), params.get("state")]).toContain(secret);
+      }
+    }
+  });
+
+  it.each(["//x", "https://x", "/\\x", "/auth/callback", "/%61uth/callback", "/%E0%A4%A", "/.//evil.test/x", "/..//evil.test/x", "/a/..//evil.test/x", "/.%2F/evil.test/x", "/%2F/evil.test/x", "/%5C/evil.test/x", "/auth/%2E%2E%2Fx"])("2. return_to %s lands on /", async (returnTo) => {
+    const w = world();
+    const callback = await w.browser().signIn(returnTo);
+    expect(callback.status).toBe(302);
+    expect(callback.location).toBe("/");
+  });
+
+  it("2. a flow sealed with an off-site return_to still lands on /", async () => {
+    const w = world();
+    const browser = w.browser();
+    const start = await browser.request("/auth/login?return_to=%2F");
+    const at = Date.parse("2026-11-06T09:00:00Z");
+    const flow = openEnvelope(w.key, "flow", browser.jar.get(FLOW), at, ["state", "verifier", "return_to"] as const);
+    if (flow === undefined) throw new Error("no flow cookie");
+    browser.jar.set(FLOW, sealEnvelope(w.key, "flow", { state: flow.state, verifier: flow.verifier, return_to: "//evil.test/x" }, at, 600));
+    const back = new URL(w.fake.approve(start.location ?? ""));
+    const callback = await browser.request(`${back.pathname}${back.search}`);
+    expect(callback.status).toBe(302);
+    expect(callback.location).toBe("/");
+  });
+
+  it("3. the callback lands on the exact deep path, sets the session and clears the flow cookie", async () => {
+    const w = world();
+    const browser = w.browser();
+    const callback = await browser.signIn("/deep/path?q=1");
+    expect(callback.status).toBe(302);
+    expect(callback.location).toBe("/deep/path?q=1");
+    const session = cookieNamed(callback.setCookies, SESSION) ?? "";
+    expect(session.split(";").map((part) => part.trim())).toEqual(
+      expect.arrayContaining(["Path=/", "HttpOnly", "Secure", "SameSite=Lax"]),
+    );
+    expect(clears(callback.setCookies, FLOW)).toBe(true);
+    expect(session.length).toBeLessThan(4096);
+
+    const landed = await browser.request("/deep/path?q=1");
+    expect(landed.status).toBe(200);
+    expect(landed.body).toContain("usr_fake");
+  });
+
+  it("4. a forged state is refused with zero token calls", async () => {
+    const w = world();
+    const browser = w.browser();
+    const start = await browser.request("/auth/login");
+    const back = new URL(w.fake.approve(start.location ?? ""));
+    back.searchParams.set("state", "forged-state-value");
+    const callback = await browser.request(`${back.pathname}${back.search}`);
+    expect(w.fake.calls().authorizationCode).toBe(0);
+    expect(cookieNamed(callback.setCookies, SESSION)).toBeUndefined();
+    expect(callback.status).toBe(200);
+    expect(callback.contentType).toContain("text/html");
+  });
+
+  it("5. a stale callback: signed out gets a 200 sign-in page, signed in a 302 to /", async () => {
+    const w = world();
+    const signedOut = await w.browser().request("/auth/callback?code=old&state=old");
+    expect(signedOut.status).toBe(200);
+    expect(signedOut.contentType).toContain("text/html");
+    expect(signedOut.body).toContain('href="/auth/login');
+
+    const browser = w.browser();
+    const start = await browser.request("/auth/login");
+    const back = new URL(w.fake.approve(start.location ?? ""));
+    await browser.request(`${back.pathname}${back.search}`);
+    const replayed = await browser.request(`${back.pathname}${back.search}`);
+    expect(replayed.status).toBe(302);
+    expect(replayed.location).toBe("/");
+  });
+
+  it("6. a refresh due on GET / and on an asset delivers Set-Cookie with private, and the next refresh succeeds", async () => {
+    const w = world();
+    const browser = w.browser();
+    await browser.signIn();
+
+    w.advance(FIFTEEN_MINUTES);
+    const home = await browser.request("/");
+    expect(home.status).toBe(200);
+    expect(cookieNamed(home.setCookies, SESSION)).toBeDefined();
+    expect(home.cacheControl).toMatch(/\bprivate\b/);
+    expect(w.fake.calls().refresh).toBe(1);
+
+    w.advance(FIFTEEN_MINUTES);
+    const asset = await browser.request("/assets/app.3f9a1c.js", { headers: { accept: "*/*", "sec-fetch-dest": "script" } });
+    expect(asset.status).toBe(200);
+    expect(cookieNamed(asset.setCookies, SESSION)).toBeDefined();
+    expect(asset.cacheControl).toMatch(/\bprivate\b/);
+    expect(asset.cacheControl).not.toMatch(/\bpublic\b/);
+    expect(w.fake.calls().refresh).toBe(2);
+
+    w.advance(FIFTEEN_MINUTES);
+    const next = await browser.request("/");
+    expect(next.status).toBe(200);
+    expect(w.fake.calls().refresh).toBe(3);
+    expect(w.fake.revokedFamilies()).toBe(0);
+  });
+
+  it("7. eight concurrent requests at expiry make one token call and all carry one newest envelope", async () => {
+    const w = world();
+    const browser = w.browser();
+    await browser.signIn();
+    w.advance(FIFTEEN_MINUTES);
+
+    const answers = await Promise.all(Array.from({ length: 8 }, () => browser.copy().request("/")));
+    expect(w.fake.calls().refresh).toBe(1);
+    expect(answers.map((answer) => answer.status)).toEqual(Array(8).fill(200));
+    const envelopes = new Set(answers.map((answer) => cookieNamed(answer.setCookies, SESSION)));
+    expect(envelopes.size).toBe(1);
+    expect([...envelopes][0]).toBeDefined();
+  });
+
+  it("7. within ten seconds of a rotation, the retired token is served the current session with no kernel call", async () => {
+    const w = world();
+    const browser = w.browser();
+    await browser.signIn();
+    const behind = browser.copy();
+    w.advance(FIFTEEN_MINUTES);
+    const refreshed = await browser.request("/");
+    w.advance(5_000);
+    const late = await behind.request("/");
+    expect(late.status).toBe(200);
+    expect(w.fake.calls().refresh).toBe(1);
+    expect(cookieNamed(late.setCookies, SESSION)).toBe(cookieNamed(refreshed.setCookies, SESSION));
+  });
+
+  it.each<FakeKernelFault>(["server_error", "stall", "invalid_client", "network", "unparseable"])(
+    "8. a kernel %s answers 503 within the deadline plus 1 s and keeps the cookie",
+    async (fault) => {
+      const w = world();
+      const browser = w.browser();
+      await browser.signIn();
+      w.advance(FIFTEEN_MINUTES);
+
+      w.fake.failNext(fault);
+      // real time: the kernel's stall is a real socket, and the case bounds the 503 by the deadline plus 1 s.
+      const started = performance.now();
+      const page = await browser.request("/");
+      expect(performance.now() - started).toBeLessThan(DEADLINE_MS + 1000);
+      expect(page.status).toBe(503);
+      expect(page.contentType).toContain("text/html");
+      expect(clears(page.setCookies, SESSION)).toBe(false);
+
+      w.fake.failNext(fault);
+      const api = await browser.request("/api/me", { headers: API });
+      expect(api.status).toBe(503);
+      expect(JSON.parse(api.body)).toMatchObject({ code: "service_unavailable", status: 503 });
+      expect(clears(api.setCookies, SESSION)).toBe(false);
+
+      const recovered = await browser.request("/");
+      expect(recovered.status).toBe(200);
+    },
+  );
+
+  it.each<FakeKernelFault>(["server_error", "stall"])(
+    "8. a kernel %s inside the refresh margin serves the unexpired access token, and answers 503 once it has expired",
+    async (fault) => {
+      const w = world();
+      const browser = w.browser();
+      // Signed in at 09:00:00 with a 900 s access token: it expires at 09:15:00.
+      await browser.signIn();
+
+      w.advance(870_000); // 09:14:30, 30 s before exp
+      w.fake.failNext(fault);
+      const before = await browser.request("/");
+      expect(before.status).toBe(200);
+      expect(before.body).toContain("usr_fake");
+      expect(w.fake.calls().refresh).toBe(1);
+
+      w.advance(31_000); // 09:15:01, past exp
+      w.fake.failNext(fault);
+      const after = await browser.request("/");
+      expect(after.status).toBe(503);
+      expect(clears(after.setCookies, SESSION)).toBe(false);
+    },
+  );
+
+  it.each(["//evil.test/x", "/\\evil.test/x"])("8. the 503 page's retry link for %s stays on this site", async (path) => {
+    const w = world();
+    const browser = w.browser();
+    await browser.signIn();
+    w.advance(FIFTEEN_MINUTES);
+    w.fake.failNext("server_error");
+    const page = await browser.request(path);
+    expect(page.status).toBe(503);
+    const hrefs = [...page.body.matchAll(/href="([^"]*)"/g)].map((match) => match[1]);
+    expect(hrefs).toEqual(["/"]);
+  });
+
+  it("9. invalid_grant clears the cookie: a document is sent to sign-in, an API request gets 401", async () => {
+    const w = world();
+    const reader = w.browser();
+    await reader.signIn("/deep/path?q=1");
+    w.advance(FIFTEEN_MINUTES);
+    w.fake.failNext("invalid_grant");
+    const page = await reader.request("/deep/path?q=1");
+    expect(page.status).toBe(302);
+    expect(page.location).toBe(`/auth/login?return_to=${encodeURIComponent("/deep/path?q=1")}`);
+    expect(clears(page.setCookies, SESSION)).toBe(true);
+
+    const caller = w.browser();
+    await caller.signIn();
+    w.advance(FIFTEEN_MINUTES);
+    w.fake.failNext("invalid_grant");
+    const api = await caller.request("/api/me", { headers: API });
+    expect(api.status).toBe(401);
+    expect(JSON.parse(api.body)).toMatchObject({ code: "invalid_token" });
+    expect(clears(api.setCookies, SESSION)).toBe(true);
+  });
+
+  it("9. a document with no session is redirected to sign-in, never sent problem+json", async () => {
+    const w = world();
+    const page = await w.browser().request("/deep/path?q=1");
+    expect(page.status).toBe(302);
+    expect(page.location).toBe(`/auth/login?return_to=${encodeURIComponent("/deep/path?q=1")}`);
+    expect(page.contentType ?? "").not.toContain("problem+json");
+  });
+
+  it("10. no code, state, verifier or token appears in a log line or a response body", async () => {
+    const w = world();
+    const browser = w.browser();
+    await browser.signIn("/deep/path?q=1");
+    await browser.request("/deep/path?q=1");
+    w.advance(FIFTEEN_MINUTES);
+    await browser.request("/assets/app.js", { headers: { accept: "*/*", "sec-fetch-dest": "script" } });
+    w.advance(FIFTEEN_MINUTES);
+    w.fake.failNext("server_error");
+    await browser.request("/");
+    await browser.request("/api/me", { headers: API });
+    await w.browser().request("/auth/callback?code=stale&state=stale");
+    const start = await browser.request("/auth/login");
+    const back = new URL(w.fake.approve(start.location ?? ""));
+    back.searchParams.set("error", "access_denied");
+    await browser.request(`${back.pathname}${back.search}`);
+    await browser.request("/auth/logout", { method: "POST", headers: { origin: ORIGIN, "sec-fetch-site": "same-origin" } });
+
+    const secrets = w.fake.secrets();
+    expect(secrets.length).toBeGreaterThan(8);
+    const logged = JSON.stringify(w.log.lines);
+    expect(w.log.events("auth_failed").length).toBeGreaterThan(0);
+    for (const secret of secrets) {
+      expect(logged).not.toContain(secret);
+      for (const answer of w.seen) expect(answer.body).not.toContain(secret);
+    }
+  });
+
+  it("11. a cross-origin logout is refused; a same-origin one revokes the family and clears the cookie", async () => {
+    const w = world();
+    const browser = w.browser();
+    await browser.signIn();
+    const before = browser.copy();
+
+    const forged = await browser.request("/auth/logout", { method: "POST", headers: { origin: "https://evil.test", "sec-fetch-site": "cross-site" } });
+    expect(forged.status).toBe(403);
+    // Safari 17's shape for any no-referrer page's POST, an attacker's included.
+    const padded = await browser.request("/auth/logout", { method: "POST", headers: { origin: "null", "sec-fetch-site": "none" } });
+    expect(padded.status).toBe(403);
+    expect(w.fake.calls().revoke).toBe(0);
+    expect((await browser.request("/")).status).toBe(200);
+
+    const out = await browser.request("/auth/logout", { method: "POST", headers: { origin: ORIGIN, "sec-fetch-site": "same-origin" } });
+    expect(out.status).toBe(200);
+    expect(out.location).toBeNull();
+    expect(out.contentType).toBe("text/html; charset=utf-8");
+    expect(out.body).toContain('<meta http-equiv="refresh" content="0;url=https://kernel.test/sign-out?after=demo">');
+    expect(out.body).toContain('<a href="https://kernel.test/sign-out?after=demo">Continue signing out</a>');
+    expect(out.body).toContain("There is one more step on the next page to sign out of every app.");
+    expect(out.body).not.toContain("<script");
+    expect(clears(out.setCookies, SESSION)).toBe(true);
+    expect(w.fake.calls().revoke).toBe(1);
+    expect(w.fake.revokedFamilies()).toBe(1);
+
+    // The copy of the cookie taken before sign-out no longer refreshes.
+    w.advance(FIFTEEN_MINUTES);
+    const replay = await before.request("/");
+    expect(replay.status).toBe(302);
+    expect(replay.location).toBe("/auth/login?return_to=%2F");
+  });
+
+  it("tells a live session's page when its refresh is due, and a page with no session nothing", async () => {
+    const w = world();
+    const signedOut = await w.browser().request("/api/me", { headers: API });
+    expect(signedOut.dueIn).toBeNull();
+    const browser = w.browser();
+    await browser.signIn();
+    const fresh = await browser.request("/api/me", { headers: API });
+    expect(fresh.dueIn).toBe(String(FIFTEEN_MINUTES / 1000 - 60));
+    expect(fresh.setCookies).toEqual([]);
+    expect(fresh.cacheControl).toMatch(/^private\b/);
+    w.advance(5 * 60 * 1000);
+    expect((await browser.request("/api/me", { headers: API })).dueIn).toBe(String(FIFTEEN_MINUTES / 1000 - 60 - 300));
+    w.advance(FIFTEEN_MINUTES);
+    const refreshed = await browser.request("/api/me", { headers: API });
+    expect(w.fake.calls().refresh).toBe(1);
+    expect(refreshed.dueIn).toBe(String(FIFTEEN_MINUTES / 1000 - 60));
+  });
+
+  it("a copy of the app that has never seen the session serves the cookie's fresh access token with no kernel call", async () => {
+    const w = world();
+    const browser = w.browser();
+    await browser.signIn();
+    w.advance(60_000);
+    const elsewhere = await browser.copy(w.hostCopy()).request("/");
+    expect(elsewhere.status).toBe(200);
+    expect(elsewhere.body).toContain("usr_fake");
+    expect(w.fake.calls()).toEqual({ authorizationCode: 1, refresh: 0, revoke: 0 });
+    expect(cookieNamed(elsewhere.setCookies, SESSION)).toBeUndefined();
+  });
+
+  it("a copy of the app given a cookie whose access token is within a minute of expiry redeems once", async () => {
+    const w = world();
+    const browser = w.browser();
+    // Signed in at 09:00:00 with a 900 s access token: at 09:14:30 it is 30 s from expiry.
+    await browser.signIn();
+    w.advance(870_000);
+    const elsewhere = browser.copy(w.hostCopy());
+    const first = await elsewhere.request("/");
+    const second = await elsewhere.request("/");
+    expect([first.status, second.status]).toEqual([200, 200]);
+    expect(w.fake.calls().refresh).toBe(1);
+    expect(cookieNamed(first.setCookies, SESSION)).toBeDefined();
+  });
+
+  it("a session cookie sealed without an access token still signs in, by redeeming", async () => {
+    const w = world();
+    const browser = w.browser();
+    await browser.signIn();
+    const sealed = openEnvelope(w.key, "session", browser.jar.get(SESSION), Date.parse("2026-11-06T09:00:00Z"), ["sid", "rt", "tid"] as const);
+    expect(sealed).toBeDefined();
+    const { sid, rt, tid } = sealed ?? { sid: "", rt: "", tid: "" };
+    const older = browser.copy(w.hostCopy());
+    older.jar.set(SESSION, sealEnvelope(w.key, "session", { sid, rt, tid }, Date.parse("2026-11-06T09:00:00Z"), 90 * 24 * 60 * 60));
+    const page = await older.request("/");
+    expect(page.status).toBe(200);
+    expect(page.body).toContain("usr_fake");
+    expect(w.fake.calls().refresh).toBe(1);
+    expect(cookieNamed(page.setCookies, SESSION)).toBeDefined();
+  });
+
+  it("after a redemption the cookie carries the new access token: another copy serves it to its margin with no kernel call", async () => {
+    const w = world();
+    const browser = w.browser();
+    await browser.signIn();
+    w.advance(FIFTEEN_MINUTES);
+    const refreshed = await browser.request("/");
+    expect(cookieNamed(refreshed.setCookies, SESSION)).toBeDefined();
+    expect(w.fake.calls().refresh).toBe(1);
+    // 09:20: the token the sign-in issued expired at 09:15, the redeemed one lasts to 09:30.
+    w.advance(5 * 60 * 1000);
+    const elsewhere = await browser.copy(w.hostCopy()).request("/");
+    expect(elsewhere.status).toBe(200);
+    expect(w.fake.calls().refresh).toBe(1);
+  });
+
+  it("a copy that signed a session out does not serve a copy of its cookie taken before", async () => {
+    const w = world();
+    const browser = w.browser();
+    await browser.signIn();
+    const before = browser.copy();
+    await browser.request("/auth/logout", { method: "POST", headers: { origin: ORIGIN, "sec-fetch-site": "same-origin" } });
+    const replay = await before.request("/");
+    expect(replay.status).toBe(302);
+    expect(replay.location).toBe("/auth/login?return_to=%2F");
+  });
+
+  it("keeps the session Set-Cookie within a browser's 4096 bytes with a realistic user access token", async () => {
+    const tokens = await createTestTokens({ issuer: "https://kernel.client-name.example.com", audience: "https://invoices.client-name.example.com" });
+    // A user token as the kernel mints one for the invoices app: its role, every scope, a long email and name.
+    const realistic = await tokens.mint({
+      sub: "usr_01JC8Z4M6Q3V5X7Y9B1D3F5H7K",
+      jti: "tok_01JC8Z4M6Q3V5X7Y9B1D3F5H7K",
+      email: "firstname.middlename.lastname@a-long-client-domain.example.com",
+      name: "Firstname Middlename Lastname-Doublebarrel",
+      roles: ["invoices.user"],
+      scopes: ["invoices:read", "invoices:write", "invoices:audit", "invoices:agent_tasks.read"],
+    });
+    expect(realistic.length).toBeGreaterThan(800);
+    // The world's own fake kernel answers; the wrapper swaps its opaque access token for the realistic one.
+    const fetch: typeof globalThis.fetch = async (input, init) => {
+      const answer = await w.fake.fetch(input, init);
+      if (new URL(new Request(input, init).url).pathname !== "/token" || !answer.ok) return answer;
+      const body = (await answer.json()) as Record<string, unknown>;
+      return Response.json({ ...body, access_token: realistic }, { status: answer.status });
+    };
+    const w = world({ fetch });
+    const browser = w.browser();
+    const callback = await browser.signIn();
+    w.advance(FIFTEEN_MINUTES);
+    const refreshed = await browser.request("/assets/app.3f9a1c.js", { headers: { accept: "*/*", "sec-fetch-dest": "script" } });
+    for (const lines of [callback.setCookies, refreshed.setCookies]) {
+      const line = cookieNamed(lines, SESSION) ?? "";
+      expect(line).not.toBe("");
+      expect(new TextEncoder().encode(line).length).toBeLessThanOrEqual(4096);
+    }
+  });
+
+  it("retries a revoke that answers 503 once: the family is revoked over two revoke calls", async () => {
+    let revokes = 0;
+    // The world's own fake kernel answers; the wrapper only fails the first revoke.
+    const fetch: typeof globalThis.fetch = async (input, init) => {
+      if (new URL(new Request(input, init).url).pathname === "/revoke") {
+        revokes += 1;
+        if (revokes === 1) return new Response(null, { status: 503 });
+      }
+      return w.fake.fetch(input, init);
+    };
+    const w = world({ fetch });
+    const browser = w.browser();
+    await browser.signIn();
+    const out = await browser.request("/auth/logout", { method: "POST", headers: { origin: ORIGIN, "sec-fetch-site": "same-origin" } });
+    expect(out.status).toBe(200);
+    expect(revokes).toBe(2);
+    expect(w.fake.revokedFamilies()).toBe(1);
+  });
+
+  it("refuses a tampered session cookie naming the envelope, not a missing cookie", async () => {
+    const fake = fakeKernelOAuth({ now: () => Date.parse("2026-11-06T09:00:00Z") });
+    const kit = createWebSession({
+      app: "demo",
+      origin: ORIGIN,
+      redirectUri: `${ORIGIN}/auth/callback`,
+      kernel: { dialUrl: fake.dialUrl, clientId: fake.clientId, clientSecret: fake.clientSecret, resource: fake.resource, scopes: ["demo.read"] },
+      key: randomBytes(32),
+      tokenDeadlineMs: DEADLINE_MS,
+      logger: captureLogger(),
+      fetch: fake.fetch,
+      now: () => Date.parse("2026-11-06T09:00:00Z"),
+    });
+    const app = new Hono();
+    app.use(kit.middleware());
+    kit.mount(app);
+    app.get("/api/me", async (c) => {
+      try {
+        await kit.authenticate(c, (token) => fake.verify(token));
+        return c.text("signed in");
+      } catch (error) {
+        return c.json({ detail: error instanceof InvalidToken ? (error.sign_in_detail ?? null) : null });
+      }
+    });
+    const answer = await app.request(`${ORIGIN}/api/me`, { headers: { ...API, cookie: `${SESSION}=tampered-envelope` } });
+    expect(answer.status).toBe(200);
+    expect(await answer.json()).toEqual({ detail: "session_envelope_invalid" });
+  });
+});
+
+describe("a page for a person with no access", () => {
+  it("a document from a person holding none of the app's scopes gets the 403 no-access page with a same-origin sign-out form, logged without the request", async () => {
+    const w = world();
+    const browser = w.browser();
+    await browser.signIn("/", "other.read");
+    const page = await browser.request("/deep/path?q=<script>");
+    expect(page.status).toBe(403);
+    expect(page.contentType ?? "").toContain("text/html");
+    expect(page.body).toContain("You do not have access");
+    expect(page.body).toContain('<meta name="robots" content="noindex, nofollow">');
+    expect(page.body).toContain('<form method="post" action="/auth/logout">');
+    expect(page.body).not.toContain("deep/path");
+    expect(page.body).not.toContain("script>");
+    expect(page.body).not.toContain("usr_fake");
+    const denied = w.log.events("page_access_denied");
+    expect(denied).toHaveLength(1);
+    expect(denied[0]?.fields).toMatchObject({ reason: "missing_scope" });
+    expect(JSON.stringify(denied)).not.toContain("@");
+  });
+
+  it("a document from a person holding one of the app's scopes is served", async () => {
+    const w = world();
+    const browser = w.browser();
+    await browser.signIn("/", "demo.read other.read");
+    const page = await browser.request("/deep/path");
+    expect(page.status).toBe(200);
+    expect(page.body).toContain("signed in as usr_fake");
+    expect(w.log.events("page_access_denied")).toHaveLength(0);
+  });
+
+  it("an API call from a person holding none of the app's scopes is not refused by the kit", async () => {
+    const w = world();
+    const browser = w.browser();
+    await browser.signIn("/", "other.read");
+    const api = await browser.request("/api/me", { headers: API });
+    expect(api.status).toBe(200);
+    expect(JSON.parse(api.body)).toEqual({ sub: "usr_fake" });
+    expect(w.log.events("page_access_denied")).toHaveLength(0);
+  });
+});
+
+describe("the fake kernel's verifier", () => {
+  it("verifies an access token it issued, stamped with the claims the caller passes, and refuses one it did not", async () => {
+    const w = world();
+    await w.browser().signIn();
+    const verified = await Promise.allSettled(w.fake.secrets().map((secret) => w.fake.verifier.verify(secret, "degraded")));
+    const contexts = verified.flatMap((result) => (result.status === "fulfilled" ? [result.value] : []));
+    expect(contexts).toHaveLength(1);
+    expect(contexts[0]?.claims).toBe("degraded");
+    expect(contexts[0]?.principal.sub).toBe("usr_fake");
+    await expect(w.fake.verifier.verify("not-issued", "fresh")).rejects.toBeInstanceOf(InvalidToken);
+  });
+});

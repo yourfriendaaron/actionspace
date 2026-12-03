@@ -1,0 +1,38 @@
+{
+  "exports": [
+    {
+      "package": "@yourfriendaaron/design-system",
+      "name": "./stories (MINIMAL_PROPS, RENDERED_WITHIN, BASELINE_THEMES)",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/design-system",
+      "name": "./stories/location (shippedStories, storiesDirectory, baselinesDirectory; Node only)",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/design-system",
+      "name": "baselines/<story id>--<theme>.png (white, g10, g100)",
+      "change": "added"
+    }
+  ],
+  "steps": [
+    {
+      "when": "an app with a design-system export battery",
+      "do": "Read MINIMAL_PROPS and RENDERED_WITHIN from @yourfriendaaron/design-system/stories and drop the hand-kept MINIMAL table; a new component export then arrives with its props."
+    },
+    {
+      "when": "an app with a Storybook story gate",
+      "do": "Set .storybook/main.ts stories to [\"../src/**/*.stories.tsx\", shippedStories] from @yourfriendaaron/design-system/stories/location, have the story-coverage test read storiesDirectory beside src/, and import @yourfriendaaron/design-system/styles.scss then charts.scss in the preview, since the shipped stories import no stylesheet. Delete local copies of the shipped stories (AgentDisclosure, AgentLabel, AgentProse, Dashboard, Density, DiagnosticIdentifier, ExternalText, FormFragment, Layout, MetricChart, ScreenState, StatTile, Toast, TokenInput): their story ids are unchanged, so existing baseline names still match."
+    },
+    {
+      "when": "an app with a visual gate",
+      "do": "On each bump, copy the shipped baselines for its configured themes from baselinesDirectory into its own screenshots folder, then run visual:docker. They were rendered in the pinned Playwright image; a different Storybook, Carbon or Playwright pin shows as drift in the --update diff. g90 ships no baselines."
+    }
+  ],
+  "traps": [
+    {
+      "what": "The shipped story .d.ts files reference @storybook/react-vite types: an app without Storybook keeps skipLibCheck on."
+    }
+  ]
+}

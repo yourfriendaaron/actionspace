@@ -1,0 +1,8 @@
+{
+  "steps": [
+    {
+      "when": "a kernel that kept its own invite or dismissal tables under 8.24's access step (\"Keep yours\") and has taken 9.0's Authorization page",
+      "do": "Move those rows into the package's tables with a migration of your own, run after migrateKernel: each pending invite into kernel.access_invite (id, app_name, email lowercased, role_name, invited_by, invited_at), one row per app and email, its id an inv_ ULID as the package mints them; each dismissal or removal into kernel.access_mark (app_name, subject, dismissed_at, or removed_by and removed_at), for a subject kernel.kernel_user holds. 9.0's note that every grant, invite and mark is kept holds only for the package's own 8.24 tables: until the move, the Authorization page shows none of your pending invites or dismissals and sign-in redeems none of those invites. Drop your own tables once the move is verified."
+    }
+  ]
+}

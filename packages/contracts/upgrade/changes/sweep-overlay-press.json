@@ -1,0 +1,14 @@
+{
+  "steps": [
+    {
+      "when": "every app that copied templates/screen-sweep.spec.ts",
+      "do": "An overlay in SCREENS is now { name, press, widths }: the buttons pressed in turn to open it and the sweep widths that show them, so a button that moves into a menu below a breakpoint is two overlays. Only visible buttons are pressed, and each overlay opens on a fresh load instead of being closed with Escape, which an open tooltip takes first. Rewrite each overlay name string as { name, press: [that name], widths } and re-copy the loop."
+    }
+  ],
+  "workflow_tools": [
+    {
+      "path": "templates/screen-sweep.spec.ts",
+      "what": "overlays carry the buttons pressed and the widths that show them, and each opens on a fresh load"
+    }
+  ]
+}

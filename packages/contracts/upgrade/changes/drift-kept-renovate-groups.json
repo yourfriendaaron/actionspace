@@ -1,0 +1,25 @@
+{
+  "goes_red": [
+    {
+      "id": "drift",
+      "kind": "script",
+      "what": "scripts/drift fails a renovate.json named in WF_DRIFT_KEEP that has no packageRules rule with a groupName the template's has (all non-major dependencies, actionspace, carbon, playwright), printing 'group: renovate.json is kept and lacks the template's packageRules group \"<name>\"': without the actionspace group, a ticked non-major batch carries an actionspace release and auto-merges it.",
+      "silencer": "none: add the rule the line names from the template's renovate.json, after the non-major batch rule so it wins"
+    }
+  ],
+  "workflow_tools": [
+    {
+      "path": "scripts/drift",
+      "what": "Checks a kept renovate.json for each of the template's packageRules groups; copy it with scripts/drift --write."
+    },
+    {
+      "path": "scripts/test-drift.sh",
+      "what": "Its fixture cases for the kept renovate.json group check."
+    }
+  ],
+  "traps": [
+    {
+      "what": "Every runtime-pg migration template that opens a domain schema, and every role a role split adds, needs one-time grants from the server's administrator before the first deploy under an unprivileged deploy login; runtime-pg's README 'What the server gives once' names them and their readback."
+    }
+  ]
+}

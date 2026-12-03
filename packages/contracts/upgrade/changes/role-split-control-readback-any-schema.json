@@ -1,0 +1,8 @@
+{
+  "steps": [
+    {
+      "when": "an app that grants runtime-pg's control tables or the kernel's tables to its roles",
+      "do": "Migrate twice, then read back, as the migration owner, every control-table grant in every schema, audit_outbox and runtime-pg's runtime.* tables included, which the kernel-only read-back of role-split-control-update-by-column.json misses (DATA-05a): SELECT g.grantee, t.tableowner, g.table_schema, g.table_name, g.privilege_type FROM information_schema.table_privileges g JOIN pg_tables t ON t.schemaname = g.table_schema AND t.tablename = g.table_name WHERE (g.table_name IN ('budget_spend', 'budget_spend_micro', 'idempotency_key', 'audit_outbox') AND g.privilege_type = 'UPDATE') OR (g.table_schema = 'kernel' AND g.table_name IN ('notifications', 'preferences') AND g.privilege_type = 'UPDATE') OR (g.table_schema = 'kernel' AND g.table_name = 'notifications' AND g.privilege_type = 'INSERT') returns the owner's rows alone: at least one row, and in every row grantee is tableowner. A row whose grantee is another role is a whole-table grant to replace with the column lists in the kernel package's migrations/role-split.sql; no row at all means the read could not see one."
+    }
+  ]
+}

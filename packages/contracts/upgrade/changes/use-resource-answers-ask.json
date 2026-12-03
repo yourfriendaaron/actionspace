@@ -1,0 +1,17 @@
+{
+  "exports": [
+    { "package": "@yourfriendaaron/design-system", "name": "Resource (./app)", "change": "changed" }
+  ],
+  "steps": [
+    {
+      "when": "an app that keeps its own stand-in for telling a held answer from the current ask's (a useHeldAnswer(resource, key) hook, or a key kept beside a useResource call)",
+      "do": "Delete the stand-in and read the Resource itself: resource.answers is the deps the answer on screen is for, and resource.answersAsk is true when they are the current deps. Show the loading state where the stand-in reported another ask's answer: if (!resource.answersAsk) return <LoadingState />. A reload() still answers the ask on screen, so the data stays up with refreshing true."
+    }
+  ],
+  "fixtures": [
+    {
+      "what": "useResource's Resource gains answers (the deps its data or error answered, undefined while loading) and answersAsk (whether those are the current deps). A test that compares a whole Resource with toEqual now sees the two fields: compare with toMatchObject, or add them.",
+      "grep": "useResource"
+    }
+  ]
+}

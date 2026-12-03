@@ -1,0 +1,8 @@
+{
+  "steps": [
+    {
+      "when": "a test or log query that expects listen()'s own refusal ids (413, 400 bad host, 500 surface_error) from @yourfriendaaron/capability/node-server to be a bare UUID, with no newCorrelationId passed",
+      "do": "Expect cor_ and a UUID: listen() now mints the cor_ form every surface honours inbound (API-09), so the next hop keeps the id. Passing newCorrelationId still sets it."
+    }
+  ]
+}

@@ -1,0 +1,15 @@
+{
+  "steps": [
+    {
+      "when": "a kernel host that calls requireBoundApp, requireServiceAppBinding or requireBindingToApp from @yourfriendaaron/kernel/domain/policy",
+      "do": "They stay as deprecated aliases over serviceApp (@yourfriendaaron/kernel/domain/caller-app) and return the binding as before; every refusal is now one 403 business_rule, where an unbound service was 403 other for requireBoundApp and requireServiceAppBinding. Move to serviceApp(createServiceBindings(unit), serviceId, { app?, among? }), or callerApp(bindings, ctx, { resource, app?, among? }) where the invocation context is held."
+    }
+  ],
+  "exports": [
+    {
+      "package": "@yourfriendaaron/kernel",
+      "name": "requireBoundApp, requireServiceAppBinding, requireBindingToApp (domain/policy)",
+      "change": "changed"
+    }
+  ]
+}

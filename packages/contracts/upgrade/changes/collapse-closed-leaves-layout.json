@@ -1,0 +1,14 @@
+{
+  "steps": [
+    {
+      "when": "an app with its own stand-in rule that takes a closed Collapse out of the layout (display: none on .as-ds-collapse when its content is [hidden])",
+      "do": "Delete the stand-in rule: _presence.scss now gives a closed, settled Collapse display: none, so a Stack's or grid's gap does not count it. Its closing frames still run laid out, and it lays out again on the commit that opens it, so its open plays."
+    }
+  ],
+  "fixtures": [
+    {
+      "what": "A browser test that reads a closed Collapse's box, or expects it to take a Stack's gap: the region is display: none once its close has played.",
+      "grep": "as-ds-collapse"
+    }
+  ]
+}

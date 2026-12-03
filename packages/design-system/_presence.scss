@@ -1,0 +1,160 @@
+// Presence motion (`DSN-22`): what `usePresence` (`src/presence.ts`) mounts
+// closed for one commit and keeps mounted while it leaves, moving between its
+// closed and open styles on Carbon's motion tokens. Each element's closed
+// rule carries its exit transition and its open rule its entrance, so the
+// change in either direction runs the destination's. Every transition here
+// is finite, which `motionSettled` waits out, and none is declared under
+// `prefers-reduced-motion: reduce`, where the element changes in one frame
+// and unmounts once a pressed control's own colour feedback inside it ends.
+//
+// A `RecordModal` is Carbon's modal and moves by Carbon's own transitions.
+// Carbon drops its entrance under reduced motion but keeps its exit fade and
+// lift; the last rule here holds those still too.
+
+@use '@carbon/react/scss/motion' as *;
+@use '@carbon/react/scss/spacing';
+@use '@carbon/react/scss/type';
+@use '@carbon/react/scss/utilities/convert';
+
+// `RecordSidePanel`: a region at the inline end on the drawer layer, under
+// the app header's real height (`--as-app-header-block-size`, which
+// `styles.scss` sets on the root: its 48px row, and its second tab row when
+// it has one), the full width of a phone and Carbon's medium side panel
+// width (30rem) from there. With no app header it keeps the 48px row.
+.as-ds-side-panel {
+  position: fixed;
+  z-index: var(--as-layer-drawer);
+  display: flex;
+  flex-direction: column;
+  inset-block: var(--as-app-header-block-size, #{convert.to-rem(48px)}) 0;
+  inset-inline-end: 0;
+  inline-size: min(100%, #{convert.to-rem(480px)});
+  border-inline-start: 1px solid var(--cds-border-subtle-01);
+  background-color: var(--cds-layer-01);
+  transform: translate3d(100%, 0, 0);
+}
+
+.as-ds-side-panel:dir(rtl) {
+  transform: translate3d(-100%, 0, 0);
+}
+
+.as-ds-side-panel.as-ds-side-panel--open {
+  transform: none;
+}
+
+.as-ds-side-panel__header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: spacing.$spacing-05;
+  padding-inline: spacing.$spacing-05 0;
+}
+
+// The close control sits flush in the corner, as Carbon's modal close does.
+.as-ds-side-panel__heading {
+  @include type.type-style('heading-03');
+
+  margin-block-start: spacing.$spacing-05;
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+
+.as-ds-side-panel__body {
+  flex: 1;
+  min-block-size: 0;
+  overflow-y: auto;
+  padding: spacing.$spacing-05;
+}
+
+// `Collapse`: one grid row from `0fr` to `1fr` is the content's height
+// without measuring it. The content clips, so it does not spill while the
+// row is shorter than it; Carbon draws its controls' focus rings inset, inside
+// the clip.
+.as-ds-collapse {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+}
+
+.as-ds-collapse.as-ds-collapse--open {
+  grid-template-rows: 1fr;
+  opacity: 1;
+}
+
+.as-ds-collapse__content {
+  min-block-size: 0;
+  overflow: hidden;
+}
+
+// Closed, the content is hidden whatever display a host gives it (`FilterBar`
+// lays it out as `contents` or `flex`), so it leaves the tab order.
+.as-ds-collapse > .as-ds-collapse__content[hidden] {
+  display: none;
+}
+
+// Closed and still, the region leaves the layout too, so a `Stack`'s or a
+// grid's gap does not count a 0fr row; while it closes its content is not
+// yet hidden, so the closing frames run laid out. Keyed on the content's
+// `hidden`, whatever display a host gives the region (`FilterBar` on a phone).
+.as-ds-collapse:has(> .as-ds-collapse__content[hidden]) {
+  display: none;
+}
+
+// Open and still, nothing is clipped: a menu inside reaches past the region.
+.as-ds-collapse.as-ds-collapse--settled > .as-ds-collapse__content {
+  overflow: visible;
+}
+
+// `Toast`: it rises into place and drops away, by the modal's 24px lift.
+.as-ds-toast {
+  opacity: 0;
+  transform: translate3d(0, spacing.$spacing-06, 0);
+}
+
+.as-ds-toast.as-ds-toast--shown {
+  opacity: 1;
+  transform: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .as-ds-side-panel {
+    transition: transform $duration-moderate-02 motion(exit, productive);
+  }
+
+  .as-ds-side-panel.as-ds-side-panel--open {
+    transition: transform $duration-moderate-02 motion(entrance, productive);
+  }
+
+  .as-ds-collapse {
+    transition:
+      grid-template-rows $duration-moderate-01 motion(exit, productive),
+      opacity $duration-moderate-01 motion(exit, productive);
+  }
+
+  .as-ds-collapse.as-ds-collapse--open {
+    transition:
+      grid-template-rows $duration-moderate-01 motion(entrance, productive),
+      opacity $duration-moderate-01 motion(entrance, productive);
+  }
+
+  .as-ds-toast {
+    transition:
+      transform $duration-fast-02 motion(exit, productive),
+      opacity $duration-fast-02 motion(exit, productive);
+  }
+
+  .as-ds-toast.as-ds-toast--shown {
+    transition:
+      transform $duration-moderate-02 motion(entrance, productive),
+      opacity $duration-moderate-02 motion(entrance, productive);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  // Carbon's own selectors, so these match their specificity and win by order.
+  .cds--modal:not(.cds--modal--enable-presence),
+  .cds--modal:not(.cds--modal--enable-presence) .cds--modal-container,
+  .cds--modal:not(.cds--modal--enable-presence).is-visible .cds--modal-container {
+    transition: none;
+  }
+}

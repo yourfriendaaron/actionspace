@@ -1,0 +1,8 @@
+{
+  "steps": [
+    {
+      "when": "any kernel",
+      "do": "Nothing to configure. A provider ID token's name claim and a directory's name for an assertion's first sign-in are now kept as personName keeps any person's name: control and format characters (line breaks, bidirectional overrides, zero-width marks) become spaces, runs of space collapse, and the name is cut to 200 code points; a name with nothing printable left is stored as none. A stored name changes at the person's next provider sign-in. /consent.css and /admin.css now also answer Accept-Encoding: * compressed, and a compression that fails is computed again on the next request."
+    }
+  ]
+}

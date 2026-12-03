@@ -1,0 +1,8 @@
+{
+  "steps": [
+    {
+      "when": "a kernel that passes peopleDirectory (9.2's people directory step)",
+      "do": "Keep the search beside the kernel's identity provider adapter, for example src/adapters/<provider>/directory.ts, under that provider's own app credential: it is part of the kernel's identity integration, not a connector, and a kernel file under a connectors directory fails no-connector-in-kernel (CONN-01)."
+    }
+  ]
+}

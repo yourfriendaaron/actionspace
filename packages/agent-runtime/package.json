@@ -1,0 +1,62 @@
+{
+  "name": "@yourfriendaaron/agent-runtime",
+  "version": "0.0.0",
+  "description": "Cloud agents' durable agent tasks: deduplicated trigger records and their drain, the agent-task workflow and activities on Temporal, the harness interface with the native model and tool loop, and the GenAI spans.",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/yourfriendaaron/actionspace.git",
+    "directory": "packages/agent-runtime"
+  },
+  "publishConfig": {
+    "registry": "https://npm.pkg.github.com"
+  },
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./workflows": {
+      "types": "./dist/workflows.d.ts",
+      "default": "./dist/workflows.js"
+    },
+    "./testing": {
+      "types": "./dist/testing.d.ts",
+      "default": "./dist/testing.js"
+    },
+    "./fault-injection": {
+      "types": "./dist/fault-injection.d.ts",
+      "default": "./dist/fault-injection.js"
+    }
+  },
+  "files": [
+    "dist",
+    "src"
+  ],
+  "engines": {
+    "node": ">=24.12"
+  },
+  "scripts": {
+    "build": "tsc --build",
+    "typecheck": "tsc --build",
+    "test": "vitest run --root ../.. --project test-node-engine packages/agent-runtime/test/"
+  },
+  "peerDependencies": {
+    "@yourfriendaaron/capability": "workspace:^",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@opentelemetry/sdk-trace": "3.1.0",
+    "@yourfriendaaron/capability": "workspace:*",
+    "zod": "4.6.7"
+  },
+  "dependencies": {
+    "@opentelemetry/api": "^1.10.0",
+    "@temporalio/client": "1.25.0",
+    "@temporalio/common": "1.25.0",
+    "@temporalio/testing": "1.25.0",
+    "@temporalio/worker": "1.25.0",
+    "@temporalio/workflow": "1.25.0"
+  }
+}

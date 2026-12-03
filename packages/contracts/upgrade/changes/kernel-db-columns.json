@@ -1,0 +1,3 @@
+{
+  "none": "The kernel's database stores read their timestamp, optional and text-array columns through one db/columns module, which @yourfriendaaron/kernel/db/columns now serves beside db/identity/array-columns (still serving toStringArray); runtime-pg's stores share one internal date read. Every store reads and answers as before; an adopter does nothing."
+}

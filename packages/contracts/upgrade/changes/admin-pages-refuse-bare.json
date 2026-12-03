@@ -1,0 +1,67 @@
+{
+  "fixtures": [
+    {
+      "what": "A signed-in person without the kernel admin grant who opens any kernel admin page, or posts any admin form, now gets a bare page titled \"You do not have access\" with only a Sign out button: no admin navigation, no area names, no page heading or description. Status is 403, as before, and the displays page still answers 404. An admin POST from that person is refused before the form is read, so an invite with an empty or unknown role answers 403 where it answered 400 or 404. A cross-site admin form now answers a bare \"Request refused\" page, and a signed-out or failed session read on a page with no sign-in leg answers a bare \"Sign in again\" or \"Something went wrong\" page, where each rendered the admin shell. A kernel administrator sees every page as before. A test that reads the admin shell, a page heading, or the old notice (\"You do not have access to this\", \"are for kernel administrators\") on a non-admin's, cross-site or signed-out answer reads the bare page.",
+      "grep": "kernel administrators"
+    }
+  ],
+  "exports": [
+    {
+      "package": "@yourfriendaaron/kernel/surfaces/admin-page",
+      "name": "AdminPageDeps.invoke, required",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/kernel/surfaces/admin-page",
+      "name": "AdminPageHelpers.bare, AdminPageHelpers.bareAuthFailure, AdminPageHelpers.scopeFirst",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/kernel/surfaces/admin-refusal-page",
+      "name": "adminRefusalPage, AdminRefusal",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/kernel/surfaces/spend-page",
+      "name": "SpendPageNotice, without its crossOrigin member",
+      "change": "changed"
+    },
+    {
+      "package": "@yourfriendaaron/kernel/surfaces/freeze-page",
+      "name": "FreezePageNotice, without its crossOrigin member",
+      "change": "changed"
+    },
+    {
+      "package": "@yourfriendaaron/kernel/surfaces/displays-page",
+      "name": "DisplaysPageNotice, without its crossOrigin member",
+      "change": "changed"
+    },
+    {
+      "package": "@yourfriendaaron/kernel/surfaces/authorization-page",
+      "name": "AuthorizationNotice, without its crossOrigin member",
+      "change": "changed"
+    },
+    {
+      "package": "@yourfriendaaron/kernel/surfaces/agent-registry-page",
+      "name": "AgentRegistryPageNotice, without its crossOrigin member",
+      "change": "changed"
+    }
+  ],
+  "steps": [
+    {
+      "when": "an app that calls adminPageHelpers of its own",
+      "do": "Pass invoke, the kernel's invoker, in its deps: scopeFirst invokes the route's capability through it so the pipeline audits a refusal. createKernelApp and every kernel mount*Admin pass it already."
+    },
+    {
+      "when": "an app that renders a kernel admin page with a crossOrigin notice of its own",
+      "do": "Answer a cross-site form with adminRefusalPage({ kind: \"crossOrigin\" }), 403, instead: the pages no longer render that notice."
+    }
+  ],
+  "log_events": [
+    {
+      "event": "admin_page_refused",
+      "change": "changed",
+      "what": "Also logged with stage authorize and reason missing_scope when a session without the route's scopes is refused, one line beside the pipeline's denied audit row; an alert on this event counts non-admin visits to admin pages too."
+    }
+  ]
+}

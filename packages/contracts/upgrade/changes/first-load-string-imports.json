@@ -1,0 +1,8 @@
+{
+  "steps": [
+    {
+      "when": "an app whose ui-bundle test (DSN-28) failed on a foreign import read from a bundled dependency's string, such as Carbon Charts' \"@import\" counter in an esbuild build",
+      "do": "Take this release of @yourfriendaaron/design-system: measureFirstLoad reads a static import only where a declaration can start and never after @ or a quote, so the test passes unchanged. Drop any workaround added for it, such as a filtered foreign list or a skipped assertion."
+    }
+  ]
+}

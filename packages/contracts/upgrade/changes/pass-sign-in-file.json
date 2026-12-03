@@ -1,0 +1,32 @@
+{
+  "steps": [
+    {
+      "when": "an app whose pass signs in (WF-23)",
+      "do": "Name the pass's account on the engagement page: the director's own or a named test account, never a client user's (SEC-20e). Delete a departure that exists only to sign the pass in as the director; the new WF-23 text takes it up. On each machine that runs a pass, point the fill broker at a sign-in file outside every repository, one per app, readable by the user alone, and set its absolute path machine-locally (mise.local.toml, never committed) where the pass's browsers read it, for example PLAYWRIGHT_MCP_STORAGE_STATE for playwright-cli. Deny that file to the agent's own reads in the harness settings (SEC-28c), the way the developer credentials file is denied."
+    },
+    {
+      "when": "an app whose walks or live smoke attach over the DevTools Protocol to a browser a person started",
+      "do": "Make the walks launch their own headless browser instead, with a context created from the sign-in file's path (Playwright's storageState option), the write guard installed on that context, and no trace, video or storageState save. A missing file fails the run with the broker command to sign in again. Drop the attach endpoint setting; a debugging port on a shared browser holds every other sign-in on the machine. Name the one walk command in the operations doc as before, and let it run with more than one worker once each walk reads only."
+    },
+    {
+      "when": "an app whose operations doc describes its production pass",
+      "do": "Replace 'never reads or writes cookies, storage state or tokens' with WF-23's text: the agent never reads, prints or copies the sign-in file, which only the broker writes; read-only items may run in several agents at once, each in its own browser; an item that writes in production stays in the director's session on the director's word. Add the sign-in file to the handover removal list (SEC-20f)."
+    }
+  ],
+  "rule_meanings": [
+    {
+      "rule": "WF-23",
+      "what": "A pass may sign in as the director's own account or a named test account, as the engagement page names; the broker saves the sign-in to a per-app, per-machine sign-in file the agent never reads; each walk and each agent's browser launches headless with it loaded, several at once, and attaches to no browser it did not launch; writes stay in the director's session on the director's word; a preview deployment may be passed too."
+    },
+    {
+      "rule": "SEC-20",
+      "what": "20d and 20f name the pass's sign-in file, in place of the persistent pass profile, among the places sign-in state rests and the things removed at handover."
+    }
+  ],
+  "workflow_tools": [
+    {
+      "path": "templates/skills/flow-verify/SKILL.md",
+      "what": "walks and drives launch their own browser from the sign-in file, read-only items may go to agents the pass starts, and no playwright-cli cookie, storage, state, tracing or video command; re-link the skill"
+    }
+  ]
+}

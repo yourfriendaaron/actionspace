@@ -1,0 +1,23 @@
+# Rule rewordings, one `<id> <from> <to>` a line: the rule's text with
+# checksum <to> only rewords its text with checksum <from>, each as
+# upgrade-manifest fingerprints a rule, so a departure read against <from> stays
+# read. `upgrade-manifest check` prints the line for a range that edits a
+# rule; a meaning change is a rule_meanings entry in its change file instead
+# (contracts/guides/enforcement.md "The price of a prose rule").
+WF-29 4136989693-1437 1054275060-1438
+DATA-17 2475777377-2000 1091882179-1972
+DSN-28 2847910807-238 2685818790-226
+PLAN-06 1939907079-621 2499847625-623
+PLAN-11 814842944-1020 2750505038-1020
+PLAN-13 1885155575-1294 4212416622-1292
+PLAN-14 4029418999-938 766166438-943
+WF-21 3790406046-2041 1174842638-2040
+WF-35 1326224884-307 64926827-325
+WF-36 1770383794-298 3811800846-286
+WF-38 1681198136-214 678534864-215
+CAP-34 3460847017-2342 1137265675-2341
+DSN-29 2707599019-201 3179290031-200
+MCP-35 4012866876-963 1466054994-962
+WF-29 3913809678-3331 4161738198-3388
+SCOPE-01 3397178654-3611 1974033633-3572
+WF-29 4161738198-3388 145462346-3344

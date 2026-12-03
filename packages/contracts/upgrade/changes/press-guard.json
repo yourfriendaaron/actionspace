@@ -1,0 +1,25 @@
+{
+  "exports": [
+    { "package": "@yourfriendaaron/design-system", "name": "guardPressAcrossViewTransitions (./live)", "change": "added" },
+    { "package": "@yourfriendaaron/design-system", "name": "PressDocument (./live)", "change": "added" },
+    { "package": "@yourfriendaaron/design-system", "name": "PressedElement (./live)", "change": "added" },
+    { "package": "@yourfriendaaron/design-system", "name": "PressEvent (./live)", "change": "added" },
+    { "package": "@yourfriendaaron/design-system", "name": "PressWindow (./live)", "change": "added" }
+  ],
+  "steps": [
+    {
+      "when": "every app on React whose UI runs view transitions (document.startViewTransition, React's <ViewTransition>)",
+      "do": "Call guardPressAcrossViewTransitions(document, window) from @yourfriendaaron/design-system/live once at startup, before the first render, beside guardFocusAcrossViewTransitions(document), so a press released while a transition's update is pending acts on the control pressed instead of being lost on the document element."
+    },
+    {
+      "when": "an app that holds its own copy of the press guard, with its unit test",
+      "do": "Delete the copy and its unit test, and import guardPressAcrossViewTransitions and its types from @yourfriendaaron/design-system/live in their place. Keep any browser spec that presses a control as a transition starts: it now proves the package's guard."
+    }
+  ],
+  "fixtures": [
+    {
+      "what": "A local copy of the view-transition press guard, now guardPressAcrossViewTransitions in ./live: import it in its place.",
+      "grep": "function guardPressAcrossViewTransitions"
+    }
+  ]
+}

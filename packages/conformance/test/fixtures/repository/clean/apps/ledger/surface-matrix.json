@@ -1,0 +1,48 @@
+[
+  {
+    "capability": "list_entries",
+    "cli": {
+      "fact": "default",
+      "offered": true
+    },
+    "job": {
+      "fact": "default",
+      "offered": true
+    },
+    "mcp": {
+      "fact": "default",
+      "offered": true
+    },
+    "rest": {
+      "fact": "rest_binding",
+      "offered": true
+    },
+    "ui": {
+      "fact": "no_ui",
+      "offered": false
+    }
+  },
+  {
+    "capability": "sync_entries",
+    "cli": {
+      "fact": "default",
+      "offered": true
+    },
+    "job": {
+      "fact": "default",
+      "offered": true
+    },
+    "mcp": {
+      "fact": "default",
+      "offered": true
+    },
+    "rest": {
+      "fact": "rest_binding",
+      "offered": true
+    },
+    "ui": {
+      "fact": "no_ui",
+      "offered": false
+    }
+  }
+]

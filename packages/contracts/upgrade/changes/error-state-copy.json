@@ -1,0 +1,8 @@
+{
+  "steps": [
+    {
+      "when": "a test or screenshot that pins the error state's wording: the internal_error sentence, or the line shown when no correlation id exists",
+      "do": "Update it: internal_error now reads \"The fault is on our side. Try again, and if it keeps happening, ask for help.\", so it no longer repeats the error title; a failure with no id says \"There is no id to quote for this one.\" inside the notice, and the id prompt is helper-text size."
+    }
+  ]
+}

@@ -1,0 +1,20 @@
+{
+  "rule_meanings": [
+    {
+      "rule": "WF-08",
+      "what": "adding a kernel area or a package to the core inventory (contracts/scope.md) waits for the director's word"
+    }
+  ],
+  "exports": [
+    {
+      "package": "@yourfriendaaron/kernel",
+      "name": "KernelRuntime",
+      "change": "changed"
+    }
+  ],
+  "traps": [
+    {
+      "what": "The kernel runtime serves the inbox pages only when the registry holds list_inbox_items, and the mandate signing page only when it holds draft_mandate, and the displays and cloud agents admin pages and their navigation links only when it holds list_displays and list_cloud_agents, the Authorization page's Screens section and its two screen forms only when it holds list_displays, and the device flow (POST /device_authorization, the device-code grant at /token and both in the authorization server metadata) only when it holds enroll_display (contracts/scope.md SCOPE-03); KernelRuntime's inbox and mandates are absent otherwise, and an undeclared area's paths answer 404 and an undeclared device-code grant answers unsupported_grant_type; a completed sign-in never returns to an unserved admin page. A composition that declares every kernel area, as declareKernelCapabilities does, changes nothing."
+    }
+  ]
+}

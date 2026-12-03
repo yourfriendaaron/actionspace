@@ -1,0 +1,36 @@
+{
+  "release": "5.0.0",
+  "steps": [
+    {
+      "when": "an app whose committed agent-tasks migration came from an earlier release",
+      "do": "Commit renderAgentTriggersTimerMigration() from @yourfriendaaron/runtime-pg as the next numbered migration, in the same schema, then renderAgentTasksViewersMigration() after it; apply both before the grants. In the route that starts a task, spread agentPeopleOf(envelope) into the task spec."
+    },
+    {
+      "when": "an app that runs cloud agents",
+      "do": "Re-run agentTasksTableGrants, passing the roles read_agent_task runs as in its viewers field."
+    },
+    {
+      "when": "an app that defines metrics",
+      "do": "Add definition (up to 500 characters), owner (up to 100) and a whole-number version from 1 to every metric; metricResult takes the handler's context as its third argument. Raise a metric's version whenever its definition, unit or dimensions change."
+    },
+    {
+      "when": "an app with a materialized view over a table under row-level security",
+      "do": "checkRowLevelSecurity now fails it (DATA-21): drop the view or move the table out from under row-level security."
+    }
+  ],
+  "migrations": [
+    {
+      "package": "@yourfriendaaron/kernel",
+      "files": [
+        "0021"
+      ],
+      "grants": "applies with the kernel's own migrations; a custom ModelSpendLedger can accept the optional task_id on reserve"
+    }
+  ],
+  "workflow_tools": [
+    {
+      "path": "scripts/semver-gate.mjs",
+      "what": "the semver gate fails a change that breaks a published package's types or edits a shipped migration unless the major rises"
+    }
+  ]
+}

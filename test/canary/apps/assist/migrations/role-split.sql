@@ -1,0 +1,12 @@
+CREATE ROLE assist_migration_owner NOLOGIN;
+CREATE ROLE assist_runtime NOLOGIN;
+CREATE ROLE assist_reader NOLOGIN;
+ALTER SCHEMA assist OWNER TO assist_migration_owner;
+ALTER TABLE assist.firms OWNER TO assist_migration_owner;
+ALTER TABLE assist.notes OWNER TO assist_migration_owner;
+GRANT USAGE ON SCHEMA assist TO assist_runtime;
+GRANT USAGE ON SCHEMA assist TO assist_reader;
+GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE assist.firms TO assist_runtime;
+GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE assist.notes TO assist_runtime;
+GRANT SELECT ON TABLE assist.firms TO assist_reader;
+GRANT SELECT ON TABLE assist.notes TO assist_reader;

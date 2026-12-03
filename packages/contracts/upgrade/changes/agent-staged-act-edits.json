@@ -1,0 +1,35 @@
+{
+  "exports": [
+    { "package": "@yourfriendaaron/capability", "name": "defineEditableAct", "change": "added" },
+    { "package": "@yourfriendaaron/capability", "name": "actField", "change": "added" },
+    { "package": "@yourfriendaaron/capability", "name": "defineActEditor", "change": "added" },
+    { "package": "@yourfriendaaron/capability", "name": "issueStagedActEdit", "change": "added" },
+    { "package": "@yourfriendaaron/capability", "name": "reviseStagedAct", "change": "added" },
+    { "package": "@yourfriendaaron/capability", "name": "readStagedActDecision", "change": "added" },
+    { "package": "@yourfriendaaron/capability", "name": "requireEditsApplied", "change": "added" },
+    { "package": "@yourfriendaaron/capability", "name": "stagedActComponents", "change": "added" },
+    { "package": "@yourfriendaaron/capability", "name": "ACT_EDIT_INTERACTION", "change": "added" },
+    { "package": "@yourfriendaaron/capability", "name": "ACT_EDIT_APPLY", "change": "added" },
+    { "package": "@yourfriendaaron/capability", "name": "StagedActInput", "change": "added" },
+    { "package": "@yourfriendaaron/capability", "name": "StagedActView", "change": "added" },
+    { "package": "@yourfriendaaron/capability", "name": "ActField", "change": "added" },
+    { "package": "@yourfriendaaron/capability", "name": "EditableAct", "change": "added" },
+    { "package": "@yourfriendaaron/capability", "name": "ActEdit", "change": "added" },
+    { "package": "@yourfriendaaron/capability", "name": "ActEditor", "change": "added" },
+    { "package": "@yourfriendaaron/capability", "name": "InteractionStore", "change": "changed" }
+  ],
+  "steps": [
+    {
+      "when": "an app that lets the person adjust a staged act before confirming it",
+      "do": "Nothing required. Declare the fields beside the capability with defineEditableAct(capability, { key: actField.select|text|number|date|boolean(path, label) }) and gather them with defineActEditor; name in identity the input paths that say which act it is (a forward's message), which no field may edit. Show the staging with issueStagedActEdit (each act's capability input, and the record ids a select offers; a staged value its own field refuses is 422 staged_value_unfit), take the apply press in a capability that calls reviseStagedAct with the surface's context_id and a restage that runs your own staging again and supersedes the old one, and read the confirm's approve with readStagedActDecision (a confirm that comes with no surface calls requireEditsApplied). A select may be offered the whole directory; the surface keeps 20, the held record among them. MCP-36 is the rule; contracts/guides/agent.md \"Letting the person adjust a staged act\" has the shape."
+    },
+    {
+      "when": "an app built on the inbox-assistant example, or one that snapshots its registry",
+      "do": "Given an interactions store, createInboxAssistant also registers revise_acts (POST /v1/conversations/{conversation_id}/revisions, a staged forward's recipient changed and staged again). confirm_acts takes an optional message, the surface's approve, and needs it while the staging's recipient is editable (a confirm without it is 409). InboxTransaction gains supersedeConfirmation, and a confirmation's state gains superseded. Without a store the registry is unchanged."
+    },
+    {
+      "when": "an app with its own InteractionStore, not createPgInteractions or createMemoryInteractionStore",
+      "do": "Add issued(unit, { subject, context_id, now }): the subject's records in that context still issued and unexpired, oldest first, read in the caller's unit."
+    }
+  ]
+}

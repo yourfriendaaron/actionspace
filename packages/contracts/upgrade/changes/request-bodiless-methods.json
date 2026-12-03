@@ -1,0 +1,15 @@
+{
+  "steps": [
+    {
+      "when": "an app that calls api.request(\"GET\" | \"DELETE\", path, { body }) from @yourfriendaaron/design-system/app",
+      "do": "Send the input in query instead: the REST surface reads no body for a GET, DELETE or HEAD, so the server never saw it and answered 422. request now takes options without body or idempotencyKey for a GET or DELETE, so the compiler flags the call, and it throws a TypeError before sending for a caller the types do not hold. A fake API that accepted such a body should refuse it too."
+    }
+  ],
+  "exports": [
+    {
+      "package": "@yourfriendaaron/design-system",
+      "name": "BodilessMethod",
+      "change": "added"
+    }
+  ]
+}

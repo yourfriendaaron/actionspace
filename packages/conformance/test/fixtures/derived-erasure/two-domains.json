@@ -1,0 +1,105 @@
+[
+  {
+    "name": "erase_briefing_derived",
+    "resource_type": "briefings.lineage",
+    "side_effects": [
+      "destructive"
+    ],
+    "erases_derived": null,
+    "derived_erasure": {
+      "source_types": [
+        "contacts.person"
+      ],
+      "derived_types": [
+        "briefings.note"
+      ],
+      "transcripts": false
+    },
+    "agent_definitions": [
+      {
+        "name": "assistant",
+        "read_set": {
+          "resource_types": [
+            "contacts.person"
+          ]
+        }
+      }
+    ]
+  },
+  {
+    "name": "erase_clinical_derived",
+    "resource_type": "clinical.lineage",
+    "side_effects": [
+      "destructive"
+    ],
+    "erases_derived": null,
+    "derived_erasure": {
+      "source_types": [
+        "contacts.person"
+      ],
+      "derived_types": [
+        "clinical.summary",
+        "briefings.note"
+      ],
+      "transcripts": false
+    },
+    "agent_definitions": [
+      {
+        "name": "assistant",
+        "read_set": {
+          "resource_types": [
+            "contacts.person"
+          ]
+        }
+      }
+    ]
+  },
+  {
+    "name": "erase_person",
+    "resource_type": "contacts.person",
+    "side_effects": [
+      "destructive"
+    ],
+    "erases_derived": [
+      "erase_briefing_derived"
+    ],
+    "derived_erasure": null,
+    "agent_definitions": [
+      {
+        "name": "assistant",
+        "read_set": {
+          "resource_types": [
+            "contacts.person"
+          ]
+        }
+      }
+    ]
+  },
+  {
+    "name": "learn_digest",
+    "resource_type": "briefings.digest",
+    "side_effects": [
+      "write",
+      "learning"
+    ],
+    "erases_derived": null,
+    "derived_erasure": null,
+    "derived": {
+      "resource_type": "briefings.digest",
+      "data_class": "internal",
+      "source_types": [
+        "contacts.person"
+      ]
+    },
+    "agent_definitions": [
+      {
+        "name": "assistant",
+        "read_set": {
+          "resource_types": [
+            "contacts.person"
+          ]
+        }
+      }
+    ]
+  }
+]

@@ -1,0 +1,8 @@
+{
+  "workflow_tools": [
+    {
+      "path": "templates/workflow/handoffs",
+      "what": "the session-start listing reads the bead store once (`bd list --all`) and selects the held, unverified, human, closed and focus-epic beads from that one listing instead of five `bd list` calls, which bd serialises on the store lock; the output is unchanged, about 2.2x faster; re-copy it (scripts/drift --write)"
+    }
+  ]
+}

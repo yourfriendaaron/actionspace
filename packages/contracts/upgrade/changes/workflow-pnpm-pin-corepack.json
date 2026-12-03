@@ -1,0 +1,34 @@
+{
+  "steps": [
+    {
+      "when": "an adopter whose Dockerfile's NODE_IMAGE is Node 25 or later (the template's is Node 26)",
+      "do": "Your image build fails at `RUN corepack enable` with 'corepack: not found' until you re-copy templates/workflow/Dockerfile (`sh scripts/drift --write`): Node 25 and later bundle no corepack, and the new Dockerfile installs it at COREPACK_VERSION when the base has none."
+    },
+    {
+      "when": "every repository",
+      "do": "SEC-28d names its one exception: bootstrapping the package manager with a global install of corepack or pnpm at an exact version (`npm install -g corepack@0.36.0`), in a container build, container script or CI job, since the package manager must exist before the frozen lockfile can be read; corepack then verifies the pnpm it fetches. The agent-baseline guard passes exactly that form: one package, an exact version, no flag but --no-audit, --no-fund and --silent. Any other global install, a ranged, tagged or unpinned one, npx and dlx stay refused."
+    }
+  ],
+  "workflow_tools": [
+    {
+      "path": "templates/workflow/check",
+      "what": "--status <commit> keys pnpm by that commit's packageManager pin, so the landing finds a pass a task branch recorded after moving the pin; re-copy it"
+    },
+    {
+      "path": "templates/workflow/Dockerfile",
+      "what": "installs corepack at COREPACK_VERSION (an exact version, an ARG) when the base image bundles none, before `corepack enable`, so a base on Node 25 or later builds; re-copy it"
+    },
+    {
+      "path": "templates/workflow/visual-docker.sh",
+      "what": "installs corepack globally at an exact version when the Playwright image's Node bundles none (Node 25 and later), so a rebuilt image tag or a digest bump no longer stops the visual tier with 'corepack: not found'; re-copy it"
+    },
+    {
+      "path": "templates/workflow/renovate.json",
+      "what": "a regex manager moves the corepack version in the Dockerfile ARG COREPACK_VERSION and the npm install -g lines of scripts/visual-docker.sh and .github/workflows/ci.yml; re-copy it"
+    },
+    {
+      "path": "templates/workflow/ci.yml",
+      "what": "installs corepack at an exact version when the runner Node bundles none (Node 25 and later), before corepack enable, so ci runs on a hosted runner with Node 26; re-copy it"
+    }
+  ]
+}

@@ -1,0 +1,30 @@
+{
+  "steps": [
+    {
+      "when": "an app with a destructive capability, or an external one reaching people outside the company, that declares confirmed_by: \"app\" and a person may ask for in a host",
+      "do": "Declare confirmed_by: \"host\" unless its confirmation needs what only the app can show (a rendered preview of what is sent, a step-up, a second person) (CAP-15). Where a screen also offers the act, name ui in surfaces with surfaces_reason \"the screen's confirm\". The capability snapshot and surface matrix move: review and regenerate them."
+    },
+    {
+      "when": "an app with an mcp tool that stages, proposes or queues another capability's input for a click in the app",
+      "do": "Remove it and offer the act itself on mcp under confirmed_by: \"host\" (MCP-15). Staging stays for an app's own agent turn and a cloud agent (CAP-30c); a staged-act inbox that served only host calls goes with the tool."
+    }
+  ],
+  "rule_meanings": [
+    {
+      "rule": "CAP-15",
+      "what": "a destructive capability, or an external one reaching people outside the company, that a person may ask for in a host declares confirmed_by: \"host\"; app is for a confirmation needing what only the app can show (a rendered preview, a step-up, a second person); a ui override under host for an act a screen also offers is the expected case"
+    },
+    {
+      "rule": "CAP-30",
+      "what": "30c: staging is for a cloud agent's act, never a host's call"
+    },
+    {
+      "rule": "MCP-15",
+      "what": "no mcp tool stages, proposes or queues another capability's input for a later click in the app; staging serves only an app's own agent turn and a cloud agent"
+    },
+    {
+      "rule": "SEC-30",
+      "what": "30c: an external agent's input_required answer is never confirmation, and a host's per-call approval confirms the host's own call and nothing staged"
+    }
+  ]
+}

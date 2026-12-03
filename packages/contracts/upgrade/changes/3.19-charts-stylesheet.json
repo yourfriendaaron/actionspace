@@ -1,0 +1,16 @@
+{
+  "release": "3.19.0",
+  "steps": [
+    {
+      "when": "an app with a screen that draws a MetricChart",
+      "do": "Import @yourfriendaaron/design-system/charts.scss after styles.scss: Carbon Charts' styles left styles.scss for the opt-in charts.scss entry, and a chart without it renders unstyled."
+    }
+  ],
+  "exports": [
+    {
+      "package": "@yourfriendaaron/design-system",
+      "name": "./charts.scss",
+      "change": "added"
+    }
+  ]
+}

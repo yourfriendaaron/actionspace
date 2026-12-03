@@ -1,0 +1,3 @@
+{
+  "none": "no-identity-sdk-outside-kernel no longer crashes the eslint run on a class in a plain .js file parsed without the TypeScript parser; an adopter does nothing"
+}

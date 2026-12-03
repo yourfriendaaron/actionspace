@@ -1,0 +1,40 @@
+{
+  "workflow_tools": [
+    {
+      "path": "templates/workflow/pre-commit",
+      "what": "the link guard judges a merge by what it brings: a branch that removed a link (git rm) and then added a file at its path merges, while a link turned into a file in one commit is still refused; it reads git diff --raw -z, so a path git quotes (a space, non-ASCII) gets its message and a shell-quoted fix. Re-copy it (scripts/drift --write)"
+    },
+    {
+      "path": "templates/workflow/test-pre-commit.sh",
+      "what": "covers a quoted path and both merges, through .githooks/pre-merge-commit; re-copy it (scripts/drift --write)"
+    },
+    {
+      "path": "templates/workflow/setup-git.sh",
+      "what": "a core.hooksPath that names this repository's .githooks by an absolute path (this work tree's or the primary checkout's) or another relative spelling is rewritten to the relative .githooks, saying so, instead of refused, so each worktree runs its own branch's hooks rather than the primary checkout's; a foreign path is still refused and kept. Re-copy it (scripts/drift --write)"
+    },
+    {
+      "path": "templates/workflow/worktree.sh",
+      "what": "leaves the hooks path judgement to setup-git.sh and, when it fails, points at its reason; re-copy it (scripts/drift --write)"
+    },
+    {
+      "path": "templates/workflow/test-worktree-prune.sh",
+      "what": "covers a cut under an absolute hooks path (rewritten, and a worktree commit runs the worktree's own hook) and setup-git's rewritten and refused paths; re-copy it (scripts/drift --write)"
+    }
+  ],
+  "steps": [
+    {
+      "when": "a repository whose scripts/worktree.sh printed \"scripts/setup-git.sh refused; core.hooksPath is not .githooks\" while core.hooksPath held the absolute path to the repository's .githooks",
+      "do": "Re-copy scripts/setup-git.sh and scripts/worktree.sh (`sh scripts/drift --write`) and run `sh scripts/setup-git.sh` once: it rewrites that path to .githooks, so each worktree runs its own branch's hooks."
+    },
+    {
+      "when": "an app on createWebSession",
+      "do": "Nothing to change in the app's code. The signed-out page POST /auth/logout answers now reads \"You are signed out of this app. There is one more step on the next page to sign out of every app.\", because the kernel's /sign-out?after=<app> shows a confirm page and only its button ends the kernel's session and the other apps'. That confirm page now says the person is still signed in to the kernel and its other apps, and that leaving the page keeps them signed in."
+    }
+  ],
+  "fixtures": [
+    {
+      "what": "A test that expects the kit's signed-out page to say \"Continuing to sign you out everywhere.\", or the kernel's confirm page to say \"Sign out of <product> on this browser too.\", now finds the new text. Expect \"There is one more step on the next page to sign out of every app.\" and \"You are still signed in to <product> and its other apps on this browser: sign out below to end those too.\".",
+      "grep": "sign you out everywhere|on this browser too"
+    }
+  ]
+}

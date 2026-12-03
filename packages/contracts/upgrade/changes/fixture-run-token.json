@@ -1,0 +1,18 @@
+{
+  "steps": [
+    {
+      "when": "a repository with a fixture script of its own (scripts/test-*.sh that no template installs) that reaches the real container runtime: it runs docker, scripts/pg.sh or the canary and writes no docker stub",
+      "do": "scripts/test-prime.sh now refuses such a fixture unless it, or a script beside it that it sources, exports a WF_PG_PREFIX made from its pid, for example `export WF_PG_PREFIX=\"fx$$-$(od -An -N4 -tx1 /dev/urandom | tr -d ' \\n')\"`. Under the checkout's own prefix another lane's `scripts/worktree.sh prune` removes a fixture server whose lane is no worktree, so the case fails only beside other runs. Add the export, and have the fixture remove its servers in its exit trap."
+    }
+  ],
+  "workflow_tools": [
+    {
+      "path": "templates/workflow/test-prime.sh",
+      "what": "also refuses a fixture that reaches the real container runtime (a docker, scripts/pg.sh or $CANARY command, with no docker stub) without a WF_PG_PREFIX made from its pid, naming each such line. Re-copy it (scripts/drift --write)"
+    },
+    {
+      "path": "templates/workflow/test-land.sh",
+      "what": "a task worktree or check run the fixture cannot set up now fails the group (`FAIL: fixture: ...`) instead of printing and passing; the pr-guards new-head case cuts its commit in a worktree of the branch again after the staging prunes it, and the hooks case copies the hooks from .githooks/ where they are installed. Re-copy it (scripts/drift --write)"
+    }
+  ]
+}

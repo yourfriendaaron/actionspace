@@ -1,0 +1,20 @@
+{
+  "rule_meanings": [
+    {
+      "rule": "MCP-05",
+      "what": "A tool's published outputSchema leaves every object open: mountMcp drops additionalProperties: false from each object an output schema declares, at every depth, so a host holding an earlier tools/list accepts a result with an added field. The inputSchema keeps additionalProperties: false (CAP-06). A departure that relied on a host refusing an undeclared output field no longer holds."
+    }
+  ],
+  "steps": [
+    {
+      "when": "an app that serves MCP tools through mountMcp or mcpHttpHandler",
+      "do": "Nothing required. tools/list now publishes each tool's outputSchema without additionalProperties: false on any object, so adding an output field no longer makes a connected host that cached the earlier list (the MCP TypeScript SDK client, for one) refuse the result with -32602. The registry snapshot and its digest are unchanged: they record the output validator, which strips an undeclared field."
+    }
+  ],
+  "fixtures": [
+    {
+      "what": "A test that pins a tool's outputSchema from tools/list with additionalProperties: false on an object now sees no additionalProperties there. Drop it from the expected schema; inputSchema keeps it.",
+      "grep": "outputSchema"
+    }
+  ]
+}

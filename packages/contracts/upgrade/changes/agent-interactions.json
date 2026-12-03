@@ -1,0 +1,56 @@
+{
+  "exports": [
+    { "package": "@yourfriendaaron/capability", "name": "defineInteraction", "change": "added" },
+    { "package": "@yourfriendaaron/capability", "name": "defineInteractionTools", "change": "added" },
+    { "package": "@yourfriendaaron/capability", "name": "answerInteraction", "change": "added" },
+    { "package": "@yourfriendaaron/capability", "name": "issueInteraction", "change": "added" },
+    { "package": "@yourfriendaaron/capability", "name": "composeStagedAct", "change": "added" },
+    { "package": "@yourfriendaaron/capability", "name": "stagedActDecision", "change": "added" },
+    { "package": "@yourfriendaaron/capability", "name": "createMemoryInteractionStore", "change": "added" },
+    { "package": "@yourfriendaaron/capability", "name": "askChoice", "change": "added" },
+    { "package": "@yourfriendaaron/capability", "name": "askDate", "change": "added" },
+    { "package": "@yourfriendaaron/capability", "name": "askFields", "change": "added" },
+    { "package": "@yourfriendaaron/capability", "name": "askConfirm", "change": "added" },
+    { "package": "@yourfriendaaron/capability", "name": "BUILTIN_INTERACTIONS", "change": "added" },
+    { "package": "@yourfriendaaron/capability", "name": "A2uiActionMessage", "change": "added" },
+    { "package": "@yourfriendaaron/capability", "name": "InteractionStore", "change": "added" },
+    { "package": "@yourfriendaaron/capability/interaction-catalog", "name": "defineCatalogComponent", "change": "added" },
+    { "package": "@yourfriendaaron/capability/interaction-catalog", "name": "createCatalog", "change": "added" },
+    { "package": "@yourfriendaaron/capability/interaction-catalog", "name": "prop", "change": "added" },
+    { "package": "@yourfriendaaron/capability/interaction-catalog", "name": "BASE_COMPONENTS", "change": "added" },
+    { "package": "@yourfriendaaron/capability/interaction-catalog", "name": "BASE_CATALOG", "change": "added" },
+    { "package": "@yourfriendaaron/design-system", "name": "AgentSurface", "change": "added" },
+    { "package": "@yourfriendaaron/design-system", "name": "BASE_RENDERERS", "change": "added" },
+    { "package": "@yourfriendaaron/design-system", "name": "BASE_RENDERER_CATALOG", "change": "added" },
+    { "package": "@yourfriendaaron/design-system", "name": "createRendererCatalog", "change": "added" },
+    { "package": "@yourfriendaaron/design-system", "name": "defineSurfaceRenderer", "change": "added" },
+    { "package": "@yourfriendaaron/runtime-pg", "name": "createPgInteractions", "change": "added" },
+    { "package": "@yourfriendaaron/runtime-pg", "name": "interactionsTableGrants", "change": "added" }
+  ],
+  "steps": [
+    {
+      "when": "an app whose own agent should ask the person a question instead of guessing",
+      "do": "Nothing required. Add the interactions table (runtime-pg's migration template and interactionsTableGrants, in packages/runtime-pg/src/grants.ts, which a canary tier reads), bind createPgInteractions as the InteractionStore, and call defineInteractionTools(registry, { store, interactions, required_scope, resource_type, labels }) with the built-ins (askChoice, askDate, askFields, askConfirm) or your own defineInteraction. labels reads the records the turn's refs name. Draw the composed messages with the design system's AgentSurface and post its action to a capability that calls answerInteraction. contracts/guides/agent.md \"Asking the person\" has the tool wording and a worked example; MCP-34 and MCP-35 are the rules."
+    },
+    {
+      "when": "an app that wants its own card on an agent's surface",
+      "do": "Nothing required. defineCatalogComponent with prop.* types only (prop.href or prop.image for a link or picture, on hosts createCatalog lists), add it to createCatalog with BASE_COMPONENTS, and draw it with defineSurfaceRenderer inside createRendererCatalog (DSN-30)."
+    },
+    {
+      "when": "an app built on the inbox-assistant example, or one that snapshots its registry",
+      "do": "Given an interactions store, createInboxAssistant registers ask_choice and answer_interaction (POST /v1/conversations/{conversation_id}/answers), and a turn's result gains interaction and confirmation.surface. Without one the registry is unchanged."
+    },
+    {
+      "when": "an app that renders staged acts",
+      "do": "Nothing required. composeStagedAct gives a staged act's surface from its record and stagedActDecision reads the person's approve or deny; ApprovalCard stays exported and draws the StagedAct component."
+    }
+  ],
+  "traps": [
+    {
+      "what": "defineInteractionTools keys its audit extra in the domain of the resource_type it is given (<domain>.interaction), so its resource_type must be one of the app's own resourceTypes."
+    },
+    {
+      "what": "An export battery that asserts the exact list of design-system exports gains AgentSurface, BASE_RENDERERS, BASE_RENDERER_CATALOG, createRendererCatalog and defineSurfaceRenderer."
+    }
+  ]
+}

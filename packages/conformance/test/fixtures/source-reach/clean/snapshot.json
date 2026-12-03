@@ -1,0 +1,19 @@
+[
+  { "name": "check_availability", "surfaces": ["mcp", "rest"], "side_effects": ["read", "external"] },
+  { "name": "propose_meeting_times", "surfaces": ["mcp", "rest"], "side_effects": ["read", "external"] },
+  { "name": "suggest_hours", "surfaces": ["mcp", "rest"], "side_effects": ["read"] },
+  { "name": "erase_spend_policy", "surfaces": ["rest"], "side_effects": ["write", "destructive"] },
+  { "name": "rename_spend_policy", "surfaces": ["rest"], "side_effects": ["write"] },
+  {
+    "name": "list_events",
+    "surfaces": ["mcp", "rest"],
+    "side_effects": ["read"],
+    "output": { "type": "object", "properties": { "items": { "type": "array", "items": { "type": "object" } }, "page": { "type": "integer" }, "page_size": { "enum": [10, 20, 30, 40, 50] }, "total_items": { "type": "integer" } } }
+  },
+  {
+    "name": "read_event",
+    "surfaces": ["mcp", "rest"],
+    "side_effects": ["read"],
+    "output": { "type": "object", "properties": { "event": { "type": "object" } } }
+  }
+]

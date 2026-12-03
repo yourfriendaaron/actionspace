@@ -1,0 +1,73 @@
+{
+  "$schema": "https://json.schemastore.org/tsconfig",
+  // Typechecks every package's test tree (contracts/guides/enforcement.md,
+  // rung 2). Package projects emit only `src/`, and vitest does not typecheck.
+  // One root project, so a new package's tests are covered by the glob. Not
+  // composite: the tests import `../src/*.js` directly, so `pnpm run typecheck`
+  // runs this as its own `tsc -p` step.
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    // A typecheck, never a build: the packages' own projects own the emit.
+    "noEmit": true,
+    "composite": false,
+    "declaration": false,
+    "declarationMap": false,
+    "sourceMap": false,
+    "types": ["node"],
+    // The `.tsx` tests' `@ts-expect-error` refusals are checked only here.
+    "jsx": "react-jsx",
+    // `templates/capability-example.ts` imports the runtime by package name,
+    // as an adopter's app does; `vitest.config.ts` carries the same mapping.
+    "paths": {
+      "@yourfriendaaron/capability": ["./packages/capability/src/index.ts"],
+      // Its subpaths too, so a package source a test reaches sees one copy of each type.
+      "@yourfriendaaron/capability/interaction-catalog": ["./packages/capability/src/interaction/catalog.ts"],
+      "@yourfriendaaron/capability/jwt": ["./packages/capability/src/jwt.ts"],
+      "@yourfriendaaron/capability/node-server": ["./packages/capability/src/surfaces/node-server.ts"],
+      "@yourfriendaaron/capability/operator": ["./packages/capability/src/operator.ts"],
+      "@yourfriendaaron/capability/rest": ["./packages/capability/src/surfaces/rest.ts"],
+      "@yourfriendaaron/capability/testing": ["./packages/capability/src/testing.ts"],
+      "@yourfriendaaron/capability/ui-shell": ["./packages/capability/src/surfaces/ui-shell.ts"],
+      "@yourfriendaaron/capability/web-session": ["./packages/capability/src/surfaces/web-session/index.ts"],
+      "@yourfriendaaron/conformance": ["./packages/conformance/src/index.ts"],
+      "@yourfriendaaron/agent-runtime": ["./packages/agent-runtime/src/index.ts"],
+      "@yourfriendaaron/agent-runtime/testing": ["./packages/agent-runtime/src/testing.ts"],
+      "@yourfriendaaron/agent-runtime/fault-injection": ["./packages/agent-runtime/src/fault-injection.ts"],
+      "@yourfriendaaron/dev-stack": ["./packages/dev-stack/src/index.ts"],
+      "@yourfriendaaron/runtime-pg": ["./packages/runtime-pg/src/index.ts"],
+      "@yourfriendaaron/runtime-pg/test-support": ["./packages/runtime-pg/src/test-support/index.ts"],
+      "@yourfriendaaron/kernel/database": ["./packages/kernel/src/database.ts"],
+      // The UI templates import the design system and React as an app's UI does.
+      "@yourfriendaaron/design-system": ["./packages/design-system/src/index.ts"],
+      "@yourfriendaaron/design-system/testing": ["./packages/design-system/src/testing/index.ts"],
+      "@yourfriendaaron/design-system/layout": ["./packages/design-system/src/layout.ts"],
+      // The browser templates import Playwright as an app's page specs do.
+      "@playwright/test": ["./packages/design-system/node_modules/@playwright/test/index.d.ts"],
+      "react": ["./packages/design-system/node_modules/@types/react/index.d.ts"],
+      "react/jsx-runtime": ["./packages/design-system/node_modules/@types/react/jsx-runtime.d.ts"],
+      "react-dom/client": ["./packages/design-system/node_modules/@types/react-dom/client.d.ts"],
+      "vite": ["./packages/design-system/node_modules/vite/dist/node/index.d.ts"],
+      // An app on runtime-pg brings its own driver; the live templates import it as the app does.
+      "pg": ["./packages/runtime-pg/node_modules/@types/pg/index.d.ts"],
+      "zod": ["./packages/capability/node_modules/zod/index.d.cts"]
+    },
+    // A template's `../src/*.js` import is an adopter's app module: it resolves
+    // to the stub under `packages/conformance/test/template-app/`.
+    "rootDirs": [".", "./packages/conformance/test/template-app"]
+  },
+  // `templates/conformance.test.ts` runs in the unit tier (`vitest.config.ts`);
+  // the app templates beside it (`ui-render-cost` through `tsconfig.test-ui.json`)
+  // run nowhere here: an adopter copies them into `apps/<app>/test/` and runs
+  // them there. Here they are typechecked against the stub adopter modules under
+  // `packages/conformance/test/template-app/`, so the pack's API drift fails
+  // the type check.
+  "include": [
+    "packages/*/test/**/*.ts",
+    "packages/*/test/**/*.tsx",
+    "templates/*.test.ts",
+    "templates/*.spec.ts"
+  ],
+  // A package's DOM type fixtures read `document`; `tsconfig.test-ui.json`
+  // typechecks them with the DOM lib.
+  "exclude": ["packages/*/test/types/*-dom.ts"]
+}

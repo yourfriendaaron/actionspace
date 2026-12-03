@@ -1,0 +1,21 @@
+{
+  "steps": [
+    {
+      "when": "an adopter that commits a stylesheet compiled from @yourfriendaaron/design-system's Sass",
+      "do": "If it was compiled from a release before 8.14.0 and not compiled since, compile it again from this release and commit the result: 8.14.0 changed _pointer-focus.scss and styles.scss, and the step saying so reached only the 8.14.0 manifest an 8.15.0 install ships, which show --from 8.14.0 or later never prints."
+    },
+    {
+      "when": "every app whose page specs click a control through its label (a checkbox, a radio, a toggle) and then read its ring with readFocusRing",
+      "do": "Call expectFocusOn(page, locator | null) from @yourfriendaaron/design-system/layout before readFocusRing: a control without focus reads no ring, so the ring read alone passes when the click left focus elsewhere. It fails naming what holds focus; null expects nothing to. The LABEL_CLICKS block of templates/pointer-focus.spec.ts does both."
+    }
+  ],
+  "exports": [
+    { "package": "@yourfriendaaron/design-system", "name": "expectFocusOn (./layout)", "change": "added" }
+  ],
+  "workflow_tools": [
+    {
+      "path": "templates/pointer-focus.spec.ts",
+      "what": "Gains LABEL_CLICKS: each control a person clicks through its label, its screen, the label and the control that should hold focus after the click (or null). Each is clicked, held to expectFocusOn, and read for no ring. Fill it in when the copy is refreshed."
+    }
+  ]
+}

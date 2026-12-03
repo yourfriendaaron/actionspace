@@ -1,0 +1,8 @@
+{
+  "steps": [
+    {
+      "when": "an app that claims a subject with claimSubject from @yourfriendaaron/runtime-pg",
+      "do": "Nothing required. A lease's claimed_at and expires_at come from one clock read, so expires_at - claimed_at is exactly leaseSeconds."
+    }
+  ]
+}

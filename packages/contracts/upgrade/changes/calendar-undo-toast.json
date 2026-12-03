@@ -1,0 +1,18 @@
+{
+  "steps": [
+    {
+      "when": "an app whose Calendar takes onEventChange",
+      "do": "Nothing required. The Undo toast's 10 seconds now stop while the pointer is over it or focus is in it, and run on from the time left instead of starting over, and the toast has no focus sentinels, so Tab reaches only its Undo and Close."
+    },
+    {
+      "when": "an app whose Calendar takes onEventChange and whose event ids hold a newline or another character a CSS selector string cannot carry",
+      "do": "Nothing required. After a keyboard Move or Change duration ends, focus goes back to the event whatever its id; such an id used to throw an invalid-selector error there and leave focus where it was."
+    }
+  ],
+  "fixtures": [
+    {
+      "what": "A browser or unit test that tabs through the calendar's Undo toast expecting Carbon's two \"Focus sentinel\" stops, or that leaves the toast after hovering it and expects a fresh 10 seconds: the sentinels are gone and the seconds run on from what was left.",
+      "grep": "Focus sentinel|as-ds-calendar-editing__toast"
+    }
+  ]
+}

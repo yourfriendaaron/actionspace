@@ -1,0 +1,8 @@
+{
+  "rule_meanings": [
+    {
+      "rule": "WF-34",
+      "what": "the per-file ceilings bind on the machine class they were measured on (WF_CHECK_BUDGET_MACHINE): a file past its ceiling fails the unit tier there, and on any other class, a hosted runner included, it is a warning and the run passes"
+    }
+  ]
+}

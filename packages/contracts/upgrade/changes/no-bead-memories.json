@@ -1,0 +1,26 @@
+{
+  "steps": [
+    {
+      "when": "a workspace that holds bead memories (bd memories lists any)",
+      "do": "Check each memory against the code. Move each fact still true into the committed document that governs its area (an OPERATIONS.md, AGENTS.md or local doctrine), then bd forget every key and bd sync. PLAN-14, PRIME.md and flow-close no longer write memories: standing knowledge no bead owns lives in the document the change that makes it false will edit."
+    }
+  ],
+  "rule_meanings": [
+    {
+      "rule": "PLAN-01",
+      "what": "The work layer holds no memories: each outcome's spec, its slices, their trail and the director's questions."
+    },
+    {
+      "rule": "PLAN-08",
+      "what": "A durable finding no bead owns is recorded in the committed document that governs its area, not as a memory."
+    },
+    {
+      "rule": "PLAN-09",
+      "what": "The bar on secrets, PII and ingested content names beads only, since a workspace keeps no memories."
+    },
+    {
+      "rule": "PLAN-14",
+      "what": "bd prime prints the brief alone; standing knowledge no bead owns is written into the committed document that governs its area, never bd remember."
+    }
+  ]
+}

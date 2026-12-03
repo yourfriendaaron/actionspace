@@ -1,0 +1,3 @@
+{
+  "none": "The Home and audit log people view leaves out the kill switch page's own reads (kernel.list_frozen_capabilities, kernel.list_service_principals, kernel.list_signing_keys), so a visit to that page no longer adds three rows; a kernel that passes its own FeedConfig.quiet_actions adds these three to its list; an adopter using the default does nothing."
+}

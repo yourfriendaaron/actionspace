@@ -1,0 +1,9 @@
+{
+  "release": "3.21.0",
+  "roles_and_production": [
+    {
+      "what": "An app that commits runtime-pg's change-marks migration (renderChangeMarksMigration) needs three one-time grants on each server whose deploy login is unprivileged (production, any hosted staging), made by its administrator before the first deploy that runs the migration, because a deploy login holds no CREATEROLE and the live tier runs as a superuser that hides the gap: CREATE ON DATABASE <db> for the app's migration owner, since the migration creates the changes schema (and CONNECT, CREATE for the deploy login); the changes domain's runtime role and the change-mark prune role, as the app's role-split.sql names them, created NOLOGIN by a principal holding CREATEROLE, so the role split's CREATE ROLE finds them standing; and both granted to the deploy login WITH ADMIN TRUE, INHERIT FALSE, SET FALSE, so its role split can grant them on. Without them migrate stops at 'permission denied for database <db>'.",
+      "readback": "In database <db>, as the administrator: SELECT has_database_privilege('<migration owner>', current_database(), 'CREATE'); SELECT rolname FROM pg_roles WHERE rolname IN ('<changes runtime role>', '<prune role>'); SELECT r.rolname, m.admin_option, m.inherit_option, m.set_option FROM pg_auth_members m JOIN pg_roles r ON r.oid = m.roleid WHERE m.member = '<deploy login>'::regrole AND r.rolname IN ('<changes runtime role>', '<prune role>'). Expect true, both roles, and both rows with admin_option true."
+    }
+  ]
+}

@@ -1,0 +1,3 @@
+{
+  "none": "Each published package now also ships its src/ TypeScript, so the .js.map and .d.ts.map files it already carried resolve: a test runner no longer warns that a sourcemap points to missing source files, and a stack trace or go-to-definition lands in the TypeScript line. Nothing to change in an adopter."
+}

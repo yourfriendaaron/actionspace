@@ -1,0 +1,8 @@
+{
+  "steps": [
+    {
+      "when": "an adopter that renders the kernel's freezePage directly, in a visual fixture or a page of its own",
+      "do": "Pass keys (a SigningKeysView) in FreezePageInput, and confirmRotate for the rotate confirmation state. The kill switch page has a signing-key section, and keys is optional because absent means the keys could not be read: a call that leaves it out renders that error in every state without a type error, so a baseline taken that way captures the error."
+    }
+  ]
+}

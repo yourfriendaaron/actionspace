@@ -1,0 +1,8 @@
+{
+  "steps": [
+    {
+      "when": "an app deciding whether to bind an embedder for search",
+      "do": "Bind one only when golden-set cases the keyword leg misses share no word with their target and an agent searching again in later rounds does not find them; otherwise stay keyword only (guides/new-app-runsheet.md \"The embedder decision\")."
+    }
+  ]
+}

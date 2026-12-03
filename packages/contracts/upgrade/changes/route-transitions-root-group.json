@@ -1,0 +1,8 @@
+{
+  "steps": [
+    {
+      "when": "an app under RouteTransitions with its own stand-in rule for ::view-transition-group(root) on a route change (a reduced-motion animation: none, or a duration for it)",
+      "do": "Delete the stand-in rule: styles.scss now times ::view-transition-group(root) with the root's old and new images for a transition typed as-ds-route-change, at Carbon's $duration-fast-02, and holds it still under prefers-reduced-motion: reduce."
+    }
+  ]
+}

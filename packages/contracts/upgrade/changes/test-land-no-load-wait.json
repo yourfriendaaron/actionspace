@@ -1,0 +1,8 @@
+{
+  "workflow_tools": [
+    {
+      "path": "templates/workflow/test-land.sh",
+      "what": "its fixtures set no load wait (WF_MAX_LOAD empty), so a group whose landing adds the visual or canary tier no longer waits up to WF_LOAD_WAIT for a machine its own other groups load; re-copy it (scripts/drift --write)"
+    }
+  ]
+}

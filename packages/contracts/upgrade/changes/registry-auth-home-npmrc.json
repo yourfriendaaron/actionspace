@@ -1,0 +1,14 @@
+{
+  "steps": [
+    {
+      "when": "every adopter that installs @yourfriendaaron packages from GitHub Packages",
+      "do": "Write //npm.pkg.github.com/:_authToken=${NODE_AUTH_TOKEN:-} into each machine's ~/.npmrc (pnpm expands variables there, never in the repository's .npmrc; with the variable unset every pnpm command but a registry fetch still works), keep only the @yourfriendaaron:registry line in the repository's .npmrc, and change every documented install to NODE_AUTH_TOKEN=$(gh auth token) pnpm install --frozen-lockfile. The PNPM_CONFIG_//npm.pkg.github.com/:_authToken name is not a shell identifier, so an export of it makes bash echo the token in its error; NODE_AUTH_TOKEN is silent in every form. CI's actions/setup-node with registry-url already writes the line."
+    }
+  ],
+  "workflow_tools": [
+    {
+      "path": "templates/skills/adopt/SKILL.md",
+      "what": "the bump's install reads NODE_AUTH_TOKEN through the ~/.npmrc line; re-link the skill"
+    }
+  ]
+}

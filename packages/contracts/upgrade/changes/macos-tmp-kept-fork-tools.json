@@ -1,0 +1,12 @@
+{
+  "workflow_tools": [
+    {
+      "path": "templates/workflow/test-prime.sh",
+      "what": "its scratch directory is the physical path, so the case lint scope cases pass where mktemp -d returns a symlinked path (macOS /var/folders, git's /private/var); re-copy it (scripts/drift --write)"
+    },
+    {
+      "path": "templates/skills/adopt/SKILL.md",
+      "what": "step 4: a workflow_tools entry naming a path WF_DRIFT_KEEP keeps is applied to that path by hand; re-copy it (scripts/drift --write)"
+    }
+  ]
+}

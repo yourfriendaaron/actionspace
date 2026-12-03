@@ -1,0 +1,8 @@
+{
+  "fixtures": [
+    {
+      "what": "7.0.0 renamed the kernel admin buttons' accessible names so each begins with its visible text (WCAG 2.5.3), and its manifest left it out. A browser test that finds one by name takes the new name: \"Grant <name> <noun> access\" is \"Grant access to <name> (<noun>)\"; \"Remove <name>'s <noun> access\" is \"Remove access for <name> (<noun>)\"; \"Give <name> <noun> access again\" is \"Give access again to <name> (<noun>)\"; \"Cancel the invite for <email>\" is \"Cancel invite for <email>\"; \"Remove <role> from <screen>\" is \"Remove role <role> from <screen>\"; \"Revoke <display>\" is \"Revoke display <display>\"; \"Clear the <bucket> override for <name>\" is \"Clear override for <name> (<bucket>)\".",
+      "grep": "rg -n -e 'Grant .* access' -e \"'s .* access\" -e 'access again' -e 'Cancel the invite' -e 'Revoke ' -e 'Clear the .* override' --glob '**/*.spec.ts' --glob '**/*.test.ts*'"
+    }
+  ]
+}

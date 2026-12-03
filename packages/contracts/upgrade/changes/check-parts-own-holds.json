@@ -1,0 +1,29 @@
+{
+  "workflow_tools": [
+    {
+      "path": "templates/workflow/check",
+      "what": "the tiers a run starts at once no longer inherit the slots and heavy hold of the tier it ran first, so a tier that takes a lock (WF_CHECK_HEAVY_SHARED, WF_CHECK_LIVE) runs beside the others instead of being refused as nested; prepare exports WF_CHECK_BUILT, the tree its build left in place; with WF_CANDIDATE_GATE=1, which the adopter gate sets, the lint tier's guards pass the gate's own marked candidate overrides; a tier's PWTEST_CACHE_DIR is node_modules/.cache/playwright-transform, so Playwright's transform cache is kept between runs instead of counted as a leak in the tier's TMPDIR; re-copy it (scripts/drift --write)"
+    },
+    {
+      "path": "templates/workflow/test-check.sh",
+      "what": "covers a locking tier run at once after lint, and the tier's Playwright cache; re-copy it (scripts/drift --write)"
+    },
+    {
+      "path": "templates/workflow/test-visual-docker.sh",
+      "what": "names its inner shell by absolute path, so the case that narrows PATH to the system directories finds a dash installed elsewhere; re-copy it (scripts/drift --write)"
+    }
+  ],
+  "steps": [
+    {
+      "when": "a repository whose scripts/workflow.conf lists a tier in WF_CHECK_HEAVY_SHARED or WF_CHECK_LIVE that a multi-tier run refused with \"takes a lock, so it cannot start under a tier that holds budget slots\"",
+      "do": "Re-copy scripts/check (`sh scripts/drift --write`) and run the tiers again; nothing in the configuration changes."
+    }
+  ],
+  "exports": [
+    {
+      "package": "@yourfriendaaron/conformance",
+      "name": "SupplyChainOptions.candidate",
+      "change": "added"
+    }
+  ]
+}

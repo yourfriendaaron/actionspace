@@ -1,0 +1,142 @@
+{
+  "name": "@yourfriendaaron/design-system",
+  "version": "0.0.0",
+  "description": "The one configurable design-system foundation: the Carbon pin, the theme seam, self-hosted IBM Plex, the gap components Carbon does not ship, and the Storybook and pixel-check loop.",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/yourfriendaaron/actionspace.git",
+    "directory": "packages/design-system"
+  },
+  "publishConfig": {
+    "registry": "https://npm.pkg.github.com"
+  },
+  "type": "module",
+  "sideEffects": [
+    "*.scss",
+    "*.css",
+    "./fonts/*",
+    "./dist/diagnostic-copy.js"
+  ],
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./app": {
+      "types": "./dist/app/index.d.ts",
+      "default": "./dist/app/index.js"
+    },
+    "./build": {
+      "types": "./dist/build/index.d.ts",
+      "default": "./dist/build/index.js"
+    },
+    "./live": {
+      "types": "./dist/live/index.d.ts",
+      "default": "./dist/live/index.js"
+    },
+    "./calendar": {
+      "types": "./dist/calendar/index.d.ts",
+      "default": "./dist/calendar/index.js"
+    },
+    "./drift": {
+      "types": "./dist/drift.d.ts",
+      "default": "./dist/drift.js"
+    },
+    "./layout": {
+      "types": "./dist/layout.d.ts",
+      "default": "./dist/layout.js"
+    },
+    "./testing": {
+      "types": "./dist/testing/index.d.ts",
+      "default": "./dist/testing/index.js"
+    },
+    "./diagnostic-copy": {
+      "types": "./dist/diagnostic-copy.d.ts",
+      "default": "./dist/diagnostic-copy.js"
+    },
+    "./stories": {
+      "types": "./dist/stories/index.d.ts",
+      "default": "./dist/stories/index.js"
+    },
+    "./stories/location": {
+      "types": "./dist/stories/location.d.ts",
+      "default": "./dist/stories/location.js"
+    },
+    "./styles.scss": "./styles.scss",
+    "./charts.scss": "./charts.scss",
+    "./calendar.scss": "./calendar.scss",
+    "./fonts/*": "./fonts/*",
+    "./baselines/*": "./baselines/*"
+  },
+  "files": [
+    "dist",
+    "baselines",
+    "fonts",
+    "styles.scss",
+    "charts.scss",
+    "calendar.scss",
+    "_fonts.config.scss",
+    "_pointer-focus.scss",
+    "_presence.scss",
+    "GUIDE.md",
+    "src"
+  ],
+  "engines": {
+    "node": ">=24.12"
+  },
+  "scripts": {
+    "build": "tsc --build",
+    "typecheck": "tsc --build",
+    "storybook": "IBM_TELEMETRY_DISABLED=true STORYBOOK_DISABLE_TELEMETRY=1 storybook dev -p 6006 --no-open",
+    "storybook:build": "IBM_TELEMETRY_DISABLED=true STORYBOOK_DISABLE_TELEMETRY=1 storybook build --config-dir .storybook",
+    "test:visual": "playwright test --config test/visual/playwright.config.ts"
+  },
+  "peerDependencies": {
+    "@carbon/react": "^1.120.0",
+    "@carbon/styles": "^1.119.0",
+    "@tanstack/react-query": "^5.107.1",
+    "@yourfriendaaron/capability": "workspace:^",
+    "esbuild": "^0.28.2",
+    "happy-dom": "^21.0.4",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "sass": "^1.108.1"
+  },
+  "peerDependenciesMeta": {
+    "esbuild": {
+      "optional": true
+    },
+    "happy-dom": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@carbon/react": "1.120.0",
+    "@carbon/styles": "1.119.0",
+    "@playwright/test": "1.64.1",
+    "@storybook/addon-a11y": "10.6.6",
+    "@storybook/react-vite": "10.6.6",
+    "@tanstack/react-query": "5.107.1",
+    "@types/react": "^19.3.0",
+    "@types/react-dom": "^19.3.0",
+    "@yourfriendaaron/capability": "workspace:*",
+    "esbuild": "0.28.2",
+    "happy-dom": "21.0.4",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "sass": "1.108.1",
+    "storybook": "10.6.6",
+    "vite": "^8.3.0",
+    "zod": "4.6.7"
+  },
+  "dependencies": {
+    "@carbon/charts-react": "1.27.27",
+    "@fullcalendar/react": "7.1.5",
+    "axe-core": "4.14.0",
+    "react-markdown": "10.1.0",
+    "remark-gfm": "4.0.1",
+    "rrule": "2.8.1",
+    "temporal-polyfill": "1.0.8"
+  }
+}

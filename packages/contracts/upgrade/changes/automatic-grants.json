@@ -1,0 +1,104 @@
+{
+  "goes_red": [
+    {
+      "id": "checkAutomaticGrantAddenda",
+      "kind": "conformance",
+      "what": "checkRepository holds the kernel's automatic grants (AUTHZ-14) to each app's SECURITY.md \"Automatic grants\" section, both ways: app, role, domains and decided_in. A repository with a kind \"kernel\" app that hands checkRepository no automaticGrants list fails, and so do a declaration its app's section does not name, a grant the section names that the kernel does not declare, a domain set or decided_in that differs, an unreadable section line, and \"None declared.\" beside a grant. An app with no such section, or no SECURITY.md, reads as grant-only.",
+      "silencer": "Pass checkRepository automaticGrants, the list the kernel's composition gives configureKernelIdentity, imported from it ([] where it declares none), and name each declared grant under \"## Automatic grants\" in the app's SECURITY.md as \"- role: `<role>`; domains: `<domain>`, ...; decided in: `<path>`\". There is no exemption."
+    }
+  ],
+  "steps": [
+    {
+      "when": "every kernel",
+      "do": "Deploy in the usual order: migrate, then the new release. migrateKernel applies 0028_automatic_grant_spent.sql, which adds kernel.automatic_grant_spent, the mark that a person's automatic grant was spent; the runtime role may read and insert it and never delete or update it. No scope or role changes."
+    },
+    {
+      "when": "a kernel that declares no automatic grant",
+      "do": "Nothing to change in the composition: a kernel with no automaticGrants is grant-only, as before. Pass automaticGrants: [] to checkRepository in the repository's conformance test, and give each app's SECURITY.md a \"## Automatic grants\" section reading \"None declared.\" (templates/app-SECURITY.template.md)."
+    },
+    {
+      "when": "a kernel that grants a role by email domain, in its bootstrap or a sign-in hook of its own",
+      "do": "Move each grant into the identity configuration's automaticGrants, one AutomaticGrantSchema entry per role with its decided_in, and delete the hand-written grant: the kernel applies the list at sign-in once per person, after a composition's own onSignedIn as well, and a revoke or Remove all access holds. Name each grant in its app's SECURITY.md \"Automatic grants\", and pass the same list to checkRepository as automaticGrants. A declaration that is malformed, names an administering role or a role its app does not define now refuses the kernel's start and the reconcile."
+    },
+    {
+      "when": "an import of AutomaticGrantSchema",
+      "do": "Nothing to change: @yourfriendaaron/conformance still exports it. A kernel or app that must not depend on the conformance pack imports it from @yourfriendaaron/capability/automatic-grant."
+    }
+  ],
+  "exports": [
+    {
+      "package": "@yourfriendaaron/capability",
+      "name": "AutomaticGrantSchema, AutomaticGrant, emailDomainOf, automaticGrantApplies, automaticGranter, isAutomaticGranter (./automatic-grant)",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/kernel",
+      "name": "KernelIdentityConfig.automaticGrants, KernelIdentity.automaticGrants, checkAutomaticGrants (./identity/policy)",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/kernel",
+      "name": "applyAutomaticGrants, AppliedAutomaticGrant, createAutomaticGrantStore, AutomaticGrantStore (./domain/authorization)",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/kernel",
+      "name": "createAutomaticGrantStore, AutomaticGrantStore (./db/identity/automatic-grants)",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/kernel",
+      "name": "AUTOMATIC_GRANT_ACTION, automaticGrantEnvelope, AutomaticGrantRow (./domain/audit)",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/kernel",
+      "name": "createAutomaticGrantSink, signedInSink (./runtime)",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/kernel",
+      "name": "createInviteRedemptionSink (./runtime)",
+      "change": "changed"
+    },
+    {
+      "package": "@yourfriendaaron/conformance",
+      "name": "checkAutomaticGrantAddenda, addendumGrants, AddendumGrant, AutomaticGrantAddendaInput, AutomaticGrantAddendaResult",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/conformance",
+      "name": "RepositoryOptions.automaticGrants",
+      "change": "added"
+    }
+  ],
+  "fixtures": [
+    {
+      "what": "A pinned list or count of the kernel migrations or tables sees 0028_automatic_grant_spent.sql and kernel.automatic_grant_spent.",
+      "grep": "0027_|kernel.access_mark"
+    },
+    {
+      "what": "An audit action list or the pre-authentication allowlist sees kernel.automatic_grant.",
+      "grep": "kernel.redeem_invite"
+    },
+    {
+      "what": "A conformance test whose tree holds a kind \"kernel\" app passes automaticGrants to checkRepository.",
+      "grep": "checkRepository\\("
+    }
+  ],
+  "migrations": [
+    {
+      "package": "@yourfriendaaron/kernel",
+      "files": [
+        "0028_automatic_grant_spent.sql"
+      ],
+      "grants": "packages/kernel/migrations/role-split.sql gives kernel_runtime SELECT and INSERT on kernel.automatic_grant_spent, and kernel_operator and kernel_readonly SELECT"
+    }
+  ],
+  "rule_meanings": [
+    {
+      "rule": "AUTHZ-14",
+      "what": "An automatic grant applies once per person at their first sign-in after it is declared, so a person who signed in before receives it at their next sign-in; an administrator's revoke or Remove all access holds against it."
+    }
+  ]
+}

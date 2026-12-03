@@ -1,0 +1,91 @@
+{
+  "steps": [
+    {
+      "when": "a kernel signing people in through Microsoft Entra ID",
+      "do": "Before deploying, add auth_time as an optional claim of the ID token on the kernel's app registration (Token configuration, Add optional claim, ID, auth_time; or optionalClaims.idToken in the manifest). A v2.0 ID token carries none by default, and the Entra adapter now declares it proves a fresh login: without the claim, a person signed out everywhere, or whose access was all removed, cannot sign in again. Then prove it on the real tenant with two browsers: sign a test person in on browser A, sign them out everywhere from browser B, and confirm browser A's next kernel sign-in asks for their password at Microsoft and then signs in. Then the negative check: on a device that signs in to Microsoft without asking (a joined device, seamless single sign-on), sign out everywhere and see whether the next sign-in asks; if it does not, disable such a device at Entra when a person is signed out for a lost device."
+    },
+    {
+      "when": "a kernel on Google Workspace, or on a provider adapter of its own",
+      "do": "Nothing: the Google adapter does not declare freshLogin, and an adapter that does not declare it signs a signed-out person in as before; the sign-out page says their identity provider sign-in stands. An adapter of your own whose ID token carries a trustworthy auth_time may declare it with freshLogin: true on its createOidcVerifier profile."
+    },
+    {
+      "when": "every kernel",
+      "do": "No migration, no scope or role change. On an adapter that declares freshLogin, a person's first sign-in after end_person_sessions or remove_all_access is a fresh login at the identity provider (IDN-10a): the kernel refuses an ID token whose auth_time is absent, more than 60 seconds before the cut-off, or more than 60 seconds in the future, and sends the browser back once with max_age=0 and prompt=login to the same page; a second refusal answers access_denied. A login up to 60 seconds before the cut-off still passes. Later sign-ins ride that fresh login as usual. The sign-out page's words follow the declaration."
+    }
+  ],
+  "rule_meanings": [
+    {
+      "rule": "IDN-10",
+      "what": "Adds 10a: on an identity provider adapter that declares it can prove a fresh login, after end_person_sessions or remove_all_access sets a person's cut-off, the kernel refuses a provider token whose auth_time is absent, before the cut-off less clock skew, or more than the skew in the future, and asks the provider once more for a fresh login (prompt=login); an adapter that does not declare it signs the person in as before."
+    }
+  ],
+  "exports": [
+    {
+      "package": "@yourfriendaaron/kernel",
+      "name": "freshLoginShortfall, FreshLoginShortfall (./identity/session-cutoff)",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/kernel",
+      "name": "freshLogin, CLOCK_TOLERANCE_SECONDS (./identity/provider)",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/kernel",
+      "name": "ProviderTokenVerifier, OidcProviderProfile (./identity/provider): optional freshLogin",
+      "change": "changed"
+    },
+    {
+      "package": "@yourfriendaaron/kernel",
+      "name": "SignInFailureReason (./identity/provider)",
+      "change": "changed"
+    },
+    {
+      "package": "@yourfriendaaron/kernel",
+      "name": "beginProviderSignIn (./surfaces/protocol-shared): optional fresh argument",
+      "change": "changed"
+    },
+    {
+      "package": "@yourfriendaaron/kernel",
+      "name": "isSignInReturn (./surfaces/protocol-shared)",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/kernel",
+      "name": "AuthorizationAdminDeps, AuthorizationPageInput, PersonPageInput (./surfaces): optional freshLogin",
+      "change": "changed"
+    },
+    {
+      "package": "@yourfriendaaron/kernel",
+      "name": "createEntraVerifier (./adapters/entra/verify): declares freshLogin",
+      "change": "changed"
+    },
+    {
+      "package": "@yourfriendaaron/kernel/log-events",
+      "name": "KERNEL_LOG_EVENTS: adds kernel.protocol.fresh_login_asked (info)",
+      "change": "changed"
+    }
+  ],
+  "fixtures": [
+    {
+      "what": "A test that signs a person in after ending their sessions through the Entra verifier, or a stub that declares freshLogin, with no authTime, is now refused with SignInSessionFailed reason fresh_login_auth_time_missing (or _stale for an old one): give the stub an authTime after the cut-off. A stub that does not declare freshLogin is unchanged.",
+      "grep": "signInWithProviderToken|signInWithEntraToken|end_person_sessions|remove_all_access"
+    },
+    {
+      "what": "A hand-written KernelUserStore used by sign-in through a verifier that declares freshLogin is now asked findByExternalSubject before the upsert.",
+      "grep": "upsertByExternalSubject"
+    },
+    {
+      "what": "A test pinning the sign-out page's words: where the composition passes freshLogin they say the next sign-in asks for credentials at the identity provider; elsewhere they keep saying the identity provider sign-in stands.",
+      "grep": "identity provider sign-in"
+    }
+  ],
+  "traps": [
+    {
+      "what": "The identity provider's own session is still not ended: other applications on a lost device that sign in through the provider still open. For a compromised account, end the provider session or reset the credentials at the provider too."
+    },
+    {
+      "what": "A device the provider signs in without asking (an Entra joined device with a primary refresh token, seamless single sign-on, a client certificate) may get a fresh auth_time with no password typed; disable such a device at the provider when it is lost."
+    }
+  ]
+}

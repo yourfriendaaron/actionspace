@@ -1,0 +1,15 @@
+{
+  "steps": [
+    {
+      "when": "a kernel with identityAssertion.aliasDomains and automaticGrants, and no onSignedIn of its own",
+      "do": "Know what an identity assertion's first sign-in redeems: every held invite to the address the person signs in with, for any app's role, not only the app the auto-connecting client names. The trusted app's signed assertion alone, with no fresh login at the kernel, turns each into a grant. Review the held invites on the Authorization page before upgrading if any were meant to wait for the person's own sign-in."
+    }
+  ],
+  "log_events": [
+    {
+      "event": "directory_name_unavailable",
+      "change": "added",
+      "what": "warn: the account directory gave no display name within ALIAS_LOOKUP_DEADLINE_MS for a person the kernel holds none for (provider, reason). The exchange goes on and the person stays unnamed until a later exchange or their provider sign-in; check the Graph permission and reachability."
+    }
+  ]
+}

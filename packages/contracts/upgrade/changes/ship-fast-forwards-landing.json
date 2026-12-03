@@ -1,0 +1,8 @@
+{
+  "steps": [
+    {
+      "when": "every adopter",
+      "do": "Nothing to change where the flow skills are linked from the installed package; re-copy templates/skills/flow-ship/SKILL.md where it is copied. Ship now fast-forwards the landing branch to origin/main once its pull request merges, so the landing branch never sits one merge commit behind main."
+    }
+  ]
+}

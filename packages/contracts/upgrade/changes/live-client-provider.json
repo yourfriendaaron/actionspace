@@ -1,0 +1,17 @@
+{
+  "exports": [
+    { "package": "@yourfriendaaron/design-system", "name": "LiveClientProvider (./live)", "change": "added" },
+    { "package": "@yourfriendaaron/design-system", "name": "LiveClientProviderProps (./live)", "change": "added" }
+  ],
+  "steps": [
+    {
+      "when": "an app that drives createLiveClient over its own data layer and reports navigations or drafts by hand",
+      "do": "Mount the client with LiveClientProvider({ client }) from @yourfriendaaron/design-system/live in place of your own start() and stop() calls, and use useDraft, useHoldReload and useLiveFetch under it. On the design system's router, drop any navigation reporter: the client hears its moves. createLiveClient's fetch may be left out to use the page's."
+    }
+  ],
+  "traps": [
+    {
+      "what": "Draft rescue now also keeps a control that has no name, keyed by its id. A control holding something that must not reach sessionStorage carries data-no-draft or data-secret, named or not."
+    }
+  ]
+}

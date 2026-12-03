@@ -1,0 +1,7 @@
+{
+  "traps": [
+    {
+      "what": "On AWS, cdk synth warns that Aurora PostgreSQL 18.6 is not a valid EngineVersion (CloudFormation-Validate::E9006): the CDK CLI's schema lists Aurora PostgreSQL only to 18.4. Acknowledge it on the cluster with Validations.of(cluster).acknowledge({ id, reason }); Annotations.acknowledgeWarning does not silence it (guides/platform-adapters.md \"Vendor-specific traps\")."
+    }
+  ]
+}

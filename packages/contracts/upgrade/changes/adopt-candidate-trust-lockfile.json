@@ -1,0 +1,8 @@
+{
+  "steps": [
+    {
+      "when": "an adopter that links the adopt skill and tries candidate packs",
+      "do": "Nothing required: adopt's tokenless candidate install now runs pnpm install --trust-lockfile. Without it pnpm 12 verifies every committed lockfile entry against its supply-chain policy before the overrides apply, and the core packages' registry metadata answers 401 with no token. A local route that deletes the core entries from a scratch lockfile to get past it can go."
+    }
+  ]
+}

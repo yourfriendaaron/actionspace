@@ -1,0 +1,20 @@
+{
+  "exports": [
+    {
+      "package": "@yourfriendaaron/design-system",
+      "name": "SideNavHeaderItems",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/design-system",
+      "name": "baselines/shell-sidenavheaderitems--in-responsive-shell--<theme>.png (white, g10, g100)",
+      "change": "added"
+    }
+  ],
+  "steps": [
+    {
+      "when": "an app on Carbon's responsive UI Shell, with HeaderSideNavItems inside SideNavItems",
+      "do": "Replace each <HeaderSideNavItems> inside <SideNavItems> with <SideNavHeaderItems> from @yourfriendaaron/design-system, keeping its children and hasDivider. Carbon's renders a <ul> straight inside SideNavItems' <ul>, which fails axe's list rule (DSN-23) on every page the side nav is on; SideNavHeaderItems puts it inside an <li> and looks the same. An app with a story gate copies the new story's baselines as it does the others."
+    }
+  ]
+}

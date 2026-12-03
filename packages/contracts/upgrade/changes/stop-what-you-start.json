@@ -1,0 +1,26 @@
+{
+  "steps": [
+    {
+      "when": "every adopter",
+      "do": "Re-copy scripts/pg.sh, scripts/check and their tests (`sh scripts/drift --write`). WF-28 is binding: an agent stops what it starts (a dev server, dev-stack up, a test database server, a browser, a watcher) when the step that needed it ends, and checks background jobs and `docker ps` before its turn ends. scripts/check starts the shared test server under the live lock (`scripts/pg.sh up`) and stops it when the last run on it ends; `scripts/pg.sh stop` stops one started outside it. The linked flow-build, flow-verify and flow-close skills carry the stop steps with the bump; a copied skill takes them by hand. A shared server already running stops at the next live run's end; to stop it now, run `scripts/pg.sh stop`."
+    }
+  ],
+  "workflow_tools": [
+    {
+      "path": "templates/workflow/pg.sh",
+      "what": "adds `stop` (leaves a server whose live lock a check run holds) and `up` (for scripts/check); a new shared server has no restart policy; re-copy it"
+    },
+    {
+      "path": "templates/workflow/check",
+      "what": "a live tier on pg.sh's shared server starts it under the live lock and stops it at exit when no other run holds that lock; re-copy it"
+    },
+    {
+      "path": "templates/workflow/test-pg.sh",
+      "what": "covers up and stop, with and without flock; re-copy it"
+    },
+    {
+      "path": "templates/workflow/test-check.sh",
+      "what": "covers the shared server's start and stop around a live tier; re-copy it"
+    }
+  ]
+}

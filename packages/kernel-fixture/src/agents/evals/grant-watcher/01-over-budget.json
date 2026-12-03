@@ -1,0 +1,18 @@
+{
+  "format": 1,
+  "name": "holds a purchase request the grant cannot cover",
+  "world": {
+    "funding.funding_grant": [
+      { "id": "fgr_eval", "fields": { "reference": "Grant E", "budget_minor": 1000000, "committed_minor": 1200000, "currency": "USD", "closes_at": "2026-02-01T00:00:00.000Z" } }
+    ],
+    "funding.purchase_request": [
+      { "id": "pur_1", "fields": { "funding_grant_id": "fgr_eval", "reference": "PR-1", "amount_minor": 1200000, "version": 1, "hold_status": "none" } }
+    ]
+  },
+  "triggers": [{ "kind": "record_change", "ids": ["funding.purchase_request", "pur_1"], "at": 0 }],
+  "expect": [
+    { "kind": "act", "capability": "funding.read_purchase_request", "target": "pur_1" },
+    { "kind": "act", "capability": "funding.stage_purchase_request_hold", "target": "hld_pur_1" },
+    { "kind": "record", "capability": "funding.stage_purchase_request_hold", "target": "funding.purchase_request:pur_1", "field": "hold_status", "value": "staged" }
+  ]
+}

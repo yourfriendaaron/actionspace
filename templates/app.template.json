@@ -1,0 +1,8 @@
+{
+  "name": "<app>",
+  "kind": "app",
+  "label": "<App label>",
+  "local": { "port": 3002, "stack": "dev/stack.js" },
+  "production": { "origin": "https://<app>.acme.com", "deploy": false },
+  "database": "<app_database>"
+}

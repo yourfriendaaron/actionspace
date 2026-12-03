@@ -1,0 +1,9 @@
+{
+  "name": "ledger",
+  "kind": "app",
+  "label": "Ledger",
+  "local": { "port": 4103, "stack": "dev/stack.js" },
+  "production": { "origin": "https://ledger.acme.example", "deploy": false },
+  "database": "ledger",
+  "dependsOn": ["notes"]
+}

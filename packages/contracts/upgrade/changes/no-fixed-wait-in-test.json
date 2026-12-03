@@ -1,0 +1,19 @@
+{
+  "goes_red": [
+    {
+      "id": "no-fixed-wait-in-test",
+      "kind": "lint-rule",
+      "what": "A test file that awaits a fixed sleep in the test's own flow (new Promise resolved by setTimeout with a delay, setTimeout or scheduler.wait of node:timers/promises, or a helper in the file returning one), a for, while or do loop that sleeps between tries, or a non-zero port literal handed to .listen(...) or a serve(...) options object is refused (WF-35, WF-36). A sleep inside a stand-in handed to the code under test, a zero-delay yield, a setTimeout sleep under useFakeTimers, and a Playwright spec's sleeps (no-playwright-sleep holds them) are not reported.",
+      "silencer": "Wait on the state: vi.waitFor or expect.poll in place of the loop or the sleep, or the event the code emits; drive time with vi.useFakeTimers and vi.advanceTimersByTimeAsync or an injected clock; listen on port 0 and read the port from address(). A case whose subject is real time (a deadline that must pass, a blocked call given its chance before the test asserts it still waits, a soak) puts `// real time: <why>` on the line above the sleep or the loop."
+    }
+  ],
+  "steps": [
+    {
+      "when": "a repository whose test files sleep a fixed time, poll in a counted loop or bind a fixed port",
+      "do": "Run pnpm exec eslint over your test trees and rewrite each no-fixed-wait-in-test finding: a poll becomes await vi.waitFor(() => expect(...)) or expect.poll, a sleep before an assertion waits on the state it guessed at, a fixed port becomes listen(0) and the bound port. Mark a sleep that is the case's subject with a `// real time: <why>` comment on the line above it."
+    }
+  ],
+  "exports": [
+    { "package": "@yourfriendaaron/conformance/eslint", "name": "plugin, rules", "change": "changed" }
+  ]
+}

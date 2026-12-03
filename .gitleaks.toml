@@ -1,0 +1,18 @@
+# Secret-scanning configuration, read by the `verify` job in
+# .github/workflows/ci.yml. Policy:
+# contracts/guides/enforcement.md, "Disables".
+#
+# This file is the only place a finding can be suppressed: CI runs with
+# --ignore-gitleaks-allow and an empty ignore-file directory, so inline
+# `gitleaks:allow` and .gitleaksignore do nothing.
+#
+# Every `[[allowlists]]` block states its reason in a single-line
+# `description` ending `review-by: YYYY-MM-DD`; a missing or passed date fails
+# the gate (scripts/suppressions.mjs, run by ci.yml), so every reason expires and is looked at again. Scope each
+# block to the rule, the path and, where possible, the exact value.
+
+title = "actionspace secret scan"
+
+[extend]
+# Extend, not replace: a replacement silently stops receiving upstream detections.
+useDefault = true

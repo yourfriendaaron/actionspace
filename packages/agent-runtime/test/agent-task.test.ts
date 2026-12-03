@@ -1,0 +1,295 @@
+/**
+ * as-fsy.7: an agent task on Temporal's time-skipping test server. It waits
+ * 14 simulated days holding nothing, wakes on a trigger or its timer, and its
+ * acts reach the capability pipeline once each, keyed by the business
+ * operation id (`CAP-23`), whatever the activity retries. A deploy mid-wait
+ * runs a `patched()` change on the waiting task. A handoff whose requester
+ * the kernel no longer holds reaches the agent's sponsor, by the kernel's
+ * own post rule.
+ */
+import type { TestWorkflowEnvironment } from "@temporalio/testing";
+import type { WorkflowBundle } from "@temporalio/worker";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { Client, Connection } from "@temporalio/client";
+import { tsToMs } from "@temporalio/common";
+import {
+  AGENT_RUNTIME_NAMES,
+  createTemporalTaskStarter,
+  drainTriggers,
+  operationIdOf,
+  recordChangeTrigger,
+  recordTrigger,
+  triggerRef,
+} from "../src/index.js";
+import type { AgentTaskSpec, TaskEnd, TriggerRecord, TriggerRef } from "../src/index.js";
+import { createMemoryTriggerStore, endWithText } from "../src/testing.js";
+import { postInboxItem } from "../../kernel/src/domain/inbox.js";
+import type { CloudAgentDirectory, InboxStore } from "../../kernel/src/domain/inbox.js";
+import type { NewInboxItem } from "../../kernel/src/db/inbox/inbox.js";
+import { AGENT_SUB, APP, REQUESTER_SUB, appFixture, taskSpec } from "./support/fixture.js";
+import { WORKFLOWS, bundle, fixturePath, freshQueue, startWorker, timeSkippingEnvironment } from "./support/temporal.js";
+
+
+const DAY = 24 * 3600;
+const SPONSOR_SUB = "usr_grant_sponsor";
+let env: TestWorkflowEnvironment;
+let current: WorkflowBundle;
+let patchedNext: WorkflowBundle;
+
+beforeAll(async () => {
+  env = await timeSkippingEnvironment();
+  current = await bundle(WORKFLOWS);
+  patchedNext = await bundle(fixturePath("workflows-next-patched.ts"));
+}, 120_000);
+
+afterAll(async () => {
+  await env?.teardown();
+});
+
+function trigger(id: string): TriggerRef {
+  return {
+    trigger_id: id,
+    kind: "record_change",
+    dedupe_key: `record_change:["${APP}","${APP}.grant","g-1","${id}"]`,
+    source: { kind: "record_change", app: APP, resource_type: `${APP}.grant`, id: "g-1", version: id },
+  };
+}
+
+function start(spec: AgentTaskSpec, taskQueue: string, first = trigger("v1")) {
+  return env.client.workflow.signalWithStart(AGENT_RUNTIME_NAMES.workflow, {
+    workflowId: spec.task_id,
+    taskQueue,
+    args: [spec],
+    signal: AGENT_RUNTIME_NAMES.signal_trigger,
+    signalArgs: [first],
+  });
+}
+
+const note = (text: string) => ({ tool_calls: [{ name: `${APP}_record_note`, input: { grant_id: "g-1", text } }] });
+
+describe("an agent task on the time-skipping server", () => {
+  it("acts, waits 14 simulated days on a durable timer, then acts again and completes", async () => {
+    const app = appFixture({
+      rounds: [{ output: note("first look") }, { output: { wait_seconds: 14 * DAY } }, { output: note("no change in 14 days") }, { output: { finish: "Grant watched." } }],
+    });
+    const taskQueue = freshQueue();
+    const worker = await startWorker({ env, taskQueue, workflowBundle: current, activities: app.activities });
+    const spec = taskSpec();
+    const handle = await start(spec, taskQueue);
+    const end: TaskEnd = await handle.result();
+    const events = (await handle.fetchHistory()).events ?? [];
+    const elapsedMs = tsToMs(events.at(-1)?.eventTime) - tsToMs(events[0]?.eventTime);
+    await worker.stop();
+
+    expect(endWithText(app.store, end)).toEqual({ kind: "completed", summary: "Grant watched." });
+    expect(elapsedMs).toBeGreaterThanOrEqual(14 * DAY * 1000);
+    expect(elapsedMs).toBeLessThan(15 * DAY * 1000);
+    expect(app.effects.notes.map((n) => n.text)).toEqual(["first look", "no change in 14 days"]);
+    // Each act's CAP-23 key is its business operation id.
+    expect(app.effects.notes.map((n) => n.key)).toEqual([operationIdOf(spec.task_id, 1, 0), operationIdOf(spec.task_id, 3, 0)]);
+
+    const row = app.store.tasks.get(spec.task_id);
+    expect(row).toMatchObject({ plan: spec.plan, mode: "on_request", status: "completed", trigger_id: "v1", requester_sub: REQUESTER_SUB });
+    expect(row?.acts.map((a) => [a.capability, a.outcome])).toEqual([
+      ["record_note", "done"],
+      ["record_note", "done"],
+    ]);
+    expect(row?.steps.map((s) => s.kind)).toEqual(["model", "tool", "model", "wait", "signal", "model", "tool", "model"]);
+    expect(row?.costs).toHaveLength(4);
+    expect(app.authority.token.exchanges).toHaveLength(2);
+  }, 60_000);
+
+  it("wakes on a trigger signalled mid-wait, and takes a repeated trigger once", async () => {
+    const app = appFixture({
+      rounds: [{ output: { wait_seconds: 14 * DAY } }, { output: note("grant changed") }, { output: { finish: "Noted the change." } }],
+    });
+    const taskQueue = freshQueue();
+    const worker = await startWorker({ env, taskQueue, workflowBundle: current, activities: app.activities });
+    const spec = taskSpec();
+    const handle = await start(spec, taskQueue);
+    await env.sleep("9 days");
+    await handle.signal(AGENT_RUNTIME_NAMES.signal_trigger, trigger("v2"));
+    await handle.signal(AGENT_RUNTIME_NAMES.signal_trigger, trigger("v2"));
+    expect(endWithText(app.store, await handle.result())).toEqual({ kind: "completed", summary: "Noted the change." });
+    await worker.stop();
+
+    const second = app.model.calls[1] as { history: { kind: string; by?: string }[] };
+    expect(second.history.filter((h) => h.kind === "trigger")).toHaveLength(2);
+    expect(second.history.at(-1)).toMatchObject({ kind: "woke", by: "trigger" });
+    expect(app.effects.notes).toHaveLength(1);
+  }, 60_000);
+
+  it("runs an act once when its activity is retried after the capability committed", async () => {
+    const app = appFixture({ rounds: [{ output: note("once") }, { output: { finish: "Done." } }] });
+    // The first record of the act fails after the pipeline committed it: Temporal retries the activity.
+    const recordAct = app.store.recordAct.bind(app.store);
+    let failures = 1;
+    app.store.recordAct = async (args) => {
+      if (failures-- > 0) throw new Error("The task store dropped the connection.");
+      return recordAct(args);
+    };
+    const taskQueue = freshQueue();
+    const worker = await startWorker({ env, taskQueue, workflowBundle: current, activities: app.activities });
+    const spec = taskSpec();
+    const handle = await start(spec, taskQueue);
+    expect(await handle.result()).toMatchObject({ kind: "completed" });
+    await worker.stop();
+
+    // Two token exchanges and two invocations; one handler run, replayed under the same key.
+    expect(app.authority.token.exchanges).toHaveLength(2);
+    expect(app.effects.notes).toEqual([{ key: operationIdOf(spec.task_id, 1, 0), text: "once" }]);
+    expect(app.store.tasks.get(spec.task_id)?.acts).toHaveLength(1);
+  }, 60_000);
+
+  it("survives a deploy mid-wait: the waiting task runs the next version's patched step", async () => {
+    const app = appFixture({
+      rounds: [{ output: { wait_seconds: 14 * DAY } }, { output: note("after the deploy") }, { output: { finish: "Done." } }],
+    });
+    const taskQueue = freshQueue();
+    const before = await startWorker({ env, taskQueue, workflowBundle: current, activities: app.activities });
+    const spec = taskSpec();
+    const handle = await start(spec, taskQueue);
+    await env.sleep("3 days");
+    await before.stop();
+    const after = await startWorker({ env, taskQueue, workflowBundle: patchedNext, activities: app.activities });
+    expect(await handle.result()).toMatchObject({ kind: "completed" });
+    await after.stop();
+
+    const steps = app.store.tasks.get(spec.task_id)?.steps.map((s) => s.summary) ?? [];
+    expect(steps).toContain("patched: woke by timeout");
+    expect(app.effects.notes.map((n) => n.text)).toEqual(["after the deploy"]);
+  }, 60_000);
+
+  it("recovers on a new worker after its envelope was revoked while none ran, acts no more, and hands off to the requester", async () => {
+    const app = appFixture({
+      rounds: [{ output: note("before") }, { output: { wait_seconds: 14 * DAY } }, { output: note("after the revocation") }],
+    });
+    const taskQueue = freshQueue();
+    const before = await startWorker({ env, taskQueue, workflowBundle: current, activities: app.activities });
+    const spec = taskSpec();
+    const handle = await start(spec, taskQueue);
+    await env.sleep("3 days");
+    await before.stop();
+    await app.authority.envelope.revoke({ envelope_id: spec.envelope_id, reason: "revoked", correlation_id: "cor_revoke" });
+    const after = await startWorker({ env, taskQueue, workflowBundle: current, activities: app.activities });
+    expect(await handle.result()).toMatchObject({ kind: "handed_off", reason: "envelope_inactive" });
+    await after.stop();
+
+    expect(app.effects.notes.map((n) => n.text)).toEqual(["before"]);
+    expect(app.model.calls).toHaveLength(2);
+    expect(app.authority.inbox.items).toEqual([
+      expect.objectContaining({ kind: "handoff", ref_id: spec.task_id, recipient_sub: REQUESTER_SUB }),
+    ]);
+  }, 60_000);
+
+  it("hands off to the agent's sponsor through the kernel's inbox when the kernel no longer holds the requester", async () => {
+    const app = appFixture({ rounds: [{ output: note("never written") }] });
+    // The kernel's own post rule over a directory whose only person is the sponsor: the requester was removed.
+    const held: NewInboxItem[] = [];
+    const store = {
+      boundAppOf: async () => APP,
+      isKernelUser: async (sub: string) => sub === SPONSOR_SUB,
+      insert: async (row: NewInboxItem) => {
+        held.push(row);
+        return { row, inserted: true };
+      },
+    } as unknown as InboxStore;
+    const directory: CloudAgentDirectory = {
+      isCloudAgent: async (sub) => sub === AGENT_SUB,
+      sponsorOf: async (agent) => (agent === AGENT_SUB ? SPONSOR_SUB : undefined),
+      requestedBy: async () => true,
+    };
+    app.authority.inbox.post = (item) => postInboxItem(store, directory, { serviceId: "svc_fixture", item, now: new Date() });
+    const spec = taskSpec();
+    await app.authority.envelope.revoke({ envelope_id: spec.envelope_id, reason: "revoked", correlation_id: "cor_revoke" });
+    const taskQueue = freshQueue();
+    const worker = await startWorker({ env, taskQueue, workflowBundle: current, activities: app.activities });
+    expect(await (await start(spec, taskQueue)).result()).toMatchObject({ kind: "handed_off", reason: "envelope_inactive" });
+    await worker.stop();
+
+    expect(held).toEqual([
+      expect.objectContaining({ kind: "handoff", refId: spec.task_id, recipientSub: SPONSOR_SUB, requesterSub: REQUESTER_SUB }),
+    ]);
+    expect(app.logs.map((line) => line.event)).toContain("agent_task_handoff_posted");
+    expect(app.logs.map((line) => line.event)).not.toContain("agent_task_handoff_refused");
+  }, 60_000);
+
+  it("retries an act on the same operation id while the kernel cannot be reached, and acts once when it answers", async () => {
+    const app = appFixture({ rounds: [{ output: note("once") }, { output: { finish: "Done." } }] });
+    // The first exchange finds the kernel down; it answers from the next.
+    const token = app.authority.token;
+    const exchange = token.exchange.bind(token);
+    token.unreachable = true;
+    token.exchange = async (args) => {
+      try {
+        return await exchange(args);
+      } finally {
+        token.unreachable = false;
+      }
+    };
+    const taskQueue = freshQueue();
+    const worker = await startWorker({ env, taskQueue, workflowBundle: current, activities: app.activities });
+    const spec = taskSpec();
+    expect(endWithText(app.store, await (await start(spec, taskQueue)).result())).toEqual({ kind: "completed", summary: "Done." });
+    await worker.stop();
+
+    expect(token.exchanges).toHaveLength(2);
+    expect(app.effects.notes).toEqual([{ key: operationIdOf(spec.task_id, 1, 0), text: "once" }]);
+    expect(app.store.tasks.get(spec.task_id)?.acts.map((a) => [a.operation_id, a.outcome])).toEqual([[operationIdOf(spec.task_id, 1, 0), "done"]]);
+  }, 60_000);
+});
+
+describe("the trigger drain against Temporal", () => {
+  it("keeps triggers recorded while Temporal is unreachable, then starts one task per trigger once it answers", async () => {
+    const app = appFixture({ rounds: [{ output: { wait_seconds: 14 * DAY } }, { output: { finish: "Seen." } }] });
+    const taskQueue = freshQueue();
+    const store = createMemoryTriggerStore();
+    for (const id of ["a", "b"]) {
+      await recordTrigger(
+        store,
+        recordChangeTrigger({ agent_sub: AGENT_SUB, change: { app: APP, resource_type: `${APP}.grant`, id: `g-${id}`, version: "1" }, correlation_id: `cor_${id}` }),
+        { logger: app.logger, newId: () => `trg_${id}_${taskQueue}` },
+      );
+    }
+    const specs = new Map<string, AgentTaskSpec>();
+    const route = async (t: TriggerRecord) => {
+      const spec = specs.get(t.trigger_id) ?? taskSpec();
+      specs.set(t.trigger_id, spec);
+      return spec;
+    };
+
+    // Nothing listens on the discard port: every call fails as an engine outage does.
+    const unreachable = new Client({ connection: Connection.lazy({ address: "127.0.0.1:9", connectTimeout: "1 second" }) });
+    const down = await drainTriggers({ store, starter: createTemporalTaskStarter({ client: unreachable, taskQueue }), route, logger: app.logger });
+    expect(down).toEqual({ dispatched: 0, ignored: 0, deferred: 2, failed: 0 });
+    expect(store.rows.map((r) => [r.dispatched_at, r.attempts])).toEqual([
+      [undefined, 1],
+      [undefined, 0],
+    ]);
+
+    const worker = await startWorker({ env, taskQueue, workflowBundle: current, activities: app.activities });
+    const starter = createTemporalTaskStarter({ client: env.client, taskQueue });
+    expect(await drainTriggers({ store, starter, route, logger: app.logger })).toMatchObject({ dispatched: 2, deferred: 0 });
+    expect(await drainTriggers({ store, starter, route, logger: app.logger })).toMatchObject({ dispatched: 0 });
+
+    // A drain that crashed after the start but before marking it signals the same task again: still one trigger.
+    const [first] = store.rows;
+    if (first === undefined) throw new Error("two triggers are recorded");
+    const firstSpec = specs.get(first.trigger_id);
+    if (firstSpec === undefined) throw new Error("the first trigger was routed");
+    expect(await starter.startOrSignal({ spec: firstSpec, trigger: triggerRef(first) })).toBe("started_or_signalled");
+
+    const handle = env.client.workflow.getHandle(firstSpec.task_id);
+    expect(await handle.result()).toMatchObject({ kind: "completed" });
+    expect(await env.client.workflow.getHandle(specs.get(store.rows[1]?.trigger_id ?? "")?.task_id ?? "").result()).toMatchObject({ kind: "completed" });
+    // An ended task is not started again.
+    expect(await starter.startOrSignal({ spec: firstSpec, trigger: triggerRef(first) })).toBe("closed");
+    await worker.stop();
+
+    const finalRound = app.model.calls.filter((c) => (c as { history: { kind: string }[] }).history.some((h) => h.kind === "woke"));
+    for (const call of finalRound) {
+      expect((call as { history: { kind: string }[] }).history.filter((h) => h.kind === "trigger")).toHaveLength(1);
+    }
+    expect(app.store.tasks.size).toBe(2);
+  }, 60_000);
+});

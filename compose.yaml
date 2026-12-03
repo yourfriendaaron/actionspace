@@ -1,0 +1,83 @@
+# The live tier's servers: PostgreSQL 18 with pgvector (the search table's
+# embedding column needs it) and an S3-compatible store for the object
+# store's live file. Test-only credentials for throwaway servers whose data
+# lives on a tmpfs.
+#
+#   docker compose up -d --wait
+#   LIVE_DB_HOST=127.0.0.1 LIVE_DB_PORT=55432 LIVE_DB_USER=app_live_test \
+#   LIVE_DB_NAME=app_live_test LIVE_DB_PASSWORD=live-db-ci-ephemeral LIVE_DB_SSLMODE=disable \
+#   LIVE_S3_ENDPOINT=http://127.0.0.1:58333 LIVE_S3_REGION=us-east-1 LIVE_S3_BUCKET=app-files \
+#   LIVE_S3_OTHER_BUCKET=other-files LIVE_S3_ACCESS_KEY_ID=live-app \
+#   LIVE_S3_SECRET_ACCESS_KEY=live-s3-test-only pnpm test:live
+#   docker compose down -v
+#
+# LIVE_PG_PUBLISH and LIVE_S3_PUBLISH choose the loopback ports; 0 picks free
+# ones, which `docker compose port` then names (ci.yml's live job). Images
+# are pinned by digest (`SEC-19`); the tag names the release Renovate follows.
+#
+# Each service sets oom_score_adj 200, the value rootless podman starts it at.
+# Compose otherwise sends 0, which podman starts at its own 200 but runs
+# execs at, and crun 1.31 refuses an unprivileged exec below that floor, so
+# every healthcheck fails (podman#30245).
+name: actionspace-live
+
+services:
+  postgres:
+    image: pgvector/pgvector:0.8.7-pg18-trixie@sha256:5895949dfcdf308eb0cd31c950c93c14895c77f33fbedfecf1fa511ab1d4bcd2
+    environment:
+      POSTGRES_USER: app_live_test
+      POSTGRES_DB: app_live_test
+      POSTGRES_PASSWORD: live-db-ci-ephemeral
+    command:
+      - postgres
+      - -c
+      - fsync=off
+      - -c
+      - synchronous_commit=off
+      - -c
+      - full_page_writes=off
+      - -c
+      - max_connections=300
+      - -c
+      - shared_buffers=512MB
+      - -c
+      - timezone=UTC
+    ports:
+      - "127.0.0.1:${LIVE_PG_PUBLISH:-55432}:5432"
+    shm_size: 1g
+    oom_score_adj: 200
+    tmpfs:
+      - /var/lib/postgresql/18/docker:rw,size=4g
+    healthcheck:
+      test: ["CMD", "pg_isready", "-q", "-h", "127.0.0.1", "-U", "app_live_test", "-d", "app_live_test"]
+      interval: 1s
+      timeout: 5s
+      retries: 60
+
+  s3:
+    image: docker.io/chrislusf/seaweedfs:4.52@sha256:57877e32bb90073b37dc109b438ba66e84fd5ed9ced5f5c04f56444ef243ce59
+    command: ["mini", "-dir=/data", "-s3.config=/etc/seaweedfs-s3.json", "-bucket=app-files,other-files", "-admin.ui=false"]
+    configs:
+      - source: s3-identities
+        target: /etc/seaweedfs-s3.json
+    ports:
+      - "127.0.0.1:${LIVE_S3_PUBLISH:-58333}:8333"
+    oom_score_adj: 200
+    tmpfs:
+      - /data:rw,size=1g
+    # The identity the health check signs with, the one in s3-identities below.
+    environment:
+      S3_IDENTITY: live-app:live-s3-test-only
+    # Ready once the app identity can list its bucket.
+    healthcheck:
+      test: ["CMD-SHELL", "curl -s -o /dev/null -w '%{http_code}' --aws-sigv4 aws:amz:us-east-1:s3 -u $$S3_IDENTITY 'http://127.0.0.1:8333/app-files?list-type=2&max-keys=1' | grep -qx 200"]
+      interval: 1s
+      timeout: 5s
+      retries: 120
+
+# The app identity reaches app-files only, so the live file can prove a
+# second bucket refuses it.
+configs:
+  s3-identities:
+    content: |
+      {"identities":[{"name":"app","credentials":[{"accessKey":"live-app","secretKey":"live-s3-test-only"}],"actions":["Read:app-files","Write:app-files","List:app-files"]}]}

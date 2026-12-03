@@ -1,0 +1,13 @@
+{
+  "exports": [
+    { "package": "@yourfriendaaron/design-system", "name": "useResource (./app)", "change": "changed" },
+    { "package": "@yourfriendaaron/design-system", "name": "Resource (./app)", "change": "changed" },
+    { "package": "@yourfriendaaron/design-system", "name": "ResourceOptions (./app)", "change": "added" }
+  ],
+  "steps": [
+    {
+      "when": "a screen that re-reads by bumping a counter or timestamp in useResource's deps, with a stand-in that keeps answersAsk true through it (its own comparison of the ask's inputs, or a held-answer hook)",
+      "do": "Delete the stand-in and pass the inputs that make the ask as the third argument: useResource(loader, [filter, reads], { ask: [filter] }). answers is now the ask the answer is for, and a change of deps outside ask re-reads as a reload, with answersAsk true. A screen that gives no ask keeps today's behaviour: every dep is the ask."
+    }
+  ]
+}

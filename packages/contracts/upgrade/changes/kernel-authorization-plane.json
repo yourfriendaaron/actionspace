@@ -1,0 +1,130 @@
+{
+  "steps": [
+    {
+      "when": "a kernel with no app definition carrying access",
+      "do": "Nothing to change in code. The admin nav's second entry is Authorization at /admin/authorization: one page for every app the kernel serves (people against apps, invite, waiting, invited, removed, apps and roles, screens) with a page per person at /admin/authorization/people/{subject}. declareKernelCapabilities now declares list_authorization, read_person_authorization, invite_user, cancel_invite, dismiss_access_request and set_app_role: regenerate the kernel's capability snapshot. revoke_role refuses to remove the last kernel.admin with a 409. Set configureKernelSurfaces({ inviteEmailDomain }) to your tenant's sign-in domain to turn invites on; unset, invites are refused and the page hides the invite form."
+    },
+    {
+      "when": "a kernel whose app definition sets access: { role, listCapability }",
+      "do": "Delete access from every app definition: the kernel refuses to load one that sets it (\"is not an app definition field: every app's roles are managed on the Authorization page\"). Drop your declareAccessCapabilities call and any listing capability you declared for access.listCapability; declareKernelCapabilities declares the six fixed capabilities for every app. Keep configureKernelSurfaces({ inviteEmailDomain }). Every grant, invite and mark is kept: the tables are unchanged. Regenerate the kernel's capability snapshot (the per-app listing row goes, the six fixed rows come). In your source-reach options, remove kernelAccessReach(...) and its factories entry; kernelReachNotOwedFor(...) covers the new capabilities. Links or bookmarks to /admin/access move to /admin/authorization."
+    },
+    {
+      "when": "a kernel whose README records, under CAP-15, the surfaces each capability leaves out",
+      "do": "Record the six new capabilities there, or source-reach's surface check fails: list_authorization (GET /v1/authorization), read_person_authorization (GET /v1/authorization/people/{subject}), invite_user (POST /v1/authorization/invites), cancel_invite (POST /v1/authorization/invites/cancel), dismiss_access_request (POST /v1/authorization/requests/{subject}/dismiss) and set_app_role (POST /v1/authorization/roles) each declare ui and rest only, so each leaves out cli, job and mcp, as a CAP-15 (d) record such as \"- `set_app_role` leaves out `cli`, `job`, `mcp` (CAP-15 (d) no caller on those surfaces: the kernel serves no MCP endpoint, and no job, command or other surface invokes it).\" Delete the record for your old access listing (list_<app>_access)."
+    },
+    {
+      "when": "a kernel that defines its own invite_user, cancel_invite, dismiss_access_request or set_app_role",
+      "do": "Delete yours: declareKernelCapabilities now declares those names, and a second define of one name is refused at boot. The package's invite_user takes { email, app, role }, cancel_invite { email, app }, dismiss_access_request { subject, app } and set_app_role { user_subject, app, role | null }."
+    },
+    {
+      "when": "an app role whose scopes do not say what it lets a person do",
+      "do": "Optionally give the role a description in its app definition (roles[i].description, a non-blank sentence): the Authorization page shows it in place of the role's scopes."
+    }
+  ],
+  "exports": [
+    {
+      "package": "@yourfriendaaron/kernel",
+      "name": "declareAccessCapabilities, AccessCapabilityOptions (./capabilities/access/access)",
+      "change": "removed"
+    },
+    {
+      "package": "@yourfriendaaron/kernel",
+      "name": "declareAuthorizationCapabilities, AuthorizationCapabilityOptions (./capabilities/authorization/authorization)",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/kernel",
+      "name": "createAccessStore, AccessListing, AccessTarget, inviteAddress, InviteOutcome, inviteUser, cancelInvite, dismissAccessRequest, settleAccessChange, listAccess, RedeemedInvite, redeemInvites (./domain/access)",
+      "change": "removed"
+    },
+    {
+      "package": "@yourfriendaaron/kernel",
+      "name": "createAccessStore, AuthorizationStores, AuthorizationRole, AuthorizationApp, AuthorizationPersonRole, AuthorizationPerson, AuthorizationInvite, AuthorizationWaiting, AuthorizationRemoved, AuthorizationListing, AuthorizationSignIn, PersonAuthorization, ResourceApp, PERSON_SIGN_INS, authorizationApps, inviteAddress, InviteOutcome, inviteUser, cancelInvite, dismissAccessRequest, settleAccessChange, SetAppRoleOutcome, setAppRole, listAuthorization, readPersonAuthorization, RedeemedInvite, redeemInvites (./domain/authorization)",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/kernel",
+      "name": "AccessAdminDeps, mountAccessAdmin, accessAdminApp (./surfaces/access-admin)",
+      "change": "removed"
+    },
+    {
+      "package": "@yourfriendaaron/kernel",
+      "name": "AuthorizationAdminDeps, mountAuthorizationAdmin, authorizationAdminApp (./surfaces/authorization-admin)",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/kernel",
+      "name": "ACCESS_PAGE_PATH, ACCESS_PAGE_ACTIONS, AccessPageAction, ACCESS_RETURN_HOME, AppAccessView, AccessList, ScreenView, screenRevision, rowRevision, revisionsOf, AccessPageNotice, AccessPageInput, accessPage (./surfaces/access-page)",
+      "change": "removed"
+    },
+    {
+      "package": "@yourfriendaaron/kernel",
+      "name": "AUTHORIZATION_PAGE_PATH, AUTHORIZATION_PEOPLE_PATH, personPath, AUTHORIZATION_ACTIONS, AuthorizationAction, AuthorizationReturn, AUTHORIZATION_RETURNS, AUTHORIZATION_DONE, AuthorizationDone, isAuthorizationDone, AuthorizationAppView, AuthorizationPersonView, AuthorizationInviteView, AuthorizationWaitingView, AuthorizationRemovedView, AuthorizationView, PersonAuthorizationView, ScreenView, CellState, cellRevision, screenRevision, AuthorizationNotice, roleWords, GrantForm, AuthorizationPageInput, authorizationPage, PersonPageInput, personAuthorizationPage (./surfaces/authorization-page)",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/kernel",
+      "name": "ADMIN_ACCESS_PATH (./surfaces/admin-shell)",
+      "change": "removed"
+    },
+    {
+      "package": "@yourfriendaaron/kernel",
+      "name": "ADMIN_AUTHORIZATION_PATH (./surfaces/admin-shell)",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/kernel",
+      "name": "accessNoun, accessTitle (./surfaces/admin-labels)",
+      "change": "removed"
+    },
+    {
+      "package": "@yourfriendaaron/kernel",
+      "name": "AccessApp, accessAppOf, AppAccessDefinition (./identity/app-definition)",
+      "change": "removed"
+    },
+    {
+      "package": "@yourfriendaaron/kernel",
+      "name": "AppRoleDefinition.description (./identity/app-definition)",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/kernel",
+      "name": "kernelAccessReach (./conformance)",
+      "change": "removed"
+    },
+    {
+      "package": "@yourfriendaaron/kernel",
+      "name": "AccessHolderRow (./db/identity/access)",
+      "change": "removed"
+    },
+    {
+      "package": "@yourfriendaaron/kernel",
+      "name": "AccessGrantRow, AccessMarkRow, AccessSignInRow (./db/identity/access)",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/kernel",
+      "name": "GrantStore.countHoldersForUpdate (./db/identity/grants)",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/kernel",
+      "name": "HomePageInput.authorization, replacing HomePageInput.access (./surfaces/home-page)",
+      "change": "changed"
+    }
+  ],
+  "fixtures": [
+    {
+      "what": "A fake GrantStore now needs countHoldersForUpdate: revoke_role and set_app_role count a role's holders before removing one, so the last kernel.admin is kept.",
+      "grep": "revokeRole:"
+    },
+    {
+      "what": "A fake kernel database that throws on SQL it does not know now sees revoke_role take pg_advisory_xact_lock and count kernel.user_app_role holders. Answer the lock with no rows and the count with the holders.",
+      "grep": "fake kernel database: no answer"
+    },
+    {
+      "what": "A test that serves the admin home now sees it invoke kernel.list_authorization for the Authorization rail, and the nav's second entry is Authorization at /admin/authorization, not an app's access page.",
+      "grep": "/admin/access"
+    }
+  ]
+}

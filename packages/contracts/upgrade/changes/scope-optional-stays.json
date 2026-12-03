@@ -1,0 +1,12 @@
+{
+  "rule_meanings": [
+    {
+      "rule": "SCOPE-04",
+      "what": "an optional area stays in the core: an adopter that does not use one leaves it out of its composition, and no area is removed because no adopter calls it"
+    },
+    {
+      "rule": "SCOPE-03",
+      "what": "declareKernelCapabilities keeps declaring every area, so the default composition takes the optional areas; leaving them out of it is no longer planned for a major"
+    }
+  ]
+}

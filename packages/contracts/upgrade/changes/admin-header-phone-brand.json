@@ -1,0 +1,14 @@
+{
+  "steps": [
+    {
+      "when": "every adopter that runs the kernel's admin pages",
+      "do": "Nothing is required beyond recompiling and serving admin.css from the new @yourfriendaaron/kernel/admin.scss, as every kernel upgrade does. Below 480px the admin header now shows the configured logo alone (admin stays the brand link's accessible name), and the local environment marker reads \"Local\" instead of \"Local environment\", so the logo is drawn whole at 320 and 375px instead of cut beside an ellipsized name. Without a logo the header shows admin as before; from 480px up nothing changes."
+    }
+  ],
+  "fixtures": [
+    {
+      "what": "A screenshot baseline of a kernel admin page narrower than 480px: the name beside the logo is gone and the local marker reads \"Local\". Re-approve that baseline; wider baselines do not move.",
+      "grep": "expectNoDrift\\(admin|toHaveScreenshot\\("
+    }
+  ]
+}

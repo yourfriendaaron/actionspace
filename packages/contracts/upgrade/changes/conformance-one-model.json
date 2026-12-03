@@ -1,0 +1,69 @@
+{
+  "exports": [
+    {
+      "package": "@yourfriendaaron/conformance",
+      "name": "SqlModel.renamed",
+      "change": "changed"
+    }
+  ],
+  "steps": [
+    {
+      "when": "a test or script that calls checkOneDispatchPath (@yourfriendaaron/conformance/source-reach) or checkContactDispatchPath",
+      "do": "Call checkDispatchReach({ files, effects, channels, prefix }) in its place: effects takes what allowed took for checkOneDispatchPath, channels what it took for checkContactDispatchPath, and each finding carries its rule (DATA-14 or CNT-06). checkRepository reports both under checkDispatchReach. checkOneDispatchPath and checkContactDispatchPath stay as deprecated aliases that call it."
+    },
+    {
+      "when": "code that reads APP_CHECKS or REPOSITORY_CHECKS of @yourfriendaaron/conformance, or the AppCheck or RepositoryCheck type",
+      "do": "Read each entry as a CHECKS entry: its name is entry.name, its run over an app entry.run and its run over the repository entry.runOnce. entry.check and the AppCheck and RepositoryCheck types stay as deprecated aliases. checkRepository reports an app's findings in CHECKS order."
+    },
+    {
+      "when": "code that reads SqlModel.renamed from readSql, or a test that expects checkRowLevelSecurity to refuse a renamed table as unreadable",
+      "do": "readSql follows a table RENAME TO or SET SCHEMA, moving its policies, grants and foreign keys to the new key, and a column RENAME into its foreign keys and column grants; SqlModel.renamed stays, deprecated and always empty. checkRowLevelSecurity judges the table under its last name, and checkMigrations follows the same renames into its foreign keys, indexes and the jobs table."
+    },
+    {
+      "when": "a test that matches a checkMigrations finding's message from checkRepository, or a test that builds a SqlModel or SqlTable literal",
+      "do": "checkRepository reads an app's migrations once, both directories' own files as the runner applies them, and a checkMigrations finding names its file by its repository path (apps/<app>/migrations/0001_x.sql) and a table outside public as schema.table; match on those. A SqlTable carries columns, indexes, primaryKey and copied, and a SqlModel temporaryTables, columnChanges and types: readSql fills them, so build the model with readSql rather than a literal."
+    },
+    {
+      "when": "a script that reads readSql(...).renamed",
+      "do": "renamed is always empty: readSql follows each rename into the table it names, so read the model's tables, and columnChanges for a column rename."
+    }
+  ],
+  "goes_red": [
+    {
+      "id": "checkMigrations",
+      "kind": "conformance",
+      "what": "checkMigrations keys each table by its schema and name, an unqualified name resolved through the file's SET search_path as PostgreSQL resolves it, so two schemas' tables of one name are judged apart (DATA-09, DATA-10, DATA-07, ARCH-24, DATA-12a, CONN-03a, IDN-08a): a foreign key another schema's same-named table indexed, or a jobs table another schema's same-named table stood in for, now fails. A .sql file in a subdirectory of a migrations directory, which the runner never applies, is a DATA-03 finding and no part of the end state; a search path written as a string literal (SET search_path TO 'billing') is read, and a dollar-quoted body that sets the search path is unreadable.",
+      "silencer": "Fix the table the finding names: add the index, the ON DELETE or the column to it, or write the schema on the statement. An applied DATA-07 rename is cleared by a doctrine-local/departures.md entry naming the file by its repository path."
+    },
+    {
+      "id": "capability-descriptor-complete",
+      "kind": "lint-rule",
+      "what": "A define({ ... }) literal with no handler is refused at the call site, as define() refuses it at load (CAP-05).",
+      "silencer": "Write the handler in the literal; a descriptor built by a helper or a spread is not read."
+    },
+    {
+      "id": "checkMoneyMovement",
+      "kind": "conformance",
+      "what": "checkRepository holds every money_movement row of an app's snapshot to its declaration and every capability writing a payee or an out's payable record to agent_reachable: false (CAP-34, CAP-34a, CAP-34e, SEC-34); define() refuses the same descriptors, so a snapshot the live registry wrote passes.",
+      "silencer": "Regenerate the snapshot from the live registry; there is no exemption."
+    },
+    {
+      "id": "checkAgentReadSet",
+      "kind": "conformance",
+      "what": "checkRepository holds each agent definition's read set to resource types a capability of its app declares and to the four data classes (CAP-30e): the definitions apps.<app>.agentDefinitions hands in, else the resource types the snapshot shows.",
+      "silencer": "Name only the app's own resource types in read_set.resource_types; there is no exemption."
+    },
+    {
+      "id": "checkDisclosureLabel",
+      "kind": "conformance",
+      "what": "checkRepository holds a contact message kind listed by a capability an agent definition offers to a disclosure label for every locale it renders (CNT-10), and record_consent to no agent definition and agent_reachable: false (CNT-04). An app whose snapshot shows agent definitions and lists a contact message kind or registers record_consent fails until it hands them in.",
+      "silencer": "In test/conformance.test.ts, hand in apps.<app>.agentDefinitions (every AgentDefinition the app exports) and apps.<app>.contactKinds (every defineContactKind result), imported from the app's source."
+    },
+    {
+      "id": "checkRoleSplit",
+      "kind": "conformance",
+      "what": "DATA-01a resolves an unqualified REFERENCES through the file's search path, as PostgreSQL does, where it took the referencing table's schema: a foreign key from billing.notes to a bare lines with search_path left at public is to public.lines, another schema.",
+      "silencer": "Qualify the referenced table (billing.lines), or SET search_path in the migration before it; there is no exemption."
+    }
+  ]
+}

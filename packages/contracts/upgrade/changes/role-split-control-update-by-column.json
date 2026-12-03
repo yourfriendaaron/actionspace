@@ -1,0 +1,21 @@
+{
+  "goes_red": [
+    {
+      "id": "checkRoleSplit",
+      "kind": "conformance",
+      "what": "A role other than the owner holding UPDATE on the whole of budget_spend, budget_spend_micro, idempotency_key or audit_outbox in any schema, UPDATE on the whole of kernel.notifications or kernel.preferences, or INSERT on the whole of kernel.notifications, is a control_update_whole finding (DATA-05a): each is granted by column, and role-split.sql re-runs after every migration, so a whole-table grant there undoes kernel 0022's revoke on every deploy.",
+      "silencer": "Grant by the columns the finding names, as runtime-pg's controlTableGrants and the kernel package's migrations/role-split.sql write them: budget_spend and budget_spend_micro UPDATE (amount); idempotency_key UPDATE (intent_hash, claim_token, status, output, unobserved, claimed_at, lease_expires_at, completed_at), a domain runtime role's (status, output, unobserved, completed_at, lease_expires_at); audit_outbox the drain's UPDATE (delivered_at, quarantined_at, quarantine_status, quarantine_count, redriven_at); kernel.notifications UPDATE (status, attempt_count, next_attempt_at, retry_from, outcome_at, refusal_status) and INSERT by its staging columns; kernel.preferences UPDATE (opted_out, updated_at)."
+    }
+  ],
+  "steps": [
+    {
+      "when": "an app whose own role-split.sql grants the kernel's tables or runtime-pg's control tables",
+      "do": "Grant UPDATE, and INSERT on kernel.notifications, by column, never on the whole table (DATA-05a): copy the column lists from the kernel package's migrations/role-split.sql. Then migrate twice and read back, as the migration owner, that no runtime role holds a table-level grant 0022 revokes: SELECT grantee, table_name, privilege_type FROM information_schema.role_table_grants WHERE table_schema = 'kernel' AND table_name IN ('budget_spend', 'budget_spend_micro', 'idempotency_key', 'notifications', 'preferences') AND (privilege_type = 'UPDATE' OR (table_name = 'notifications' AND privilege_type = 'INSERT')) returns the owner's rows alone."
+    }
+  ],
+  "traps": [
+    {
+      "what": "Kernel 0022 revokes the whole-table UPDATE on the control tables (and INSERT on kernel.notifications) once, and role-split.sql re-runs after every migration: a split that still says GRANT SELECT, INSERT, UPDATE, DELETE ON kernel.budget_spend (or idempotency_key, notifications, preferences) hands it back on every deploy, silently. checkRoleSplit now reports it."
+    }
+  ]
+}

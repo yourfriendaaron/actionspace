@@ -1,0 +1,13 @@
+{
+  "exports": [
+    { "package": "@yourfriendaaron/capability", "name": "ShellOptions (./ui-shell): optional bootData, written as one <script type=\"application/json\" id=\"boot-data\"> after the root", "change": "changed" },
+    { "package": "@yourfriendaaron/design-system", "name": "isBootData, BOOT_DATA_MAX_AGE_MS, BootDataSource (./app)", "change": "added" },
+    { "package": "@yourfriendaaron/design-system", "name": "ApiClientDeps (./app): optional bootData", "change": "changed" }
+  ],
+  "steps": [
+    {
+      "when": "an app whose pages wait on a read of their own before showing anything (a setup or bootstrap GET every load makes, such as GET /v1/setup)",
+      "do": "In the page handler, compute that answer under the request's session as its route would, and pass it to renderShellHtml as bootData keyed by the URL the client requests, its query as browserApiClient writes it ({ \"/v1/setup\": setup }). mountApp loads it and the client's first GET of that URL through browserApiClient is answered from the page with no request; a reload, a back/forward navigation, a back/forward cache restore and a read past BOOT_DATA_MAX_AGE_MS (10 s) go to the network, and useResource reads boot-answered data again after a restore. Put only what the signed-in person could fetch from that URL themselves, computed on each request and never kept across requests or sessions, and answer the page Cache-Control: private, no-store (API-18a), since a stored page shows its boot data again on a later navigation to whoever is signed in then; a test signs in two people and checks each page's boot data equals that person's own GET of the URL. A screen on a query cache refetches the queries whose data isBootData(data) is true for on a pageshow whose persisted is true. An app that passes no bootData is unchanged."
+    }
+  ]
+}

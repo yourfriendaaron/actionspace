@@ -1,0 +1,14 @@
+{
+  "steps": [
+    {
+      "when": "an app with an agent surface whose kernel composition hand-builds its connector entries (a `connectors` key in the app's kernel parts, say)",
+      "do": "Declare the surface in the app's app.json as \"agent\": { \"path\": \"/mcp\", \"connector\": { \"redirectUris\": { \"production\": [\"https://claude.ai/api/mcp/auth_callback\"] } } } (a `local` list too where the local manifest registers the client), and move the connector's committed scope list to the app's kernel parts as \"connectorScopes\". Then delete what the composition built by hand: the manifest's `<app>/mcp` resource and `<app>-connector` agent client (declaredManifestEntries lists both), the ConnectorDefinition list passed as configureKernelIdentity's `connectors`, and the `{ connector, scopes }` machine grant (declaredKernelApps returns both; spread its result into configureKernelIdentity). The connector's name is `<app>-connector` (connectorNameOf), so a connector registered under another name is retired and registered again under that one."
+    }
+  ],
+  "exports": [
+    { "package": "@yourfriendaaron/capability", "name": "./app-declarations entry: APP_AGENT_PATH_PATTERN, DiscoveredAgentSurface", "change": "added" },
+    { "package": "@yourfriendaaron/capability", "name": "./app-declarations entry: AppDeclarationSchema and DiscoveredApp take an optional agent", "change": "changed" },
+    { "package": "@yourfriendaaron/kernel", "name": "./declared-apps entry: connectorNameOf", "change": "added" },
+    { "package": "@yourfriendaaron/kernel", "name": "./declared-apps entry: declaredKernelApps returns connectors beside apps and machineGrants; KernelAppParts takes connectorScopes; KernelDeclaredApp takes an optional agent", "change": "changed" }
+  ]
+}

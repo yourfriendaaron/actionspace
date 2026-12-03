@@ -1,0 +1,12 @@
+{
+  "exports": [
+    { "package": "@yourfriendaaron/design-system", "name": "RouteTransitions (./app)", "change": "changed" },
+    { "package": "@yourfriendaaron/design-system", "name": "guardFocusAcrossViewTransitions (./live)", "change": "changed" }
+  ],
+  "steps": [
+    {
+      "when": "an app under RouteTransitions with a stand-in that guards focus across its route view transitions (its own wrapper around document.startViewTransition, or a guardFocusAcrossViewTransitions call made for RouteTransitions' sake)",
+      "do": "Delete the stand-in: RouteTransitions now calls guardFocusAcrossViewTransitions(document) before its first transition, and the guard wraps a document once however often it is called, so an app's own startup call stays harmless."
+    }
+  ]
+}

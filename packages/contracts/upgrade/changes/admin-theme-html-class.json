@@ -1,0 +1,14 @@
+{
+  "steps": [
+    {
+      "when": "a kernel with its own check that the compiled admin.css names no cds-- class",
+      "do": "Admit the one selector 9.2's System theme adds, .cds--g10.admin-theme-system, Carbon's g100 zone: admin.css names no other Carbon class and still overrides none."
+    }
+  ],
+  "fixtures": [
+    {
+      "what": "Since 9.2 a kernel page's Carbon theme class sits on <html>, not <body>: the consent page's <body class=\"cds--g10 cds--layer-one\"> is now <html class=\"cds--g10 admin-theme-system\" data-theme=\"system\"> around <body class=\"cds--layer-one\">. Read the theme class from <html> in a page assertion.",
+      "grep": "class=\\\"cds--g10 cds--layer-one"
+    }
+  ]
+}

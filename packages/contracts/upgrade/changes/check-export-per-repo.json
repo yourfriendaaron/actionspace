@@ -1,0 +1,22 @@
+{
+  "steps": [
+    {
+      "when": "an adopter whose mise.local.toml sets WF_CHECK_EXPORT for a CI runner on the same machine",
+      "do": "Replace it with WF_CHECK_EXPORT_ROOT, the directory that holds each repository's export directory (for the gh-runner service, its CHECK_DIR, such as /var/lib/gh-runner/check), so a landing driven from a session in another repository exports to this repository's directory and ci reuses its passes. A WF_CHECK_EXPORT whose last component is not the repository's name is no longer written to."
+    }
+  ],
+  "workflow_tools": [
+    {
+      "path": "templates/workflow/check",
+      "what": "the export directory is the repository's own, WF_CHECK_EXPORT_ROOT/<repo> with <repo> the origin URL's name, else a WF_CHECK_EXPORT whose last component is <repo>; an inherited WF_CHECK_EXPORT naming another repository's directory is said and never written; re-copy it (scripts/drift --write)"
+    },
+    {
+      "path": "templates/workflow/test-check.sh",
+      "what": "asserts the export directory is the repository's own and an inherited WF_CHECK_EXPORT of another repository is not written; re-copy it"
+    },
+    {
+      "path": "templates/workflow/README.md",
+      "what": "lists WF_CHECK_EXPORT_ROOT and when WF_CHECK_EXPORT is used; re-copy it (scripts/drift --write)"
+    }
+  ]
+}

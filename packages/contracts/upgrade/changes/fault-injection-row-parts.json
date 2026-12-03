@@ -1,0 +1,13 @@
+{
+  "goes_red": [
+    {
+      "id": "checkFaultInjectionCoverage",
+      "kind": "conformance",
+      "what": "checkFaultInjectionCoverage counts a declared mode only when a runner call drives every row of it: a call with no rows, or two calls over the same runtime and definitions, one passing heldRows and one restRows (WF-26). Two calls share a runtime or a definition when each imports it from the same module, or when both are in one file: a value two files each define never pairs. A mode named only in a call with a rows filter of its own now fails, and so does a mode split by heldRows and restRows that is missing one part, passes a part twice, or is also driven whole, naming the files of its calls.",
+      "silencer": "Drive the mode whole in one call with no rows, or split it into one call with rows: heldRows and one with rows: restRows over the same runtime and definitions, imported by both files from one module; a call with its own rows filter may stay beside them as a self-test."
+    }
+  ],
+  "exports": [
+    { "package": "@yourfriendaaron/agent-runtime", "name": "heldRows, restRows (./fault-injection)", "change": "added" }
+  ]
+}

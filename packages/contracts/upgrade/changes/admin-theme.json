@@ -1,0 +1,14 @@
+{
+  "steps": [
+    {
+      "when": "a kernel that commits its compiled admin.css (the file it passes as assets.adminStylesheet)",
+      "do": "Compile @yourfriendaaron/kernel/admin.scss again and commit the result. It now carries Carbon's g100 zone for the System theme and the header's theme choice; every kernel page, the consent page included, links /admin.css, so a stale file leaves a dark operating system on a light page and the theme buttons unstyled."
+    }
+  ],
+  "fixtures": [
+    {
+      "what": "The kernel admin pages follow the operating system's dark mode in Carbon's g100, and their header gains a System, Light and Dark choice (POST /admin/theme, held in the admin_theme cookie). Every admin page baseline moves once for the header: review it and re-approve with Playwright's --update-snapshots. A journey that emulates prefers-color-scheme: dark now sees g100 pages, and an axe pass over a kernel page can cover both themes by emulating the colour scheme.",
+      "grep": "expectNoDrift\\(admin"
+    }
+  ]
+}

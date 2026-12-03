@@ -1,0 +1,16 @@
+{
+  "workflow_tools": [
+    {
+      "path": "templates/workflow/land",
+      "what": "polls every 5s by default (WF_LAND_POLL), with the main step's wait for a first push run at least 90s; a gh call the forge refuses for its API rate limit says so with the reset time and waits for it (at most WF_LAND_RATE_WAIT, 900s, a wait, four waits a call) instead of failing, and the pull request's create and auto-merge wait while the limit is spent; re-copy it (scripts/drift --write)"
+    },
+    {
+      "path": "templates/workflow/test-land.sh",
+      "what": "a rate-limit group with a fake gh and an injected sleep (WF_LAND_RATE_SLEEP), and the fixture sets WF_LAND_MAIN_WAIT=0; re-copy it"
+    },
+    {
+      "path": "templates/workflow/README.md",
+      "what": "WF_LAND_POLL's default is 5, WF_LAND_MAIN_WAIT's is three polls and at least 90, and WF_LAND_RATE_WAIT is listed; re-copy it (scripts/drift --write)"
+    }
+  ]
+}

@@ -1,0 +1,15 @@
+{
+  "exports": [
+    { "package": "@yourfriendaaron/capability", "name": "AppCspOptions", "change": "added" }
+  ],
+  "steps": [
+    {
+      "when": "an app whose browser sends a presigned upload or download straight to its object store, and that widens the app profile's connect-src for it (its own header, a patched securityHeaders, or a stand-in)",
+      "do": "Call securityHeaders(\"app\", { objectStoreOrigin }) with the store's one exact origin (scheme, host and port, no path, wildcard or second source) and drop the widening. securityHeaders throws on anything but one http or https origin, so build the headers at boot to refuse a bad value there."
+    },
+    {
+      "when": "an app with a viewer that frames bytes it already read as a blob: URL, and that adds frame-src blob: to its CSP",
+      "do": "Pass frameBlob: true in the same options and drop the added directive. Without either option the app profile's header is unchanged."
+    }
+  ]
+}

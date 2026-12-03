@@ -1,0 +1,181 @@
+# Publishes every package to GitHub Packages as a stable release on each push
+# to `main` (already passed `ci`, so nothing is re-tested): WF-29.
+#
+# Version is `<major>.<n>.0` (scripts/release-version.mjs next): major is the
+# `major=` line below, n the newest stable v<major>.<m>.0's m plus one (0
+# while the major has no stable). Runs share the `release` concurrency group,
+# queued and never cancelled, so two runs never count the same tags. A rerun
+# on a commit that already carries its tag keeps that version, and pnpm skips
+# what is published. Before publishing, the contracts package gets its upgrade
+# manifests: this release's, upgrade/<major>.<n>.0.json, built from
+# packages/contracts/upgrade/changes/, and the older ones copied from the
+# published @yourfriendaaron/contracts@latest (WF-29a); a pack without this
+# release's is refused, and so is a release whose shipped source gains or
+# drops a route, capability or namespaced list entry that no change file added
+# since the last stable names. The `release` job then tags the commit and
+# creates its GitHub release with the manifest rendered as its notes.
+#
+# Both jobs stay on GitHub's hosted runners, unlike ci.yml and audit.yml: they
+# hold the publish and tag-writing tokens, and on the owner's machine any
+# repository's CI can persist through the container socket.
+name: publish
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+  queue: max
+
+env:
+  IBM_TELEMETRY_DISABLED: "true"
+  COREPACK_ENABLE_DOWNLOAD_PROMPT: "0"
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      notes: ${{ steps.manifest.outputs.notes }}
+    steps:
+      # Full history and the tags, for the release each change file shipped in.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+      - name: Number the release
+        id: version
+        run: |
+          set -eu
+          major=11
+          node scripts/release-version.mjs next --major "$major" --at "$GITHUB_SHA" >> "$GITHUB_OUTPUT"
+      # Node 25 and later bundle no corepack: the exact-version bootstrap (SEC-28d).
+      - run: |
+          command -v corepack >/dev/null 2>&1 || npm install -g --no-audit --no-fund --silent corepack@0.36.0
+          corepack enable && corepack install
+      # Writes the .npmrc for @yourfriendaaron, token from NODE_AUTH_TOKEN.
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+          cache-dependency-path: pnpm-lock.yaml
+          registry-url: https://npm.pkg.github.com
+          scope: "@yourfriendaaron"
+      # Every route, capability and namespaced list entry the shipped source
+      # gains or drops since the last stable is named by a change file the
+      # release adds, or nothing publishes: the release-wide form of the check
+      # lint runs per change. Stdlib and git only, so it runs before the install.
+      - name: Refuse an unnamed adopter-visible delta
+        env:
+          STABLE: ${{ steps.version.outputs.version }}
+        run: node packages/contracts/bin/upgrade-manifest.mjs delta --version "$STABLE"
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm run build
+      # The contracts package ships the root doctrine; the copies are ignored.
+      - name: Stage the doctrine into @yourfriendaaron/contracts
+        run: cp -R contracts templates packages/contracts/
+      - name: Set the version
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -eu
+          for manifest in packages/*/package.json; do
+            node -e 'const fs = require("fs"); const [f, v] = process.argv.slice(1); const p = JSON.parse(fs.readFileSync(f, "utf8")); p.version = v; fs.writeFileSync(f, JSON.stringify(p, null, 2) + "\n");' "$manifest" "$VERSION"
+          done
+      # The stable manifests already published never change: fetch them. Only
+      # a registry that has no stable contracts yet (E404 with no stable tag
+      # in the repository) rebuilds them from the change files; an E404 once
+      # a stable is tagged is a token that cannot read the package, and it and
+      # any other failure stop the run.
+      - name: Fetch the published contracts
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -eu
+          mkdir -p "$RUNNER_TEMP/published"
+          if npm pack @yourfriendaaron/contracts@latest --pack-destination "$RUNNER_TEMP/published" > "$RUNNER_TEMP/pack.out" 2> "$RUNNER_TEMP/pack.err"; then
+            echo "PUBLISHED=$RUNNER_TEMP/published/$(tail -n 1 "$RUNNER_TEMP/pack.out")" >> "$GITHUB_ENV"
+          elif grep -q 'E404' "$RUNNER_TEMP/pack.err" && ! git tag --list 'v*' | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$'; then
+            echo "PUBLISHED=none" >> "$GITHUB_ENV"
+          else
+            cat "$RUNNER_TEMP/pack.err" >&2
+            exit 1
+          fi
+      # Every release ships its manifest (ADOPTION.md "Moving up: staying
+      # current"). The build assigns each change file to the oldest stable tag
+      # that holds it, so it reads the full history and the tags checkout fetched.
+      - name: Build the upgrade manifest
+        id: manifest
+        env:
+          STABLE: ${{ steps.version.outputs.version }}
+        run: |
+          set -eu
+          node packages/contracts/bin/upgrade-manifest.mjs build --version "$STABLE" --published "$PUBLISHED" --notes "$RUNNER_TEMP/notes.md"
+          pack="$(cd packages/contracts && pnpm pack --pack-destination "$RUNNER_TEMP" | tail -n 1)"
+          tar -tzf "$RUNNER_TEMP/$(basename "$pack")" | grep -qx "package/upgrade/$STABLE.json" || {
+            echo "the contracts pack lacks upgrade/$STABLE.json" >&2
+            exit 1
+          }
+          # A per-run delimiter, so no line of a change file can end the output early.
+          eof="UPGRADE_NOTES_$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')"
+          if grep -qx "$eof" "$RUNNER_TEMP/notes.md"; then exit 1; fi
+          {
+            echo "notes<<$eof"
+            cat "$RUNNER_TEMP/notes.md"
+            echo "$eof"
+          } >> "$GITHUB_OUTPUT"
+      # A version already on the registry whose tag is missing or names another
+      # commit is a run whose release job failed: publishing on would tag this
+      # commit with that run's bytes. Rerun that run's release job instead.
+      - name: Publish
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -eu
+          if npm view "@yourfriendaaron/contracts@$VERSION" version >/dev/null 2>&1; then
+            tagged="$(git rev-list -n 1 "v$VERSION" 2>/dev/null || true)"
+            if [ "$tagged" != "$GITHUB_SHA" ]; then
+              echo "$VERSION is on the registry but v$VERSION does not tag $GITHUB_SHA: rerun the release job of the run that published it" >&2
+              exit 1
+            fi
+          fi
+          pnpm -r publish --no-git-checks
+
+  # Its own job, so the token that may write tags and releases never runs the
+  # install or the build.
+  release:
+    needs: [publish]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Tag the commit and create its release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          TAG: v${{ needs.publish.outputs.version }}
+          NOTES: ${{ needs.publish.outputs.notes }}
+        run: |
+          set -eu
+          if ! gh api "repos/$GH_REPO/git/ref/tags/$TAG" >/dev/null 2>&1; then
+            gh api "repos/$GH_REPO/git/refs" -f "ref=refs/tags/$TAG" -f "sha=$GITHUB_SHA" >/dev/null
+          fi
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "release $TAG exists" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          [ -n "$NOTES" ] || { echo "no upgrade manifest notes for $TAG" >&2; exit 1; }
+          printf '%s\n' "$NOTES" > "$RUNNER_TEMP/notes.md"
+          gh release create "$TAG" --verify-tag --title "actionspace ${TAG#v}" --notes-file "$RUNNER_TEMP/notes.md"

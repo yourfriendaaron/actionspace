@@ -1,0 +1,38 @@
+{
+  "steps": [
+    {
+      "when": "every kernel",
+      "do": "Nothing to change. The Authorization page's people-by-app grid shows one select per cell (No access, then the app's roles by the labels their definitions declare, casing kept), and a row's choices apply only when its Save is pressed: each changed cell is still its own set_app_role, authorized and audited as before. Save and Cancel show only while the row differs from what it loaded, in a browser with CSS :has(); without it they always show. A kernel administrator's cell shows the role with the reason it cannot change here on hover and keyboard focus."
+    },
+    {
+      "when": "a kernel or app whose role labels were written in lowercase to suit the old page",
+      "do": "Write each role's label as people should read it (\"Lead\", \"HR admin\"): the page shows the declared label verbatim."
+    },
+    {
+      "when": "code or a test that posts to /admin/authorization/set itself",
+      "do": "Post the row: subject, return, and per app role:<app> (\"\" for no access) and revision:<app> (cellRevision for that app), the field names cellRoleField and cellRevisionField give. The single app, role and revision fields are no longer read, so such a post answers 400. A row whose roles match what is held redirects without a change; one that removes a role asks first with a 303 to ?confirm=<subject>:+ and one change=<app>:<role> per changed cell, and the confirmation posts the row again with confirmed=1. Saving more than one change answers done=saved."
+    }
+  ],
+  "exports": [
+    {
+      "package": "@yourfriendaaron/kernel",
+      "name": "CELL_ROLE_FIELD, CELL_REVISION_FIELD, cellRoleField, cellRevisionField, heldRole, CellChange, changeParam, changesConfirm (./surfaces/authorization-page)",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/kernel",
+      "name": "AUTHORIZATION_DONE, AuthorizationPageInput.changes, PersonPageInput.changes (./surfaces/authorization-page)",
+      "change": "changed"
+    }
+  ],
+  "fixtures": [
+    {
+      "what": "A test that posts a cell to the set route with app, role and revision fields now gets 400: post the row fields (role:<app>, revision:<app>) instead, and expect a removal's confirm query as ?confirm=<subject>:+&change=<app>:.",
+      "grep": "authorization/set|AUTHORIZATION_ACTIONS.set"
+    },
+    {
+      "what": "A visual baseline of the Authorization page changes: compact rows, one select per cell, a Save and Cancel cell per row.",
+      "grep": "admin-authorization"
+    }
+  ]
+}

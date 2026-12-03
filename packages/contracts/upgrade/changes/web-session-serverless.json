@@ -1,0 +1,27 @@
+{
+  "steps": [
+    {
+      "when": "an adopter that kept its own browser session, or recorded a departure from IDN-09b, because createWebSession needed one process or sticky routing",
+      "do": "Move to createWebSession from @yourfriendaaron/capability/web-session and copy templates/sign-in-journey.test.ts, then drop the departure and its waiver. The kernel now serves the token a live token rotated from again within 10 s to its own client (JWT-16), and the session cookie carries the access token, so the kit runs on any number of host copies without sticky routing. Take the kernel at this release first: an older kernel still revokes the sign-in when two copies refresh at once."
+    }
+  ],
+  "migrations": [
+    {
+      "package": "@yourfriendaaron/kernel",
+      "files": ["0023_refresh_rotated_from.sql"]
+    }
+  ],
+  "exports": [
+    {
+      "package": "@yourfriendaaron/capability",
+      "name": "REFRESH_OVERLAP",
+      "change": "added"
+    }
+  ],
+  "fixtures": [
+    {
+      "what": "A test that presents a refresh token again right after it rotated and expects the family revoked now gets a fresh pair, because that token is the parent of a live one inside the overlap window. Rotate twice and replay the first token, or present it after 10 s.",
+      "grep": "grant_type: \"refresh_token\""
+    }
+  ]
+}

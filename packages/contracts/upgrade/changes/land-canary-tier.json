@@ -1,0 +1,8 @@
+{
+  "workflow_tools": [
+    {
+      "path": "templates/workflow/land",
+      "what": "changed: a landing whose changed paths against origin/<base> include one that wf_land_canary_paths (workflow.conf, given the paths on stdin in the landing worktree) prints adds the tier WF_LAND_CANARY_TIER, when WF_CHECK_TIERS has it, as the visual tier is added for the interface; a failing wf_land_canary_paths stops the landing at check. WF_LAND_CANARY_TIER defaults to none, so a repository that sets neither runs the same tiers as before."
+    }
+  ]
+}

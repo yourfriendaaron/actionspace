@@ -1,0 +1,23 @@
+{
+  "steps": [
+    {
+      "when": "every app that calls guardFocusAcrossViewTransitions with a cast or a wrapper to get document past its parameter type",
+      "do": "Call guardFocusAcrossViewTransitions(document) as it is: GuardedElement's focus is optional, so a DOM Document typechecks under the DOM lib, and the guard refocuses only an element that has focus(). Delete the cast or wrapper."
+    },
+    {
+      "when": "every app whose page specs keep their own probe of one control's focus ring (getComputedStyle over outline, box-shadow or border after a click() or a Tab)",
+      "do": "Replace it with readFocusRing(page, locator?) from @yourfriendaaron/design-system/layout (DSN-29): it returns whether the control holds focus, whether :focus-visible matched, and the ring paint the focus adds over the control at rest, for the focused element unless handed a locator."
+    }
+  ],
+  "exports": [
+    { "package": "@yourfriendaaron/design-system", "name": "readFocusRing (./layout)", "change": "added" },
+    { "package": "@yourfriendaaron/design-system", "name": "FocusRingReading (./layout)", "change": "added" },
+    { "package": "@yourfriendaaron/design-system", "name": "GuardedElement (./live)", "change": "changed" }
+  ],
+  "fixtures": [
+    {
+      "what": "A page spec's own single-control focus-ring probe, now readFocusRing in ./layout.",
+      "grep": "outlineWidth|boxShadow|getComputedStyle\\("
+    }
+  ]
+}

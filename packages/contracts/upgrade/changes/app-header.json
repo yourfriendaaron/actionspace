@@ -1,0 +1,8 @@
+{
+  "steps": [
+    {
+      "when": "an app or kernel composition with its own header",
+      "do": "Nothing required. The design system now exports AppHeader (the adopter's logo and the surface's lowercase name, top tabs with an optional second row, a marker slot, actions, a settings gear and a Sign out form POST) and SettingsPage (a You section, then the app's own section). An app adopts them by replacing its own header with AppHeader, passing its sign-out path (the web-session kit's POST /auth/logout) and, when it has a settings page, settingsHref."
+    }
+  ]
+}

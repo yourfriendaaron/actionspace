@@ -1,0 +1,3 @@
+{
+  "none": "the CI runner row describes this repository's own workflows, whose ci aggregate and weekly audit now route to the owner's machine; an adopter does nothing"
+}

@@ -1,0 +1,27 @@
+# Settings for the owner's loop engine. Read by python3 -m engine beat.
+enabled = true
+domain = "actionspace"
+# The gate runs in a fresh worktree with no node_modules: a frozen install from the
+# pnpm store (seconds), then the lint tier (routing, tsc, eslint, depcruise, check-docs,
+# which reads the skills in templates/skills). No live services. About 15 seconds;
+# the engine's repo-gate timeout is 60.
+gate = "IBM_TELEMETRY_DISABLED=true pnpm install --frozen-lockfile >/dev/null && pnpm run -s lint"
+landing = "human"                  # proposals stay on branch loops/actionspace for the owner
+budget_usd = 5                     # maker cap; the CLI treats it as soft, a timeout backs it
+# contracts/ is doctrine: an amendment is on the ask list (WF-05, WF-08). The
+# workflows and scripts/ are the gate's own machinery, so they are protected.
+never_touch = [
+  ".loops.toml",
+  ".env*", "**/.env*", ".gitleaks.toml",
+  "contracts/**",
+  ".beads/**",
+  "**/migrations/**",
+  ".actionspace/**", "**/*.generated.*", "**/dist/**",
+  "pnpm-lock.yaml", "pnpm-workspace.yaml", "renovate.json", "package.json", "**/package.json",
+  ".github/workflows/**", "scripts/**", "compose.yaml",
+  "OPERATIONS.md", "LICENSE",
+]
+reaches_people = [
+  "README.md", "ADOPTION.md", "PHILOSOPHY.md", "STACK.md",
+  ".github/readme/**", "packages/*/README.md",
+]

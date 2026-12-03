@@ -1,0 +1,5 @@
+{
+  "name": "acme-workspace",
+  "private": true,
+  "scripts": { "dev": "dev-stack up", "test": "vitest run" }
+}

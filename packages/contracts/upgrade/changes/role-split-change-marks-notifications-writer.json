@@ -1,0 +1,7 @@
+{
+  "traps": [
+    {
+      "what": "The role-split check (DATA-05a, CAP-29) counts a preference write (INSERT or UPDATE on the notifications schema's preferences) as a domain write for the change-mark grant, so the notifications domain's runtime role, whose set_notification_preference leaves a mark, may hold INSERT (resource_type) on changes.change_marks: list it among changeMarksTableGrants' writers. A role holding SELECT alone everywhere, and the notification drain and prune roles, are still refused that grant."
+    }
+  ]
+}

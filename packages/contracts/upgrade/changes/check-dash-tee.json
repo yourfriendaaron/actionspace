@@ -1,0 +1,12 @@
+{
+  "workflow_tools": [
+    {
+      "path": "templates/workflow/check",
+      "what": "a tier's output is copied to its log through subshells, not brace groups: under dash (Debian and Ubuntu's sh, and so a GitHub-hosted or self-hosted ubuntu runner's), a brace group's redirected fds stay open as saved copies in every subshell the tier forks, so a tier that left a background subshell running (a server, a watcher) held the log pipe and check never returned; re-copy check (scripts/drift --write)"
+    },
+    {
+      "path": "templates/workflow/test-check.sh",
+      "what": "the run whose tier leaves children running is bounded by the hang guard, and runs again under dash, as sh for check's own re-runs too, wherever dash is on PATH, so the hang fails in seconds on any machine; re-copy it (scripts/drift --write)"
+    }
+  ]
+}

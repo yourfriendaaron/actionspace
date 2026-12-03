@@ -1,0 +1,8 @@
+{
+  "workflow_tools": [
+    {
+      "path": "templates/skills/flow-ship/SKILL.md",
+      "what": "Candidate: canary --keep writes SHA256SUMS into <dir>/packs, and the skill copies that folder whole (cp on one machine, rsync -rP to the hc machine ls target on another) into /tmp/actionspace-candidate-<short commit> on the asker's machine; re-copy it (scripts/drift --write)"
+    }
+  ]
+}

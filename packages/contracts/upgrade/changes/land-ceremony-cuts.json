@@ -1,0 +1,12 @@
+{
+  "workflow_tools": [
+    {
+      "path": "templates/workflow/land",
+      "what": "a task branch's tip needs a pass on record only of a WF_CHECK_DEFAULT tier the landing does not run itself (WF_LAND_TIERS or --tier), so with the default WF_LAND_TIERS no tip record is needed; a --bead claimed under another local branch is accepted when the landing carries that branch's tip, and closes as that claim; re-copy it (scripts/drift --write)"
+    },
+    {
+      "path": "templates/workflow/test-land.sh",
+      "what": "covers a claim under a carried branch and the tip record asked only for a default tier the landing does not run; re-copy it (scripts/drift --write)"
+    }
+  ]
+}

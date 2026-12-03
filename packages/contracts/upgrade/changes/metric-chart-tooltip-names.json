@@ -1,0 +1,14 @@
+{
+  "steps": [
+    {
+      "when": "an app that draws a MetricChart",
+      "do": "Nothing required. Its hover tooltip names the value row by the metric's label instead of \"y-value\" and the group row by dimension.name instead of \"Group\", drops the group row on a series not cut by a dimension, and shows and hides at once instead of after Carbon Charts' 0.1s delay and fade. The fix lives in charts.scss as well as the component, so an app that commits a stylesheet compiled from charts.scss compiles it again from this release."
+    }
+  ],
+  "fixtures": [
+    {
+      "what": "A test that reads a MetricChart's tooltip text finds the metric's label where it found \"y-value\", the dimension's name where it found \"Group\", and no group row on a series not cut. The holder carries data-cut; the drawn pixels are unchanged.",
+      "grep": "y-value|cds--cc--tooltip"
+    }
+  ]
+}

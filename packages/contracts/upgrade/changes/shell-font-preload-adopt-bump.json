@@ -1,0 +1,15 @@
+{
+  "exports": [
+    { "package": "@yourfriendaaron/capability", "name": "UiAssetPaths (./ui-shell): fonts, the first-paint fonts a page preloads", "change": "changed" }
+  ],
+  "steps": [
+    {
+      "when": "an app with a server-rendered page of its own, outside `renderShellHtml`, that links the stylesheet from `uiAssetPaths`",
+      "do": "Before the stylesheet link, add `<link rel=\"preload\" href=\"<font>\" as=\"font\" type=\"font/woff2\" crossorigin>` for each path in `uiAssetPaths(...).fonts`, as `renderShellHtml` now does, so body text and headings never swap font after the first paint. `fonts` is empty until the app's UI is rebuilt with this release's `buildAppUi`, which writes `fonts/first-paint.json`."
+    },
+    {
+      "when": "a repository that vendors the @yourfriendaaron packages as tarballs through pnpm overrides",
+      "do": "Write the command that moves every package to a version into `ADOPTION-MANIFEST.md` \"What is adopted\" as **Bump command**. `adopt` step 2 runs it instead of editing pins, which installs nothing there, and every bump now ends by checking that `@yourfriendaaron/contracts` installed at the target version."
+    }
+  ]
+}

@@ -1,0 +1,8 @@
+{
+  "steps": [
+    {
+      "when": "a record screen whose missing record belongs to a list nearer than the app's home (a candidate under Candidates)",
+      "do": "Optional: pass that list as `home` to `NotFoundState`, or as `notFoundHome` to `ErrorState`, so the way back reads \"Go to the candidates\" instead of the app's home."
+    }
+  ]
+}

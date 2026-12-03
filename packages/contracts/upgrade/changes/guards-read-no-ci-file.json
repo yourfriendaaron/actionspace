@@ -1,0 +1,71 @@
+{
+  "steps": [
+    {
+      "when": "an adopter whose CI runs `pr-guards --guard deploy-triggers` or passes `--dependency-scanner`",
+      "do": "Drop the flag: pr-guards no longer has the deploy-triggers guard or the --dependency-scanner option, and fails naming 11.0.0 when it sees either. Hold WF-17a (a deploy starts only by hand), SEC-19a (every third-party build step at a full sha or content digest) and SEC-19c (a scheduled dependency audit) in your own CI, or keep a local copy of the old guard from the 10.x @yourfriendaaron/conformance."
+    },
+    {
+      "when": "an adopter that relied on pr-guards reading .github/workflows or action.yml",
+      "do": "auto-confirm, supply-chain and agent-baseline now read only the shell scripts under scripts/ and apps/<app>/scripts/, .claude/settings.json and pnpm-workspace.yaml. Hold in your own CI what they read in a CI file: no step answers a prompt (WF-03a), every install is frozen and no registry is set by a variable (SEC-28d), and a runner's token reads (SEC-28e). Or keep a local copy of the old guard from the 10.x @yourfriendaaron/conformance."
+    },
+    {
+      "when": "an adopter that calls checkSupplyChainConfig",
+      "do": "Pass only the options: `checkSupplyChainConfig({ workspace })`. It takes no file list and no `hasApp` or `scanners` option, and checks only the release-age floor (SEC-19b)."
+    }
+  ],
+  "exports": [
+    {
+      "package": "@yourfriendaaron/conformance",
+      "name": "checkDeployTriggers",
+      "change": "removed"
+    },
+    {
+      "package": "@yourfriendaaron/conformance",
+      "name": "workflowTriggers",
+      "change": "removed"
+    },
+    {
+      "package": "@yourfriendaaron/conformance",
+      "name": "DEFAULT_DEPENDENCY_SCANNERS",
+      "change": "removed"
+    },
+    {
+      "package": "@yourfriendaaron/conformance",
+      "name": "AGENT_HARNESSES",
+      "change": "removed"
+    },
+    {
+      "package": "@yourfriendaaron/conformance",
+      "name": "SupplyChainOptions.hasApp, SupplyChainOptions.scanners",
+      "change": "removed"
+    },
+    {
+      "package": "@yourfriendaaron/conformance",
+      "name": "checkSupplyChainConfig, checkAutoConfirm, checkAgentBaseline, isWorkflowGuardPath, WorkflowGuard, GUARD_NAMES, GuardName",
+      "change": "changed"
+    }
+  ],
+  "traps": [
+    {
+      "what": "A CI step that runs `pr-guards --guard deploy-triggers` or `--dependency-scanner` now exits 2 naming 11.0.0, and a workflow file that used to fail auto-confirm, supply-chain or agent-baseline now passes them: the guard no longer reads it, so the rule is your own CI's to hold."
+    }
+  ],
+  "rule_meanings": [
+    {
+      "rule": "WF-03",
+      "what": "nothing tracked answers a confirmation prompt in the human's place; the core checks the shell scripts, and the rule binds by its text everywhere else"
+    },
+    {
+      "rule": "WF-17",
+      "what": "a deploy in an adopter repository starts only by hand; the rule binds by its text, with no check in the core"
+    },
+    {
+      "rule": "SEC-19",
+      "what": "every third-party build step runs at an immutable version (a full commit sha or a content digest), and once the tree holds an app a dependency audit runs on a schedule; both bind by their text, and the core checks only the release-age floor in pnpm-workspace.yaml"
+    },
+    {
+      "rule": "SEC-28",
+      "what": "the core checks the harness settings and the installs in the shell scripts; every other install and a forge-hosted runner's read-only token bind by their text"
+    }
+  ]
+}

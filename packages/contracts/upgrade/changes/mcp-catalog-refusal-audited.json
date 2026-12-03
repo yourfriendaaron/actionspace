@@ -1,0 +1,11 @@
+{
+  "exports": [
+    { "package": "@yourfriendaaron/capability", "name": "InvocationMeta.surface_refusal", "change": "added" }
+  ],
+  "steps": [
+    {
+      "when": "an app with liveCatalog on",
+      "do": "Nothing required. A runner asked for a tool outside its tier is now refused by the pipeline after authorization, writing a bad_request audit row under that tool's capability, and mountMcp and mcpHttpHandler refuse an app name long enough to push a catalog tool's name past 64 characters (MCP-02)."
+    }
+  ]
+}

@@ -1,0 +1,2 @@
+# Instruction capacity only; permissions remain managed by the harness.
+project_doc_max_bytes = 393216

@@ -1,0 +1,8 @@
+{
+  "steps": [
+    {
+      "when": "an adopter whose alert or metric filter excludes auth_failed detail missing_cookie",
+      "do": "Drop that arm and exclude only reason credentials_missing (OBS-11). A request with no session cookie now logs auth_failed reason credentials_missing, with no detail; a cookie that is present and refused still logs session_invalid with detail session_envelope_invalid or session_unknown. missing_cookie is no longer a member of SIGN_IN_REFUSAL_DETAILS.session_invalid, so a typed reference to it stops compiling: delete it."
+    }
+  ]
+}

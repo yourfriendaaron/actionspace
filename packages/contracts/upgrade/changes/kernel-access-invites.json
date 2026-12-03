@@ -1,0 +1,32 @@
+{
+  "steps": [
+    {
+      "when": "a kernel with no app definition carrying access",
+      "do": "Nothing to change. Run the kernel migrations as usual: 0024_access_invites.sql adds kernel.access_invite and kernel.access_mark, and packages/kernel/migrations/role-split.sql grants them to the runtime, operator and read-only roles. grant_role and revoke_role now also settle those tables in the same unit, which is empty for you."
+    },
+    {
+      "when": "a kernel whose app definition sets access: { role, listCapability } and that defines its own invite_user, cancel_invite, dismiss_access_request and listing",
+      "do": "Keep yours, or drop them and call declareAccessCapabilities({ emailDomain }, registry) from @yourfriendaaron/kernel/capabilities/access/access after declareKernelCapabilities in your capabilities.declare. Your onSignedIn stays in force: the package's invite redemption is wired only when the composition passes none."
+    },
+    {
+      "when": "a kernel whose app definition sets access: { role, listCapability } and has no listing of its own",
+      "do": "In configureKernelComposition pass capabilities: { registry, declare: (stores, registry) => { declareKernelCapabilities(stores, registry); declareAccessCapabilities({ emailDomain: () => '<your tenant domain>' }, registry); } }, and set configureKernelSurfaces({ inviteEmailDomain }) to the same domain. Leave onSignedIn unset: the package then redeems an invite at the person's next sign-in with a kernel.redeem_invite row. Regenerate the kernel's capability snapshot. In your source-reach options for the kernel app, splice kernelAccessReach(listCapability) from @yourfriendaaron/kernel/conformance: its notOwed beside kernelReachNotOwedFor(...), and its factories into reach.factories."
+    }
+  ],
+  "exports": [
+    { "package": "@yourfriendaaron/kernel", "name": "declareAccessCapabilities (./capabilities/access/access)", "change": "added" },
+    { "package": "@yourfriendaaron/kernel", "name": "createInviteRedemptionSink (./runtime)", "change": "added" },
+    { "package": "@yourfriendaaron/kernel", "name": "kernelAccessReach (./conformance)", "change": "added" },
+    { "package": "@yourfriendaaron/kernel", "name": "createAccessStore, listAccess, inviteUser, redeemInvites (./domain/access)", "change": "added" }
+  ],
+  "fixtures": [
+    {
+      "what": "A fake kernel database that throws on SQL it does not know now sees grant_role and revoke_role write kernel.access_invite and kernel.access_mark. Answer those statements with no rows.",
+      "grep": "fake kernel database: no answer"
+    },
+    {
+      "what": "A test that lists the kernel's applied migrations or created tables now sees 0024_access_invites.sql, kernel.access_invite and kernel.access_mark.",
+      "grep": "0023_refresh_rotated_from.sql"
+    }
+  ]
+}

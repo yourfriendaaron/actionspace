@@ -1,0 +1,24 @@
+{
+  "workflow_tools": [
+    {
+      "path": "templates/workflow/land",
+      "what": "every run keeps the seconds each step took in its times file, and a run that pushes ends with them on one line (land: times: cut 2s, ..., total 412s); a run whose origin/<base>, HEAD, WF_PR_GUARDS and uncommitted changes match the landing's last pr-guards pass (a ship after its gate) reuses it and runs neither the build nor the guards again; a tier that passed while the tree changed is said as not on record; a bead opened for a branch with no --bead takes its title through --title=, so a first commit subject starting with - is no option; re-copy it (scripts/drift --write)"
+    },
+    {
+      "path": "templates/workflow/check",
+      "what": "a tier run among others takes the tree its parent read as the tree it starts at, so a sibling that rewrites a tracked file for a moment (the semver gate expanding wildcard exports) no longer leaves that tier's pass unrecorded; re-copy it (scripts/drift --write)"
+    },
+    {
+      "path": "templates/workflow/adopter-gate",
+      "what": "finalize runs one pnpm add per package.json and dependency field, naming each of its pins, instead of one per pin; re-copy it (scripts/drift --write)"
+    },
+    {
+      "path": "templates/workflow/test-land.sh",
+      "what": "covers the times line, the guards pass reused and rerun, and a bead title starting with -; re-copy it (scripts/drift --write)"
+    },
+    {
+      "path": "templates/workflow/test-check.sh",
+      "what": "covers a tier recorded while a sibling rewrites a tracked file for a moment; re-copy it (scripts/drift --write)"
+    }
+  ]
+}

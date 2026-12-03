@@ -1,0 +1,11 @@
+{
+  "exports": [
+    { "package": "@yourfriendaaron/kernel", "name": "KERNEL_POOL_MAX_FLOOR (./database)", "change": "added" }
+  ],
+  "steps": [
+    {
+      "when": "a kernel composition that sizes its pool for its host, or patches the kernel's pool for a host whose connection ceiling KERNEL_POOL_MAX does not fit",
+      "do": "Set poolWarmth.max to the most connections one process may hold, a whole number of at least KERNEL_POOL_MAX_FLOOR (3, the connections one request can hold), not below poolWarmth.min; openPool throws on any other. Keep the value in a named constant and name the kernel row's pool_max by it in the connection-budget test (ARCH-25). Without max the pool stays at KERNEL_POOL_MAX."
+    }
+  ]
+}

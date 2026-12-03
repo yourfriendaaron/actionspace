@@ -1,0 +1,31 @@
+{
+  "steps": [
+    {
+      "when": "every adopter",
+      "do": "Set WF_CHECK_BUDGET_MACHINE in scripts/workflow.conf to the machine class your WF_CHECK_BUDGET figures were measured on: `<host>/<threads>`, `uname -n` and `getconf _NPROCESSORS_ONLN` on that machine (`buildbox/16`). Then a landing (scripts/land) on that machine fails a tier whose CPU seconds pass more than 25% over its budget (WF_CHECK_BUDGET_TOLERANCE), or a `<n>w` tier more than 50% over its wall budget (WF_CHECK_BUDGET_WALL_TOLERANCE), naming the tier, what it used, its budget and the two fixes: find the slowdown, or raise the budget in workflow.conf, a reviewed diff. On any other machine, or with the class unset, an over-run only warns. Before setting it, take each figure from a recent landing gate's `check: tier times:` line, so no tier starts over its budget."
+    },
+    {
+      "when": "every adopter",
+      "do": "Nothing to set for the step regression: a landing on any machine fails a tier with a CPU budget whose CPU is more than 1.4 times the median of its last 10 passes on that machine under the same budget (once 5 are on record) and at least 15s above it. WF_CHECK_STEP (`<ratio> <window> <least> <seconds>`, default `1.4 10 5 15`) tunes it; empty turns it off, a recorded departure. A wanted cost is accepted by raising the tier's budget, which starts its history again."
+    }
+  ],
+  "workflow_tools": [
+    {
+      "path": "templates/workflow/check",
+      "what": "a run scripts/land starts (WF_CHECK_LANDING=1) fails a tier past its budget's tolerance on the machine class WF_CHECK_BUDGET_MACHINE names, or past 1.4 times its own median of recent passes (WF_CHECK_STEP, history in <git-common-dir>/check/.cpu-<tier>), in one line with the fixes; any other run warns and records no pass, so the landing runs the tier again; re-copy it"
+    },
+    {
+      "path": "templates/workflow/land",
+      "what": "runs its scripts/check tiers with WF_CHECK_LANDING=1, so a tier past its time budget stops the landing at check; re-copy it"
+    },
+    {
+      "path": "templates/workflow/test-check.sh",
+      "what": "asserts a landing refuses a tier past its CPU or wall budget's tolerance on the budget's machine class and only warns on another, a run outside a landing warns and records no pass, a tier run at once is refused in its part, and a step regression against the tier's history refuses while too few passes, a new budget or another machine's history refuse nothing; re-copy it"
+    }
+  ],
+  "traps": [
+    {
+      "what": "A tier that a landing would refuse (past its tolerance on the budget's machine class, or a step regression) now records no pass outside a landing either, so `scripts/check` runs it again each time and the landing runs it rather than skipping it. Fix the slowdown or raise the budget."
+    }
+  ]
+}

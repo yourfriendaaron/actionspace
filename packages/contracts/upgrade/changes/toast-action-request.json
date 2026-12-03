@@ -1,0 +1,38 @@
+{
+  "exports": [
+    { "package": "@yourfriendaaron/design-system", "name": "Toast", "change": "changed" },
+    { "package": "@yourfriendaaron/design-system", "name": "ToastAction", "change": "changed" },
+    {
+      "package": "@yourfriendaaron/design-system",
+      "name": "baselines/feedback-toast--with-an-action-running--<theme>.png (white, g10, g100)",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/design-system",
+      "name": "baselines/feedback-toast--with-an-action-refused--<theme>.png (white, g10, g100)",
+      "change": "added"
+    }
+  ],
+  "steps": [
+    {
+      "when": "an app whose undo toast stays on Carbon's ActionableNotification with its own busy label, double-press guard, held timer or refusal text while the undo request runs",
+      "do": "Render Toast with action={{ label: \"Undo\", busyLabel: \"Undoing…\", onClick: () => request }} where onClick returns the request's promise, and delete the stand-in: the toast stays open, busy and held while it runs, closes through its exit when it resolves (announcing the sentence it resolves to, such as \"Restored.\", so delete the app's own announce of it), and on a rejection shows the refusal's sentence in the same toast with Undo offered again. Pass refusalSentence for the app's own refusal codes, or to word a standard code its own way; return undefined to leave a refusal to the code's sentence."
+    },
+    {
+      "when": "an app that passes keepOpen: true on a Toast action",
+      "do": "Nothing required. The toast stays open once the action is done, its action offered again, and closes from its close control, Escape or open={false}."
+    },
+    {
+      "when": "an app with a Toast, with or without an action, whose screen relies on Escape inside the toast doing something else, or whose plain toast stayed on Escape",
+      "do": "Nothing required unless the screen wants Escape for itself. Escape pressed with focus inside either kind of Toast closes it through its exit and onClose, as its close control does; the plain toast had no Escape before. Escape elsewhere on the page leaves it."
+    },
+    {
+      "when": "an app with the calendar's editing feature whose onEventChange returns a promise",
+      "do": "Nothing required. The Undo toast now stays open, reading Undoing…, while the app decides the undo, and a refused undo says so in the same toast and offers Undo again instead of closing it."
+    },
+    {
+      "when": "an app with a visual gate",
+      "do": "Copy the new feedback-toast--with-an-action-running--* and feedback-toast--with-an-action-refused--* baselines from baselinesDirectory on the bump."
+    }
+  ]
+}

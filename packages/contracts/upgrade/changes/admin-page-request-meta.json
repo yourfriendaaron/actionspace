@@ -1,0 +1,17 @@
+{
+  "exports": [
+    { "package": "@yourfriendaaron/kernel/surfaces/admin-page", "name": "AdminPageHelpers.meta, now meta(c, correlationId) with ip and user_agent", "change": "changed" },
+    { "package": "@yourfriendaaron/kernel/surfaces/admin-page", "name": "AdminPageDeps.trustedProxyHops", "change": "added" },
+    { "package": "@yourfriendaaron/kernel/surfaces/spend-admin", "name": "SpendAdminDeps.trustedProxyHops", "change": "added" }
+  ],
+  "steps": [
+    {
+      "when": "an app that mounts a kernel admin page itself (a mount*Admin or *AdminApp call) instead of through createKernelApp",
+      "do": "Pass trustedProxyHops in that page's deps, the value the kernel composition already holds, so the page's audit rows record the client address. createKernelApp passes it already."
+    },
+    {
+      "when": "an app that calls adminPageHelpers(...).meta of its own",
+      "do": "Call meta(c, correlationId) with the request's Hono context."
+    }
+  ]
+}

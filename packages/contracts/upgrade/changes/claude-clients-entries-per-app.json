@@ -1,0 +1,59 @@
+{
+  "steps": [
+    {
+      "when": "every kernel",
+      "do": "Nothing to change for an origin with one allowlist entry: it admits the same clients and needs no resource parameter. A signed-in person who holds no role on the app an agent client asks for now gets a 403 page naming the app, the client's host and the holders of kernel:grant.write, with nothing to approve, instead of a consent page that granted nothing. A metadata client's loopback redirect now matches with any port; a request on a port the document does not list always shows the consent page, even under skipConsentWhenApproved. Under consentStorage \"replace\", an approval now replaces only the requested app's scopes and keeps the client's approvals on other apps, and two approvals at once for different apps both stand."
+    },
+    {
+      "when": "a kernel whose metadata clients reach more than one app, such as one desktop client for every app's /mcp",
+      "do": "Add one entry per app to clientMetadata.origins, each with the same origin and that app's resource, audience and scopes. The client's resource parameter at /authorize chooses the entry; with several entries, an /authorize request naming none is refused invalid_target. At /token the resource may be omitted: the code's or the refresh token's app stands. Two entries with the same origin and resource fail at start."
+    },
+    {
+      "when": "a kernel that admits only named clients on a shared origin, such as https://claude.ai",
+      "do": "List them in the entry's client_ids as exact https client_id URLs on the origin. Any other URL on the origin is refused before anything is fetched. An origin's entries all list client_ids or none does; a mix fails at start."
+    },
+    {
+      "when": "a kernel that passes its own AuthorizeDeps",
+      "do": "Add granters: () => createAccessStore(client).granters(), so the no-access page names who can grant access. Without it the page asks the person's administrator."
+    }
+  ],
+  "exports": [
+    { "package": "@yourfriendaaron/kernel", "name": "ClientMetadataOrigin.client_ids (./protocol/client-metadata)", "change": "added" },
+    { "package": "@yourfriendaaron/kernel", "name": "entryForAudience (./protocol/client-metadata)", "change": "added" },
+    { "package": "@yourfriendaaron/kernel", "name": "MetadataClient (./protocol/client-metadata): entries replaces resource, audience and scopes", "change": "changed" },
+    { "package": "@yourfriendaaron/kernel", "name": "validateMetadataDocument (./protocol/client-metadata): takes the client's admitting entries", "change": "changed" },
+    { "package": "@yourfriendaaron/kernel", "name": "loopbackRedirectMatches (./protocol/redirect-uri)", "change": "added" },
+    { "package": "@yourfriendaaron/kernel", "name": "AuthorizeDeps.granters, ResolvedAuthorization.holdsGrant, refusesForNoGrant (./protocol/authorize)", "change": "added" },
+    { "package": "@yourfriendaaron/kernel", "name": "resolveClientIssuancePolicy (./protocol/authorize): takes the requested audience", "change": "changed" },
+    { "package": "@yourfriendaaron/kernel", "name": "AccessStore.granters, AccessGranterRow (./db/identity)", "change": "added" },
+    { "package": "@yourfriendaaron/kernel", "name": "ConsentStore.record (./db/identity): replaces upsert, merging the approval in one write", "change": "changed" },
+    { "package": "@yourfriendaaron/kernel", "name": "ResolvedAuthorization.redirectRegistered (./protocol/authorize)", "change": "added" },
+    { "package": "@yourfriendaaron/kernel", "name": "MetadataClient.loopbackOnly (./protocol/client-metadata)", "change": "removed" },
+    { "package": "@yourfriendaaron/kernel", "name": "ConsentPageInput.loopbackRedirect (./surfaces/consent-page): replaces loopbackOnly", "change": "changed" },
+    { "package": "@yourfriendaaron/kernel", "name": "NoAccessPageInput.clientHost (./surfaces/no-access-page)", "change": "added" }
+  ],
+  "fixtures": [
+    {
+      "what": "A hand-written AccessStore no longer satisfies its interface: add granters to the fake.",
+      "grep": "AccessStore"
+    },
+    {
+      "what": "A hand-built ResolvedAuthorization needs holdsGrant and redirectRegistered, and a MetadataClient built by hand takes entries in place of resource, audience and scopes.",
+      "grep": "ResolvedAuthorization|MetadataClient"
+    },
+    {
+      "what": "A hand-written ConsentStore no longer satisfies its interface: replace upsert with record(consent, replaced), which merges the approval with the stored row, dropping the replaced scopes.",
+      "grep": "ConsentStore"
+    }
+  ],
+  "rule_meanings": [
+    {
+      "rule": "MCP-21",
+      "what": "an allowlisted origin may hold one entry per app, chosen at /authorize by the request's resource and kept at /token from the code or refresh token, and an origin's entries all admit only exact client_id URLs or none does"
+    },
+    {
+      "rule": "JWT-16",
+      "what": "a metadata client's loopback redirect may vary in port, and such a request always shows the consent page"
+    }
+  ]
+}

@@ -1,0 +1,67 @@
+{
+  "release": "6.0.0",
+  "steps": [
+    {
+      "when": "an app that runs agent tasks",
+      "do": "Call registry.registerAgentDefinitions([...]) with every agent definition it runs, on the registry its snapshot is taken from."
+    },
+    {
+      "when": "an app with erasure paths",
+      "do": "Drop erases_derived from each descriptor (define() refuses it) and remove every invokeEraseDerived(...) or ctx.invoke of an erase_derived from the handler (the pipeline refuses one). A path that erases more records than its resource_id_path names calls ctx.markErased([{ resource_type, id }, ...])."
+    },
+    {
+      "when": "every app",
+      "do": "Regenerate the capability snapshot: erases_derived shows the registry's chain, rows gain agent_definitions, transcript erasures gain source types, generated documents gain generated_document: true."
+    },
+    {
+      "when": "every app",
+      "do": "In checkRepository options, drop apps.<app>.agents and apps.<app>.derivedTypes; checkDerivedSources and checkTranscriptErasure take { snapshot } alone."
+    },
+    {
+      "when": "an app with learning writes, no agent definitions and no generated documents",
+      "do": "Keep defineDerivedRecord for each learning type; the remover, the erase_derived and the lineage store may go."
+    }
+  ],
+  "roles_and_production": [
+    {
+      "what": "A role the release adds is created by a principal holding CREATEROLE; grant it before the deploy that needs the role."
+    }
+  ],
+  "exports": [
+    {
+      "package": "@yourfriendaaron/capability",
+      "name": "invokeEraseDerived",
+      "change": "removed"
+    },
+    {
+      "package": "@yourfriendaaron/capability",
+      "name": "registerAgentDefinitions (registry)",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/capability",
+      "name": "markErased (context)",
+      "change": "added"
+    }
+  ],
+  "fixtures": [
+    {
+      "what": "A hand-built InvocationContext double gains markErased.",
+      "grep": "rg -n 'InvocationContext' --glob '*.test.ts'"
+    }
+  ],
+  "log_events": [
+    {
+      "event": "derived_erasure_not_invoked",
+      "change": "removed"
+    },
+    {
+      "event": "derived_erasure_without_records",
+      "change": "added"
+    },
+    {
+      "event": "lineage_without_agent_definitions",
+      "change": "added"
+    }
+  ]
+}

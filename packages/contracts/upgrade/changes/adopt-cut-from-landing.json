@@ -1,0 +1,24 @@
+{
+  "workflow_tools": [
+    {
+      "path": "templates/workflow/land",
+      "what": "a red check or live stop shows each failed tier's own lines (the downstream tier's RED lines, else the tier's last lines up to its failed-at-tree line) instead of the log's last lines, which with tiers run at once were another tier's; re-copy it (scripts/drift --write)"
+    },
+    {
+      "path": "templates/workflow/test-land.sh",
+      "what": "covers a red tier among tiers run at once, at the check and the live stop; re-copy it (scripts/drift --write)"
+    }
+  ],
+  "steps": [
+    {
+      "when": "an adopter of the downstream gate with red adopt-<key8> branches left from earlier trees, or one whose adopt worktree was cut on an old adopt lineage and needed its landing branch merged in by hand",
+      "do": "Nothing to change: the gate now cuts each new adopt branch from your landing branch and picks on only the commits of your newest unlanded adopt branch that your landing branch lacks (none patch-equal to or redone under the same subject on it, and never an \"Adopt actionspace candidate\" commit, a line marked # actionspace-candidate or a \"Pin actionspace\" commit). When that branch has nothing to carry, nothing carries and no older adopt branch is read, so old adopt-<key8> branches may stay or be deleted. The verdict's carry list, and a line of the tier's output each, name every commit carried or dropped and why. A carried commit that conflicts is a carry-conflict verdict naming the git cherry-pick to run in the adopt worktree."
+    }
+  ],
+  "rule_meanings": [
+    {
+      "rule": "WF-13",
+      "what": "WF-13e: each adopter verdict also holds carry, every commit read from the carry source as carried or dropped with its reason"
+    }
+  ]
+}

@@ -1,0 +1,8 @@
+{
+  "steps": [
+    {
+      "when": "an adopter that builds a component or token Carbon ships none of",
+      "do": "Keep it in your own UI code, built from Carbon components, Carbon tokens and Carbon Sass (@carbon/react/scss/*), never restyling a Carbon component, and list it with what Carbon lacks in doctrine-local/deviations.md (DSN-01, DSN-14). Nothing is upstreamed to packages/design-system/, whose Deviations list is the platform's own. DSN-03 no longer says an app never pins its own Carbon: Carbon is a peer you install at or above the design system's floor. no-arbitrary-style-value reports a hex, a raw length in a style object or a cds-- override in your TSX, and not your .scss."
+    }
+  ]
+}

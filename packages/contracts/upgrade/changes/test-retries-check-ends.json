@@ -1,0 +1,21 @@
+{
+  "exports": [
+    {
+      "package": "@yourfriendaaron/conformance",
+      "name": "TEST_RETRY_FILE, checkTestRetries, TestRetriesFinding, TestRetriesInput, TestRetriesVerdict",
+      "change": "removed"
+    }
+  ],
+  "steps": [
+    {
+      "when": "a repository that imports checkTestRetries or TEST_RETRY_FILE from @yourfriendaaron/conformance, or reads its findings from checkRepository",
+      "do": "Delete the import: checkRepository no longer runs checkTestRetries: an adopter's retry settings are its own, and the core reads none of them (SCOPE-07). WF-39, a test passes on its first run, binds by its text: keep your runner and CI free of retries, and keep a local check of your own if you want one."
+    }
+  ],
+  "rule_meanings": [
+    {
+      "rule": "WF-39",
+      "what": "WF-39 states the outcome only, a test passes on its first run, and binds by its text: it names no runner, config or CI file, and no core check holds it (SCOPE-07)."
+    }
+  ]
+}

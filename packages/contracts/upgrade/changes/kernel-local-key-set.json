@@ -1,0 +1,17 @@
+{
+  "exports": [
+    {
+      "package": "@yourfriendaaron/capability",
+      "name": "VerifierConfig",
+      "change": "changed"
+    }
+  ],
+  "traps": [
+    {
+      "what": "The kernel verifies its own tokens against its signing-key store in process, so a slow or unreachable public /jwks.json no longer turns the kernel's own REST and admin calls into 401 invalid_token. VerifierConfig is now a type alias taking either jwksUri (every app, unchanged) or keySet (the kernel), so an adopter interface that extends VerifierConfig must become a type intersection."
+    },
+    {
+      "what": "/jwks.json answers Cache-Control: no-cache instead of public, max-age=300, so no cache in front of the kernel adds to an app's five-minute key-set trust (JWT-06). Apps' verifiers ignore HTTP caching, so they change nothing; a CDN rule that cached the path by its header now revalidates on every request."
+    }
+  ]
+}

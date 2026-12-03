@@ -1,0 +1,32 @@
+{
+  "exports": [
+    { "package": "@yourfriendaaron/design-system", "name": "Toast", "change": "changed" },
+    { "package": "@yourfriendaaron/design-system", "name": "ToastProps", "change": "changed" },
+    { "package": "@yourfriendaaron/design-system", "name": "ToastAction", "change": "added" },
+    {
+      "package": "@yourfriendaaron/design-system",
+      "name": "baselines/feedback-toast--with-an-action--<theme>.png (white, g10, g100)",
+      "change": "added"
+    }
+  ],
+  "steps": [
+    {
+      "when": "an app that renders Carbon's ActionableNotification as a toast with an action (an Undo), with its own timer, hover or focus pause, or exit",
+      "do": "Render Toast with action={{ label: \"Undo\", onClick }} instead, inside the app's AnnouncerProvider, and delete the stand-in's timer and pause: the action closes the toast through its exit before onClose (keepOpen: true keeps it open), and its timeout pauses while the pointer is over it or focus is inside it, resuming with the time it had left."
+    },
+    {
+      "when": "an app that renders Toast with a timeout",
+      "do": "Nothing required. The timeout now pauses while the pointer is over the toast or focus is inside it, and resumes with the time it had left."
+    },
+    {
+      "when": "an app with a visual gate",
+      "do": "Copy the new feedback-toast--with-an-action--* baselines from baselinesDirectory on the bump."
+    }
+  ],
+  "fixtures": [
+    {
+      "what": "A unit test that advances a Toast's timeout with the pointer over it or focus inside it and expects it to close: the timeout is held until both leave.",
+      "grep": "<Toast[^>]*timeout"
+    }
+  ]
+}

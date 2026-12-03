@@ -1,0 +1,19 @@
+{
+  "steps": [
+    {
+      "when": "an app that is not the kernel and invokes a capability with operatorContext from @yourfriendaaron/capability/operator, or with any context whose subject is in the operator: namespace, on cli or job",
+      "do": "The pipeline now refuses that call with invalid_token (operator_namespace) before the handler runs and stages no audit row (AUD-06d): the kernel refused every such row with 422, so it quarantined forever. Give the command or job a real token: a job mints its service principal's token per call (JWT-05), and an operator command runs as a person with a kernel token. Rows of this shape already quarantined stay in the outbox; nothing re-drives them into acceptance."
+    },
+    {
+      "when": "an app that is not the kernel and defines a capability whose audit_action starts with kernel., declared or derived from a resource_type starting with kernel.",
+      "do": "createInvoker now throws when built over a registry holding such a capability, and an invocation of one through an invoker built without its registry is refused with internal_error and the reserved_action_declared log line, before the handler runs and with no audit row (AUD-06d): the kernel's ingest refused every such row with 422, so it quarantined forever. Rename the capability's resource_type and audit_action into the app's own domain."
+    }
+  ],
+  "rule_meanings": [
+    { "rule": "AUD-06", "what": "6d: in an app that is not the kernel, the pipeline refuses a tokenless context and an operator: subject on every surface, cli and job included, with invalid_token (operator_namespace), before the handler runs and with no row. Such an app also refuses a capability whose audit action is in the kernel. namespace: its invoker refuses to build over a registry holding one, and an invocation of one is internal_error (reserved_action_declared) before the handler runs and with no row." },
+    { "rule": "AUD-03", "what": "3a: the refusals that write no row include the AUD-06d refusals of an app's operator context and of its kernel. audit action, both before authentication." }
+  ],
+  "log_events": [
+    { "event": "reserved_action_declared", "change": "added", "what": "an app that is not the kernel invoked a capability whose audit action is in the kernel. namespace; refused before the handler with no row (AUD-06d)" }
+  ]
+}

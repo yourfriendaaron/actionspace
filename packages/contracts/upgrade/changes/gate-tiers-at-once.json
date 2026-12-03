@@ -1,0 +1,8 @@
+{
+  "workflow_tools": [
+    {
+      "path": "templates/workflow/adopter-gate",
+      "what": "the gate hands every landing tier but the live ones to one scripts/check run, which runs them beside each other as its phases allow, then runs each live tier alone on its fresh server; gate.log has one load line per run (`tiers <t> <t>...` for a run of several), a red verdict names the first failed tier in WF_LAND_TIERS order with its own first failing check and paths, and a run goes once more only when WF_GATE_FLAKY_TIERS lists every tier that failed in it; re-copy it (scripts/drift --write)"
+    }
+  ]
+}

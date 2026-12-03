@@ -1,0 +1,8 @@
+{
+  "steps": [
+    {
+      "when": "an app whose local entry serves through listen from @yourfriendaaron/capability/node-server and limits per client address",
+      "do": "listen now hands each request its socket peer as c.env.remoteAddress; pass nodePeerAddress as the REST surface's clientAddress (and to any per-address limit of the app's own) so local clients no longer share one unknown bucket. A bridge of the app's own that did the same can go."
+    }
+  ]
+}

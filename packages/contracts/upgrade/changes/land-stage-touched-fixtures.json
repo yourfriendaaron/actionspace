@@ -1,0 +1,22 @@
+{
+  "workflow_tools": [
+    {
+      "path": "templates/workflow/land",
+      "what": "a staging run (--local without --gate) adds the tier WF_STAGE_FIXTURES_TIER, when WF_CHECK_TIERS has it, for the fixture scripts its own merges touched, run on the merged tree beside its other tiers and exported to it as WF_STAGE_FIXTURES: a changed test-<name>.sh, or a changed tool <name> or <name>.<ext> beside a test-<name>.sh, in scripts/, scripts/own/ or templates/workflow/ (scripts/test-<name>.sh when the tree has it), and for a changed tool each scripts/test-<name>-*.sh, read from the landing's tip before the run's first merge, kept until a staging's tiers pass. Two branches that clash inside a fixture script (one moves it, the other edits it at the old path) then stop at staging instead of the gate. A wf_stage_fixtures in workflow.conf (changed paths on stdin, fixture scripts out) replaces that reading. WF_STAGE_FIXTURES_TIER defaults to none, so a repository that sets nothing runs the same tiers as before, and a staging run names the fixture scripts it touched and says they wait for the gate. To run them: add a tier to WF_CHECK_TIERS whose wf_check_tier command runs each script in $WF_STAGE_FIXTURES and passes when that is empty, set WF_STAGE_FIXTURES_TIER to it, and re-copy land (scripts/drift --write)"
+    },
+    {
+      "path": "templates/workflow/check",
+      "what": "the tier WF_STAGE_FIXTURES_TIER names folds WF_STAGE_FIXTURES into its pass key, so a pass of some fixture scripts at a tree is no pass of others; re-copy check (scripts/drift --write)"
+    },
+    {
+      "path": "templates/workflow/test-land.sh",
+      "what": "asserts the touched-fixtures tier: none selected and said, a changed tool selecting its fixture, the gate wait said with no tier set, and two branches that move and edit one fixture stopping the staging, again on a re-run; re-copy it (scripts/drift --write)"
+    }
+  ],
+  "rule_meanings": [
+    {
+      "rule": "WF-13",
+      "what": "a staged tree is green on WF_STAGE_TIERS and on the fixture scripts its merges touched, where WF_STAGE_FIXTURES_TIER names a tier to run them"
+    }
+  ]
+}

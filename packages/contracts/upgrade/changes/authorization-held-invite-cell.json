@@ -1,0 +1,8 @@
+{
+  "fixtures": [
+    {
+      "what": "On the kernel's Authorization matrix and a person's Authorization page, a cell for a person who holds no role in an app but whose address holds a pending invite to it now reads \"Invited as <role>\" where it read \"No access\". Saving a role there is unchanged: set_app_role grants it and consumes the invite. A test that reads that cell's first option or text as \"No access\" for such a person reads \"Invited as <role>\".",
+      "grep": "No access"
+    }
+  ]
+}

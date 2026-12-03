@@ -1,0 +1,8 @@
+{
+  "steps": [
+    {
+      "when": "every app",
+      "do": "Nothing required. Optionally, per contracts/guides/new-app-runsheet.md \"Favicons and the frame\": commit the app's own brand/favicon.svg and brand/favicon.ico on the paper tile (32 px, rx 6, layer-01 fill, 1 px border-strong-01 ring, one icon-primary glyph, one interactive accent), link both in the document's <head>, serve each at its exact path before the session middleware with public, max-age=31536000, immutable, list both as non-capability paths in the app's README, and add a test that each answers 200 with no cookie; and replace the app's own header with AppHeader: its lowercase name, its pages as top tabs and signOutAction \"/auth/logout\". The design-system runsheet's app frame is AppHeader with top tabs, not a side nav."
+    }
+  ]
+}

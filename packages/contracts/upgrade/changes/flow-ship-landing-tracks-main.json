@@ -1,0 +1,8 @@
+{
+  "steps": [
+    {
+      "when": "a repository that keeps the flow skills and ships its landing branch through a pull request",
+      "do": "Run git branch --set-upstream-to=origin/main <landing> once. flow-ship pushes the landing branch without -u and names it in gh pr create and gh pr merge, so the branch keeps tracking origin/main after the merge deletes its pushed copy, and its ahead count shows the unshipped work."
+    }
+  ]
+}

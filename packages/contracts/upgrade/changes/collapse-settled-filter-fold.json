@@ -1,0 +1,50 @@
+{
+  "exports": [
+    { "package": "@yourfriendaaron/design-system", "name": "Presence", "change": "changed" },
+    {
+      "package": "@yourfriendaaron/design-system",
+      "name": "baselines/layout-collapse--open-with-its-control--<theme>.png (white, g10, g100)",
+      "change": "changed"
+    }
+  ],
+  "steps": [
+    {
+      "when": "an app that renders Collapse",
+      "do": "Nothing required. Once open and still, Collapse is marked as-ds-collapse--settled and its content is no longer clipped, so a Carbon Dropdown or MultiSelect menu inside it shows whole; it clips only while it opens or closes. Its children now stay mounted while it is closed, hidden (out of the accessibility tree and the tab order) once its exit ends, as Carbon's Accordion keeps a closed item's, so a field keeps what was typed into it."
+    },
+    {
+      "when": "an app that calls usePresence",
+      "do": "Nothing required. The result gains settled: true once the element is open and its entrance has ended, false again as it leaves. Its exit, and the wait for settled, no longer wait on a paused or scroll-driven animation inside the element, the ones motionSettled already skips, and read the animations again as each settles and on every frame, so one paused or cancelled part way ends the wait instead of keeping the element mounted, or its content clipped, for good."
+    },
+    {
+      "when": "an app that renders FilterBar",
+      "do": "Nothing required. Below md its controls now open and close through Collapse on a row of their own under the Filters button and the count, hidden and still mounted while folded; above md they show as before. The fields wrapper carries data-open while the controls show, at any width."
+    },
+    {
+      "when": "an app that holds its own stand-in for these (an overflow: visible override on .as-ds-collapse__content, a wrapper that unclips a Collapse holding a menu, a filter fold animated by hand, or a usePresence wrapper that skips paused animations)",
+      "do": "Delete the stand-in, its stylesheet rule and its tests: the package now does it. Keep any browser spec that opens a menu inside a Collapse or folds a filter bar on a phone: it now proves the package's."
+    },
+    {
+      "when": "an app with a visual gate",
+      "do": "Copy the changed layout-collapse--* baselines from baselinesDirectory on the bump: the story's region now holds a reminder Dropdown."
+    }
+  ],
+  "fixtures": [
+    {
+      "what": "A test that expects a closed Collapse's children unmounted, or a phone FilterBar's folded controls hidden by display none on .as-ds-filter-bar__fields: both stay mounted, inside a hidden .as-ds-collapse__content.",
+      "grep": "as-ds-filter-bar__fields|data-open"
+    },
+    {
+      "what": "A local stand-in for an unclipped Collapse or an animated filter fold, now the package's: delete it.",
+      "grep": "as-ds-collapse__content|as-ds-filter-bar__fields"
+    }
+  ],
+  "traps": [
+    {
+      "what": "A closed Collapse's content stays in the DOM, hidden: a host that relied on the close unmounting it to clear what it rendered (a draft, a fetched result, a field's value) must clear that itself."
+    },
+    {
+      "what": "A stylesheet rule that selects .as-ds-filter-bar__fields > * now finds the Collapse element; the controls sit inside its .as-ds-collapse__content."
+    }
+  ]
+}

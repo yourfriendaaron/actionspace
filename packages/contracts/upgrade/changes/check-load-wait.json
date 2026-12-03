@@ -1,0 +1,12 @@
+{
+  "workflow_tools": [
+    {
+      "path": "templates/workflow/check",
+      "what": "an exclusive heavy tier or `--heavy exclusive` command waits, gate and slots held, until the 1-minute load average is under WF_MAX_LOAD percent of the hardware threads (default 50; empty for no wait), for WF_LOAD_WAIT seconds at most (default 300), then runs and says so: a timed assertion no longer runs beside another user's load, such as a self-hosted CI runner's, which the per-user locks and budget cannot see. Re-copy check (scripts/drift --write)"
+    },
+    {
+      "path": "templates/workflow/test-check.sh",
+      "what": "covers the load wait and runs every other case with it off (WF_MAX_LOAD empty). Re-copy test-check.sh (scripts/drift --write)"
+    }
+  ]
+}

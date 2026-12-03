@@ -1,0 +1,98 @@
+{
+  "steps": [
+    {
+      "when": "an adopter who runs the template script tests on macOS, or starts any of them with sh",
+      "do": "Re-copy the template scripts (`sh scripts/drift --write`). Every bash template test then re-execs under bash proper when started by sh (bash in POSIX mode on macOS), and test-commit-msg, test-pre-commit, test-assert-live-report, test-worktree-prune and test-visual-docker pass on macOS. test-prime now fails any bash-shebang scripts/test-*.sh without the re-exec line, the repository's own tests included: add `if [ -z \"${BASH_VERSION:-}\" ] || shopt -oq posix 2>/dev/null; then exec env -u POSIXLY_CORRECT bash \"$0\" \"$@\"; fi` before the first command of each one it names."
+    }
+  ],
+  "workflow_tools": [
+    {
+      "path": "templates/workflow/test-assert-live-report.sh",
+      "what": "re-execs under bash proper when started by sh; resolves its temp directory's real path (macOS /var is a symlink); re-copy it"
+    },
+    {
+      "path": "templates/workflow/test-check-guards.sh",
+      "what": "re-execs under bash proper when started by sh; re-copy it"
+    },
+    {
+      "path": "templates/workflow/test-commit-msg.sh",
+      "what": "re-execs under bash proper when started by sh; gives paste its - operand, which BSD paste requires; re-copy it"
+    },
+    {
+      "path": "templates/workflow/test-deploy-guards.sh",
+      "what": "re-execs under bash proper when started by sh; re-copy it"
+    },
+    {
+      "path": "templates/workflow/test-drift.sh",
+      "what": "re-execs under bash proper when started by sh; re-copy it"
+    },
+    {
+      "path": "templates/workflow/test-handoffs.sh",
+      "what": "re-execs under bash proper when started by sh; re-copy it"
+    },
+    {
+      "path": "templates/workflow/test-land.sh",
+      "what": "re-execs under bash proper when started by sh; re-copy it"
+    },
+    {
+      "path": "templates/workflow/test-model-probe.sh",
+      "what": "re-execs under bash proper when started by sh; re-copy it"
+    },
+    {
+      "path": "templates/workflow/test-once.sh",
+      "what": "re-execs under bash proper when started by sh; re-copy it"
+    },
+    {
+      "path": "templates/workflow/test-pass-browser.sh",
+      "what": "re-execs under bash proper when started by sh; re-copy it"
+    },
+    {
+      "path": "templates/workflow/test-pass-hold.sh",
+      "what": "re-execs under bash proper when started by sh; re-copy it"
+    },
+    {
+      "path": "templates/workflow/test-pass.sh",
+      "what": "re-execs under bash proper when started by sh; re-copy it"
+    },
+    {
+      "path": "templates/workflow/test-pg.sh",
+      "what": "re-execs under bash proper when started by sh; re-copy it"
+    },
+    {
+      "path": "templates/workflow/test-pr-guards.sh",
+      "what": "re-execs under bash proper when started by sh; re-copy it"
+    },
+    {
+      "path": "templates/workflow/test-pre-commit.sh",
+      "what": "re-execs under bash proper when started by sh; resolves its temp directory's real path (macOS /var is a symlink); re-copy it"
+    },
+    {
+      "path": "templates/workflow/test-prime.sh",
+      "what": "also fails a bash-shebang test-*.sh beside it that lacks the re-exec line, and a paste -s with no file operand (BSD paste prints usage); re-copy it"
+    },
+    {
+      "path": "templates/workflow/test-prod-exec.sh",
+      "what": "re-execs under bash proper when started by sh; re-copy it"
+    },
+    {
+      "path": "templates/workflow/test-regen-merge.sh",
+      "what": "re-execs under bash proper when started by sh; re-copy it"
+    },
+    {
+      "path": "templates/workflow/test-suppressions.sh",
+      "what": "re-execs under bash proper when started by sh; re-copy it"
+    },
+    {
+      "path": "templates/workflow/test-threshold.sh",
+      "what": "re-execs under bash proper when started by sh; re-copy it"
+    },
+    {
+      "path": "templates/workflow/test-visual-docker.sh",
+      "what": "re-execs under bash proper when started by sh; its pnpm stand-in is a node script reading its own environment, not /proc, which macOS lacks; re-copy it"
+    },
+    {
+      "path": "templates/workflow/test-worktree-prune.sh",
+      "what": "re-execs under bash proper when started by sh; resolves its temp directory's real path (macOS /var is a symlink); re-copy it"
+    }
+  ]
+}

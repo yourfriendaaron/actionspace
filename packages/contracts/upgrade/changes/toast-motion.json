@@ -1,0 +1,27 @@
+{
+  "steps": [
+    {
+      "when": "an app that renders Toast",
+      "do": "Nothing required. A toast now slides up over $duration-moderate-02 on Carbon's entrance curve and, on its close control or its timeout, drops away over $duration-fast-02 on the exit curve, inert, before it unmounts; onClose is called once it has gone, not when the close is pressed. Under reduced motion it does neither. Toast's markup gains a wrapping .as-ds-toast element around Carbon's .cds--toast-notification."
+    },
+    {
+      "when": "an app that holds its own stand-in for toast motion (a .sui-toast or other class sliding a toast in and out, a useHeld or presence hook keeping a closing toast mounted, or a timer of its own that unmounts it after an exit)",
+      "do": "Delete the stand-in, its stylesheet rule and its tests, and render Toast with onClose removing it from the app's list: the package now holds the toast through its exit and calls onClose after. Keep any browser spec that closes a toast: it now proves the package's."
+    }
+  ],
+  "fixtures": [
+    {
+      "what": "A test that presses a toast's close control, or advances past its timeout, and expects onClose at once or the toast gone on that commit: the toast now stays mounted, inert, while its exit runs, and onClose follows it. Under a test DOM with no getAnimations (happy-dom, jsdom) the exit waits on nothing and unmounts on the next commit, still before onClose.",
+      "grep": "toast-notification__close-button|cds--toast-notification"
+    },
+    {
+      "what": "A local toast motion stand-in, now Toast's own: delete it.",
+      "grep": "sui-toast|useHeld"
+    }
+  ],
+  "traps": [
+    {
+      "what": "A selector or snapshot that reads the toast's parent as .cds--toast-notification's direct parent now finds .as-ds-toast between them."
+    }
+  ]
+}

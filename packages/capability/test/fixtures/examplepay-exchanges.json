@@ -1,0 +1,137 @@
+[
+  {
+    "case": "link_base",
+    "request": { "method": "POST", "url": "https://api.examplepay.example.test/v1/links", "body": { "amount": { "value": "1.25", "currency": "USD" }, "description": "Kit pur_kit_base", "expires_at": "2026-11-05T00:00:00.000Z", "single_use": true, "metadata": { "record_ref": "kit_purchase:pur_kit_base" } } },
+    "response": { "status": 201, "body": { "id": "lnk_base", "url": "https://pay.examplepay.example.test/l/lnk_base", "status": "open", "expires_at": "2026-11-05T00:00:00.000Z" } }
+  },
+  {
+    "case": "link_other",
+    "request": { "method": "POST", "url": "https://api.examplepay.example.test/v1/links", "body": { "amount": { "value": "5000", "currency": "JPY" }, "description": "Kit pur_kit_other", "expires_at": "2026-11-05T00:00:00.000Z", "single_use": true, "metadata": { "record_ref": "kit_purchase:pur_kit_other" } } },
+    "response": { "status": 201, "body": { "id": "lnk_other", "url": "https://pay.examplepay.example.test/l/lnk_other", "status": "open", "expires_at": "2026-11-05T00:00:00.000Z" } }
+  },
+  {
+    "case": "link_retry",
+    "request": { "method": "POST", "url": "https://api.examplepay.example.test/v1/links", "body": { "amount": { "value": "1.25", "currency": "USD" }, "description": "Kit pur_kit_retry", "expires_at": "2026-11-05T00:00:00.000Z", "single_use": true, "metadata": { "record_ref": "kit_purchase:pur_kit_retry" } } },
+    "response": { "status": 201, "body": { "id": "lnk_retry", "url": "https://pay.examplepay.example.test/l/lnk_retry", "status": "open", "expires_at": "2026-11-05T00:00:00.000Z" } }
+  },
+  {
+    "case": "key_reused",
+    "request": { "method": "POST", "url": "https://api.examplepay.example.test/v1/links", "body": { "amount": { "value": "1.26", "currency": "USD" }, "description": "Kit pur_kit_retry", "expires_at": "2026-11-05T00:00:00.000Z", "single_use": true, "metadata": { "record_ref": "kit_purchase:pur_kit_retry" } } },
+    "response": { "status": 422, "body": { "error": { "code": "idempotency_key_reused" } } }
+  },
+  {
+    "case": "cancel",
+    "request": { "method": "POST", "url": "https://api.examplepay.example.test/v1/links/lnk_base/cancel", "body": {} },
+    "response": { "status": 200, "body": { "id": "lnk_base", "status": "cancelled" } }
+  },
+  {
+    "case": "pay",
+    "request": { "method": "POST", "url": "https://api.examplepay.example.test/v1/payouts", "body": { "amount": { "value": "25.00", "currency": "USD" }, "destination": { "instrument": "kit_instrument_del_kit_base", "rail": "bank" }, "remittance": "Kit del_kit_base", "metadata": { "record_ref": "kit_delivery:del_kit_base" } } },
+    "response": { "status": 201, "body": { "id": "po_base", "status": "processing" } }
+  },
+  {
+    "case": "status_base",
+    "request": { "method": "GET", "url": "https://api.examplepay.example.test/v1/links/lnk_base" },
+    "response": { "status": 200, "body": { "id": "lnk_base", "status": "paid", "amount": { "value": "1.25", "currency": "USD" }, "refunded": { "value": "0.00" }, "disputed": { "value": "0.00" }, "fee": { "value": "0.25" } } }
+  },
+  {
+    "case": "status_other",
+    "request": { "method": "GET", "url": "https://api.examplepay.example.test/v1/links/lnk_other" },
+    "response": { "status": 200, "body": { "id": "lnk_other", "status": "open", "amount": { "value": "5000", "currency": "JPY" }, "refunded": { "value": "0" }, "disputed": { "value": "0" }, "fee": { "value": "0" } } }
+  },
+  {
+    "case": "refund_first",
+    "request": { "method": "POST", "url": "https://api.examplepay.example.test/v1/refunds", "body": { "payment": "lnk_base", "amount": { "value": "0.50", "currency": "USD" }, "metadata": { "record_ref": "kit_purchase:pur_kit_base" } } },
+    "response": { "status": 201, "body": { "id": "rf_first", "status": "pending" } }
+  },
+  {
+    "case": "refund_second",
+    "request": { "method": "POST", "url": "https://api.examplepay.example.test/v1/refunds", "body": { "payment": "lnk_base", "amount": { "value": "0.75", "currency": "USD" }, "metadata": { "record_ref": "kit_purchase:pur_kit_base" } } },
+    "response": { "status": 201, "body": { "id": "rf_second", "status": "pending" } }
+  },
+  {
+    "case": "refund_above",
+    "request": { "method": "POST", "url": "https://api.examplepay.example.test/v1/refunds", "body": { "payment": "lnk_base", "amount": { "value": "0.01", "currency": "USD" }, "metadata": { "record_ref": "kit_purchase:pur_kit_base" } } },
+    "response": { "status": 200, "body": { "id": "rf_above", "status": "failed", "failure_reason": "amount_exceeds_remaining" } }
+  },
+  {
+    "case": "status_refunded",
+    "request": { "method": "GET", "url": "https://api.examplepay.example.test/v1/links/lnk_base" },
+    "response": { "status": 200, "body": { "id": "lnk_base", "status": "refunded", "amount": { "value": "1.25", "currency": "USD" }, "refunded": { "value": "1.25" }, "disputed": { "value": "0.00" }, "fee": { "value": "0.25" } } }
+  },
+  {
+    "case": "reconcile_sent",
+    "request": { "method": "GET", "url": "https://api.examplepay.example.test/v1/operations/bop%3Akit%3Akit_purchase%3Apur_kit_base%3Ain" },
+    "response": { "status": 200, "body": { "status": "completed" } }
+  },
+  {
+    "case": "reconcile_never",
+    "request": { "method": "GET", "url": "https://api.examplepay.example.test/v1/operations/bop%3Akit%3Akit_purchase%3Apur_kit_never%3Ain" },
+    "response": { "status": 404, "body": { "error": { "code": "not_found" } } }
+  },
+  {
+    "case": "status:card_link:pending:open",
+    "request": { "method": "GET", "url": "https://api.examplepay.example.test/v1/links/lnk_base" },
+    "response": { "status": 200, "body": { "id": "lnk_base", "status": "open", "amount": { "value": "1.25", "currency": "USD" }, "refunded": { "value": "0.00" }, "disputed": { "value": "0.00" }, "fee": { "value": "0.00" } } }
+  },
+  {
+    "case": "status:card_link:pending:requires_action",
+    "request": { "method": "GET", "url": "https://api.examplepay.example.test/v1/links/lnk_base" },
+    "response": { "status": 200, "body": { "id": "lnk_base", "status": "requires_action", "amount": { "value": "1.25", "currency": "USD" }, "refunded": { "value": "0.00" }, "disputed": { "value": "0.00" }, "fee": { "value": "0.00" } } }
+  },
+  {
+    "case": "status:card_link:succeeded:paid",
+    "request": { "method": "GET", "url": "https://api.examplepay.example.test/v1/links/lnk_base" },
+    "response": { "status": 200, "body": { "id": "lnk_base", "status": "paid", "amount": { "value": "1.25", "currency": "USD" }, "refunded": { "value": "0.00" }, "disputed": { "value": "0.00" }, "fee": { "value": "0.25" } } }
+  },
+  {
+    "case": "status:card_link:failed:payment_failed",
+    "request": { "method": "GET", "url": "https://api.examplepay.example.test/v1/links/lnk_base" },
+    "response": { "status": 200, "body": { "id": "lnk_base", "status": "payment_failed", "amount": { "value": "1.25", "currency": "USD" }, "refunded": { "value": "0.00" }, "disputed": { "value": "0.00" }, "fee": { "value": "0.00" } } }
+  },
+  {
+    "case": "status:card_link:expired:expired",
+    "request": { "method": "GET", "url": "https://api.examplepay.example.test/v1/links/lnk_base" },
+    "response": { "status": 200, "body": { "id": "lnk_base", "status": "expired", "amount": { "value": "1.25", "currency": "USD" }, "refunded": { "value": "0.00" }, "disputed": { "value": "0.00" }, "fee": { "value": "0.00" } } }
+  },
+  {
+    "case": "status:card_link:expired:cancelled",
+    "request": { "method": "GET", "url": "https://api.examplepay.example.test/v1/links/lnk_base" },
+    "response": { "status": 200, "body": { "id": "lnk_base", "status": "cancelled", "amount": { "value": "1.25", "currency": "USD" }, "refunded": { "value": "0.00" }, "disputed": { "value": "0.00" }, "fee": { "value": "0.00" } } }
+  },
+  {
+    "case": "status:card_link:refunded:refunded",
+    "request": { "method": "GET", "url": "https://api.examplepay.example.test/v1/links/lnk_base" },
+    "response": { "status": 200, "body": { "id": "lnk_base", "status": "refunded", "amount": { "value": "1.25", "currency": "USD" }, "refunded": { "value": "1.25" }, "disputed": { "value": "0.00" }, "fee": { "value": "0.25" } } }
+  },
+  {
+    "case": "status:card_link:partially_refunded:partially_refunded",
+    "request": { "method": "GET", "url": "https://api.examplepay.example.test/v1/links/lnk_base" },
+    "response": { "status": 200, "body": { "id": "lnk_base", "status": "partially_refunded", "amount": { "value": "1.25", "currency": "USD" }, "refunded": { "value": "0.29" }, "disputed": { "value": "0.00" }, "fee": { "value": "0.25" } } }
+  },
+  {
+    "case": "status:card_link:disputed:disputed",
+    "request": { "method": "GET", "url": "https://api.examplepay.example.test/v1/links/lnk_base" },
+    "response": { "status": 200, "body": { "id": "lnk_base", "status": "disputed", "amount": { "value": "1.25", "currency": "USD" }, "refunded": { "value": "0.00" }, "disputed": { "value": "1.25" }, "fee": { "value": "0.25" } } }
+  },
+  {
+    "case": "status:bank:pending:processing",
+    "request": { "method": "GET", "url": "https://api.examplepay.example.test/v1/payouts/po_base" },
+    "response": { "status": 200, "body": { "id": "po_base", "status": "processing", "amount": { "value": "25.00", "currency": "USD" }, "fee": { "value": "0.25" } } }
+  },
+  {
+    "case": "status:bank:succeeded:paid",
+    "request": { "method": "GET", "url": "https://api.examplepay.example.test/v1/payouts/po_base" },
+    "response": { "status": 200, "body": { "id": "po_base", "status": "paid", "amount": { "value": "25.00", "currency": "USD" }, "fee": { "value": "0.25" } } }
+  },
+  {
+    "case": "status:bank:failed:failed",
+    "request": { "method": "GET", "url": "https://api.examplepay.example.test/v1/payouts/po_base" },
+    "response": { "status": 200, "body": { "id": "po_base", "status": "failed", "amount": { "value": "25.00", "currency": "USD" }, "fee": { "value": "0.00" } } }
+  },
+  {
+    "case": "status:bank:failed:returned",
+    "request": { "method": "GET", "url": "https://api.examplepay.example.test/v1/payouts/po_base" },
+    "response": { "status": 200, "body": { "id": "po_base", "status": "returned", "amount": { "value": "25.00", "currency": "USD" }, "fee": { "value": "0.25" } } }
+  }
+]

@@ -1,0 +1,39 @@
+{
+  "name": "@yourfriendaaron/kernel-fixture",
+  "version": "0.0.0",
+  "private": true,
+  "description": "A test-only adopter of @yourfriendaaron/kernel: a kernel composed from configuration alone, with Google Workspace sign-in, a static database password and one app of its own, proved end to end against a fixture Google issuer. Never published.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "engines": {
+    "node": ">=24.12"
+  },
+  "scripts": {
+    "test": "tsc --build ../../tsconfig.json && vitest run --root ../.. --project test-node --project test-node-isolated --project test-node-engine packages/kernel-fixture/test/ && vitest run --root ../.. --project test-live packages/kernel-fixture/test/live/ packages/kernel-fixture/test/sign-in-journey.test.ts",
+    "test:journeys": "tsc --build ../../tsconfig.json && tsc -p tsconfig.server.json && tsc -p tsconfig.journeys.json && vite build --config journeys/vite.config.ts && vite build --config journeys/assets.config.ts && node ../../scripts/pinned-browser.mjs playwright test --config journeys/playwright.config.ts --grep-invert @soak",
+    "test:soak": "tsc --build ../../tsconfig.json && tsc -p tsconfig.server.json && tsc -p tsconfig.journeys.json && vite build --config journeys/vite.config.ts && vite build --config journeys/assets.config.ts && FIXTURE_SOAK=1 node ../../scripts/pinned-browser.mjs playwright test --config journeys/playwright.config.ts --grep @soak"
+  },
+  "devDependencies": {
+    "@carbon/react": "1.120.0",
+    "@carbon/styles": "1.119.0",
+    "@playwright/test": "1.64.1",
+    "@tanstack/react-query": "5.107.1",
+    "@types/react": "^19.3.0",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "6.2.1",
+    "@yourfriendaaron/agent-runtime": "workspace:*",
+    "@yourfriendaaron/capability": "workspace:*",
+    "@yourfriendaaron/conformance": "workspace:*",
+    "@yourfriendaaron/design-system": "workspace:*",
+    "@yourfriendaaron/dev-stack": "workspace:*",
+    "@yourfriendaaron/kernel": "workspace:*",
+    "@yourfriendaaron/runtime-pg": "workspace:*",
+    "drizzle-orm": "^0.45.2",
+    "hono": "4.13.17",
+    "jose": "6.2.15",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "vite": "^8.3.0",
+    "zod": "4.6.7"
+  }
+}

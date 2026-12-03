@@ -1,0 +1,2023 @@
+{
+  "schema": "kernel",
+  "tables": [
+    {
+      "name": "app",
+      "partitionKey": null,
+      "columns": [
+        {
+          "name": "id",
+          "type": "text",
+          "nullable": false,
+          "default": null,
+          "identity": null,
+          "generated": null,
+          "collation": null
+        },
+        {
+          "name": "name",
+          "type": "text",
+          "nullable": false,
+          "default": null,
+          "identity": null,
+          "generated": null,
+          "collation": null
+        },
+        {
+          "name": "audience",
+          "type": "text",
+          "nullable": false,
+          "default": null,
+          "identity": null,
+          "generated": null,
+          "collation": null
+        },
+        {
+          "name": "redirect_uris",
+          "type": "text[]",
+          "nullable": false,
+          "default": "'{}'::text[]",
+          "identity": null,
+          "generated": null,
+          "collation": null
+        },
+        {
+          "name": "is_agent_client",
+          "type": "boolean",
+          "nullable": false,
+          "default": "false",
+          "identity": null,
+          "generated": null,
+          "collation": null
+        },
+        {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "nullable": false,
+          "default": "now()",
+          "identity": null,
+          "generated": null,
+          "collation": null
+        },
+        {
+          "name": "client_secret_hash",
+          "type": "text",
+          "nullable": true,
+          "default": null,
+          "identity": null,
+          "generated": null,
+          "collation": null
+        },
+        {
+          "name": "client_secret_mac",
+          "type": "text",
+          "nullable": true,
+          "default": null,
+          "identity": null,
+          "generated": null,
+          "collation": null
+        }
+      ]
+    },
+    {
+      "name": "audit_anchors",
+      "partitionKey": null,
+      "columns": [
+        {
+          "name": "period",
+          "type": "text",
+          "nullable": false,
+          "default": null,
+          "identity": null,
+          "generated": null,
+          "collation": null
+        },
+        {
+          "name": "head_seq",
+          "type": "bigint",
+          "nullable": false,
+          "default": null,
+          "identity": null,
+          "generated": null,
+          "collation": null
+        },
+        {
+          "name": "head_hash",
+          "type": "text",
+          "nullable": false,
+          "default": null,
+          "identity": null,
+          "generated": null,
+          "collation": null
+        },
+        {
+          "name": "rows",
+          "type": "bigint",
+          "nullable": false,
+          "default": null,
+          "identity": null,
+          "generated": null,
+          "collation": null
+        },
+        {
+          "name": "anchored_at",
+          "type": "timestamp with time zone",
+          "nullable": false,
+          "default": "now()",
+          "identity": null,
+          "generated": null,
+          "collation": null
+        },
+        {
+          "name": "exported_at",
+          "type": "timestamp with time zone",
+          "nullable": true,
+          "default": null,
+          "identity": null,
+          "generated": null,
+          "collation": null
+        }
+      ]
+    },
+    {
+      "name": "audit_chain_head",
+      "partitionKey": null,
+      "columns": [
+        {
+          "name": "id",
+          "type": "integer",
+          "nullable": false,
+          "default": null,
+          "identity": null,
+          "generated": null,
+          "collation": null
+        },
+        {
+          "name": "head_seq",
+          "type": "bigint",
+          "nullable": false,
+          "default": null,
+          "identity": null,
+          "generated": null,
+          "collation": null
+        },
+        {
+          "name": "head_hash",
+          "type": "text",
+          "nullable": false,
+          "default": null,
+          "identity": null,
+          "generated": null,
+          "collation": null
+        }
+      ]
+    },
+    {
+      "name": "audit_log",
+      "partitionKey": "RANGE (ts)",
+      "columns": [
+        {
+          "name": "id",
+          "type": "text",
+          "nullable": false,
+          "default": null,
+          "identity": null,
+          "generated": null,
+          "collation": null
+        },
+        {
+          "name": "ts",
+          "type": "timestamp with time zone",
+          "nullable": false,
+          "default": null,
+          "identity": null,
+          "generated": null,
+          "collation": null
+        },
+        {
+          "name": "app",
+          "type": "text",
+          "nullable": false,
+          "default": null,
+          "identity": null,
+          "generated": null,
+          "collation": null
+        },
+        {
+          "name": "action",
+          "type": "text",
+          "nullable": false,
+          "default": null,
+          "identity": null,
+          "generated": null,
+          "collation": null
+        },
+        {
+          "name": "envelope",
+          "type": "jsonb",
+          "nullable": false,
+          "default": null,
+          "identity": null,
+          "generated": null,
+          "collation": null
+        },
+        {
+          "name": "seq",
+          "type": "bigint",
+          "nullable": false,
+          "default": "nextval('kernel.audit_seq'::regclass)",
+          "identity": null,
+          "generated": null,
+          "collation": null
+        },
+        {
+          "name": "prev_hash",
+          "type": "text",
+          "nullable": false,
+          "default": null,
+          "identity": null,
+          "generated": null,
+          "collation": null
+        },
+        {
+          "name": "hash",
+          "type": "text",
+          "nullable": false,
+          "default": null,
+          "identity": null,
+          "generated": null,
+          "collation": null
+        }
+      ]
+    },
+    {
+      "name": "audit_retention_flags",
+      "partitionKey": null,
+      "columns": [
+        {
+          "name": "flag",
+          "type": "text",
+          "nullable": false,
+          "default": null,
+          "identity": null,
+          "generated": null,
+          "collation": null
+        },
+        {
+          "name": "set_at",
+          "type": "timestamp with time zone",
+          "nullable": false,
+          "default": "now()",
+          "identity": null,
+          "generated": null,
+          "collation": null
+        },
+        {
+          "name": "set_by",
+          "type": "text",
+          "nullable": false,
+          "default": null,
+          "identity": null,
+          "generated": null,
+          "collation": null
+        }
+      ]
+    },
+    {
+      "name": "authorization_code",
+      "partitionKey": null,
+      "columns": [
+        {
+          "name": "code_hash",
+          "type": "text",
+          "nullable": false,
+          "default": null,
+          "identity": null,
+          "generated": null,
+          "collation": null
+        },
+        {
+          "name": "client_id",
+          "type": "text",
+          "nullable": false,
+          "default": null,
+          "identity": null,
+          "generated": null,
+          "collation": null
+        },
+        {
+          "name": "subject",
+          "type": "text",
+          "nullable": false,
+          "default": null,
+          "identity": null,
+          "generated": null,
+          "collation": null
+        },
+        {
+          "name": "redirect_uri",
+          "type": "text",
+          "nullable": false,
+          "default": null,
+          "identity": null,
+          "generated": null,
+          "collation": null
+        },
+        {
+          "name": "code_challenge",
+          "type": "text",
+          "nullable": false,
+          "default": null,
+          "identity": null,
+          "generated": null,
+          "collation": null
+        },
+        {
+          "name": "code_challenge_method",
+          "type": "text",
+          "nullable": false,
+          "default": "'S256'::text",
+          "identity": null,
+          "generated": null,
+          "collation": null
+        },
+        {
+          "name": "resource",
+          "type": "text",
+          "nullable": false,
+          "default": null,
+          "identity": null,
+          "generated": null,
+          "collation": null
+        },
+        {
+          "name": "granted_scopes",
+          "type": "text[]",
+          "nullable": false,
+          "default": "'{}'::text[]",
+          "identity": null,
+          "generated": null,
+          "collation": null
+        },
+        {
+          "name": "issued_at",
+          "type": "timestamp with time zone",
+          "nullable": false,
+          "default": "now()",
+          "identity": null,
+          "generated": null,
+          "collation": null
+        },
+        {
+          "name": "expires_at",
+          "type": "timestamp with time zone",
+          "nullable": false,
+          "default": null,
+          "identity": null,
+          "generated": null,
+          "collation": null
+        },
+        {
+          "name": "redeemed_at",
+          "type": "timestamp with time zone",
+          "nullable": true,
+          "default": null,
+          "identity": null,
+          "generated": null,
+          "collation": null
+        },
+        {
+          "name": "consumed_at",
+          "type": "timestamp with time zone",
+          "nullable": true,
+          "default": null,
+          "identity": null,
+          "generated": null,
+          "collation": null
+        }
+      ]
+    },
+    {
+      "name": "budget_spend",
+      "partitionKey": null,
+      "columns": [
+        {
+          "name": "capability",
+          "type": "text",
+          "nullable": false,
+          "default": null,
+          "identity": null,
+          "generated": null,
+          "collation": null
+        },
+        {
+          "name": "principal_sub",
+          "type": "text",
+          "nullable": false,
+          "default": null,
+          "identity": null,
+          "generated": null,
+          "collation": null
+        },
+        {
+          "name": "window_day",
+          "type": "date",
+          "nullable": false,
+          "default": null,
+          "identity": null,
+          "generated": null,
+          "collation": null
+        },
+        {
+          "name": "currency",
+          "type": "text",
+          "nullable": false,
+          "default": null,
+          "identity": null,
+          "generated": null,
+          "collation": null
+        },
+        {
+          "name": "amount",
+          "type": "numeric",
+          "nullable": false,
+          "default": "0",
+          "identity": null,
+          "generated": null,
+          "collation": null
+        }
+      ]
+    },
+    {
+      "name": "budget_spend_report",
+      "partitionKey": null,
+      "columns": [
+        {
+          "name": "app",
+          "type": "text",
+          "nullable": false,
+          "default": null,
+          "identity": null,
+          "generated": null,
+          "collation": null
+        },
+        {
+          "name": "capability",
+          "type": "text",
+          "nullable": false,
+          "default": null,
+          "identity": null,
+          "generated": null,
+          "collation": null
+        },
+        {
+          "name": "principal_sub",
+          "type": "text",
+          "nullable": false,
+          "default": null,
+          "identity": null,
+          "generated": null,
+          "collation": null
+        },
+        {
+          "name": "window_day",
+          "type": "date",
+          "nullable": false,
+          "default": null,
+          "identity": null,
+          "generated": null,
+          "collation": null
+        },
+        {
+          "name": "currency",
+          "type": "text",
+          "nullable": false,
+          "default": null,
+          "identity": null,
+          "generated": null,
+          "collation": null
+        },
+        {
+          "name": "amount",
+          "type": "numeric",
+          "nullable": false,
+          "default": "0",
+          "identity": null,
+          "generated": null,
+          "collation": null
+        },
+        {
+          "name": "budget_subject",
+          "type": "text",
+          "nullable": false,
+          "default": "'unreported'::text",
+          "identity": null,
+          "generated": null,
+          "collation": null
+        },
+        {
+          "name": "bucket",
+          "type": "text",
+          "nullable": false,
+          "default": "'unreported'::text",
+          "identity": null,
+          "generated": null,
+          "collation": null
+        }
+      ]
+    },
+    {
+      "name": "consent",
+      "partitionKey": null,
+      "columns": [
+        {
+          "name": "subject",
+          "type": "text",
+          "nullable": false,
+          "default": null,
+          "identity": null,
+          "generated": null,
+          "collation": null
+        },
+        {
+          "name": "client_id",
+          "type": "text",
+          "nullable": false,
+          "default": null,
+          "identity": null,
+          "generated": null,
+          "collation": null
+        },
+        {
+          "name": "granted_scopes",
+          "type": "text[]",
+          "nullable": false,
+          "default": "'{}'::text[]",
+          "identity": null,
+          "generated": null,
+          "collation": null
+        },
+        {
+          "name": "granted_at",
+          "type": "timestamp with time zone",
+          "nullable": false,
+          "default": "now()",
+          "identity": null,
+          "generated": null,
+          "collation": null
+        }
+      ]
+    },
+    {
+      "name": "frozen_capability",
+      "partitionKey": null,
+      "columns": [
+        {
+          "name": "name",
+          "type": "text",
+          "nullable": false,
+          "default": null,
+          "identity": null,
+          "generated": null,
+          "collation": null
+        },
+        {
+          "name": "frozen_at",
+          "type": "timestamp with time zone",
+          "nullable": false,
+          "default": "now()",
+          "identity": null,
+          "generated": null,
+          "collation": null
+        }
+      ]
+    },
+    {
+      "name": "idempotency_key",
+      "partitionKey": null,
+      "columns": [
+        {
+          "name": "capability",
+          "type": "text",
+          "nullable": false,
+          "default": null,
+          "identity": null,
+          "generated": null,
+          "collation": null
+        },
+        {
+          "name": "principal_sub",
+          "type": "text",
+          "nullable": false,
+          "default": null,
+          "identity": null,
+          "generated": null,
+          "collation": null
+        },
+        {
+          "name": "key",
+          "type": "text",
+          "nullable": false,
+          "default": null,
+          "identity": null,
+          "generated": null,
+          "collation": null
+        },
+        {
+          "name": "intent_hash",
+          "type": "text",
+          "nullable": false,
+          "default": null,
+          "identity": null,
+          "generated": null,
+          "collation": null
+        },
+        {
+          "name": "claim_token",
+          "type": "text",
+          "nullable": false,
+          "default": null,
+          "identity": null,
+          "generated": null,
+          "collation": null
+        },
+        {
+          "name": "status",
+          "type": "text",
+          "nullable": false,
+          "default": "'in_flight'::text",
+          "identity": null,
+          "generated": null,
+          "collation": null
+        },
+        {
+          "name": "output",
+          "type": "jsonb",
+          "nullable": true,
+          "default": null,
+          "identity": null,
+          "generated": null,
+          "collation": null
+        },
+        {
+          "name": "claimed_at",
+          "type": "timestamp with time zone",
+          "nullable": false,
+          "default": "now()",
+          "identity": null,
+          "generated": null,
+          "collation": null
+        },
+        {
+          "name": "lease_expires_at",
+          "type": "timestamp with time zone",
+          "nullable": true,
+          "default": null,
+          "identity": null,
+          "generated": null,
+          "collation": null
+        },
+        {
+          "name": "completed_at",
+          "type": "timestamp with time zone",
+          "nullable": true,
+          "default": null,
+          "identity": null,
+          "generated": null,
+          "collation": null
+        },
+        {
+          "name": "unobserved",
+          "type": "jsonb",
+          "nullable": true,
+          "default": null,
+          "identity": null,
+          "generated": null,
+          "collation": null
+        }
+      ]
+    },
+    {
+      "name": "kernel_user",
+      "partitionKey": null,
+      "columns": [
+        {
+          "name": "subject",
+          "type": "text",
+          "nullable": false,
+          "default": null,
+          "identity": null,
+          "generated": null,
+          "collation": null
+        },
+        {
+          "name": "idp_sub",
+          "type": "text",
+          "nullable": false,
+          "default": null,
+          "identity": null,
+          "generated": null,
+          "collation": null
+        },
+        {
+          "name": "email",
+          "type": "text",
+          "nullable": false,
+          "default": null,
+          "identity": null,
+          "generated": null,
+          "collation": null
+        },
+        {
+          "name": "display_name",
+          "type": "text",
+          "nullable": true,
+          "default": null,
+          "identity": null,
+          "generated": null,
+          "collation": null
+        },
+        {
+          "name": "first_seen_at",
+          "type": "timestamp with time zone",
+          "nullable": false,
+          "default": "now()",
+          "identity": null,
+          "generated": null,
+          "collation": null
+        },
+        {
+          "name": "last_seen_at",
+          "type": "timestamp with time zone",
+          "nullable": false,
+          "default": "now()",
+          "identity": null,
+          "generated": null,
+          "collation": null
+        }
+      ]
+    },
+    {
+      "name": "rate_limit_admit",
+      "partitionKey": null,
+      "columns": [
+        {
+          "name": "id",
+          "type": "bigint",
+          "nullable": false,
+          "default": null,
+          "identity": "always",
+          "generated": null,
+          "collation": null
+        },
+        {
+          "name": "capability",
+          "type": "text",
+          "nullable": false,
+          "default": null,
+          "identity": null,
+          "generated": null,
+          "collation": null
+        },
+        {
+          "name": "principal_sub",
+          "type": "text",
+          "nullable": false,
+          "default": null,
+          "identity": null,
+          "generated": null,
+          "collation": null
+        },
+        {
+          "name": "admitted_at",
+          "type": "timestamp with time zone",
+          "nullable": false,
+          "default": null,
+          "identity": null,
+          "generated": null,
+          "collation": null
+        }
+      ]
+    },
+    {
+      "name": "refresh_family_revocation",
+      "partitionKey": null,
+      "columns": [
+        {
+          "name": "family_id",
+          "type": "text",
+          "nullable": false,
+          "default": null,
+          "identity": null,
+          "generated": null,
+          "collation": null
+        },
+        {
+          "name": "reason",
+          "type": "text",
+          "nullable": false,
+          "default": null,
+          "identity": null,
+          "generated": null,
+          "collation": null
+        },
+        {
+          "name": "revoked_at",
+          "type": "timestamp with time zone",
+          "nullable": false,
+          "default": null,
+          "identity": null,
+          "generated": null,
+          "collation": null
+        }
+      ]
+    },
+    {
+      "name": "refresh_token",
+      "partitionKey": null,
+      "columns": [
+        {
+          "name": "id",
+          "type": "text",
+          "nullable": false,
+          "default": null,
+          "identity": null,
+          "generated": null,
+          "collation": null
+        },
+        {
+          "name": "family_id",
+          "type": "text",
+          "nullable": false,
+          "default": null,
+          "identity": null,
+          "generated": null,
+          "collation": null
+        },
+        {
+          "name": "token_hash",
+          "type": "text",
+          "nullable": false,
+          "default": null,
+          "identity": null,
+          "generated": null,
+          "collation": null
+        },
+        {
+          "name": "subject",
+          "type": "text",
+          "nullable": false,
+          "default": null,
+          "identity": null,
+          "generated": null,
+          "collation": null
+        },
+        {
+          "name": "client_id",
+          "type": "text",
+          "nullable": false,
+          "default": null,
+          "identity": null,
+          "generated": null,
+          "collation": null
+        },
+        {
+          "name": "granted_scopes",
+          "type": "text[]",
+          "nullable": false,
+          "default": "'{}'::text[]",
+          "identity": null,
+          "generated": null,
+          "collation": null
+        },
+        {
+          "name": "resource",
+          "type": "text",
+          "nullable": false,
+          "default": null,
+          "identity": null,
+          "generated": null,
+          "collation": null
+        },
+        {
+          "name": "issued_at",
+          "type": "timestamp with time zone",
+          "nullable": false,
+          "default": "now()",
+          "identity": null,
+          "generated": null,
+          "collation": null
+        },
+        {
+          "name": "expires_at",
+          "type": "timestamp with time zone",
+          "nullable": false,
+          "default": null,
+          "identity": null,
+          "generated": null,
+          "collation": null
+        },
+        {
+          "name": "last_redeemed_at",
+          "type": "timestamp with time zone",
+          "nullable": true,
+          "default": null,
+          "identity": null,
+          "generated": null,
+          "collation": null
+        },
+        {
+          "name": "retired_at",
+          "type": "timestamp with time zone",
+          "nullable": true,
+          "default": null,
+          "identity": null,
+          "generated": null,
+          "collation": null
+        },
+        {
+          "name": "revoked_at",
+          "type": "timestamp with time zone",
+          "nullable": true,
+          "default": null,
+          "identity": null,
+          "generated": null,
+          "collation": null
+        },
+        {
+          "name": "revoked_reason",
+          "type": "text",
+          "nullable": true,
+          "default": null,
+          "identity": null,
+          "generated": null,
+          "collation": null
+        }
+      ]
+    },
+    {
+      "name": "role",
+      "partitionKey": null,
+      "columns": [
+        {
+          "name": "id",
+          "type": "text",
+          "nullable": false,
+          "default": null,
+          "identity": null,
+          "generated": null,
+          "collation": null
+        },
+        {
+          "name": "app_id",
+          "type": "text",
+          "nullable": false,
+          "default": null,
+          "identity": null,
+          "generated": null,
+          "collation": null
+        },
+        {
+          "name": "name",
+          "type": "text",
+          "nullable": false,
+          "default": null,
+          "identity": null,
+          "generated": null,
+          "collation": null
+        },
+        {
+          "name": "default_scopes",
+          "type": "text[]",
+          "nullable": false,
+          "default": "'{}'::text[]",
+          "identity": null,
+          "generated": null,
+          "collation": null
+        }
+      ]
+    },
+    {
+      "name": "service_app_binding",
+      "partitionKey": null,
+      "columns": [
+        {
+          "name": "service_id",
+          "type": "text",
+          "nullable": false,
+          "default": null,
+          "identity": null,
+          "generated": null,
+          "collation": null
+        },
+        {
+          "name": "app_name",
+          "type": "text",
+          "nullable": false,
+          "default": null,
+          "identity": null,
+          "generated": null,
+          "collation": null
+        },
+        {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "nullable": false,
+          "default": null,
+          "identity": null,
+          "generated": null,
+          "collation": null
+        },
+        {
+          "name": "created_by",
+          "type": "text",
+          "nullable": false,
+          "default": null,
+          "identity": null,
+          "generated": null,
+          "collation": null
+        }
+      ]
+    },
+    {
+      "name": "service_principal",
+      "partitionKey": null,
+      "columns": [
+        {
+          "name": "id",
+          "type": "text",
+          "nullable": false,
+          "default": null,
+          "identity": null,
+          "generated": null,
+          "collation": null
+        },
+        {
+          "name": "name",
+          "type": "text",
+          "nullable": false,
+          "default": null,
+          "identity": null,
+          "generated": null,
+          "collation": null
+        },
+        {
+          "name": "scopes",
+          "type": "text[]",
+          "nullable": false,
+          "default": "'{}'::text[]",
+          "identity": null,
+          "generated": null,
+          "collation": null
+        },
+        {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "nullable": false,
+          "default": "now()",
+          "identity": null,
+          "generated": null,
+          "collation": null
+        },
+        {
+          "name": "revoked_at",
+          "type": "timestamp with time zone",
+          "nullable": true,
+          "default": null,
+          "identity": null,
+          "generated": null,
+          "collation": null
+        },
+        {
+          "name": "client_secret_hash",
+          "type": "text",
+          "nullable": true,
+          "default": null,
+          "identity": null,
+          "generated": null,
+          "collation": null
+        },
+        {
+          "name": "client_secret_mac",
+          "type": "text",
+          "nullable": true,
+          "default": null,
+          "identity": null,
+          "generated": null,
+          "collation": null
+        }
+      ]
+    },
+    {
+      "name": "signing_key",
+      "partitionKey": null,
+      "columns": [
+        {
+          "name": "id",
+          "type": "text",
+          "nullable": false,
+          "default": null,
+          "identity": null,
+          "generated": null,
+          "collation": null
+        },
+        {
+          "name": "key_id",
+          "type": "text",
+          "nullable": false,
+          "default": null,
+          "identity": null,
+          "generated": null,
+          "collation": null
+        },
+        {
+          "name": "algorithm",
+          "type": "text",
+          "nullable": false,
+          "default": "'RS256'::text",
+          "identity": null,
+          "generated": null,
+          "collation": null
+        },
+        {
+          "name": "public_key_jwk",
+          "type": "jsonb",
+          "nullable": false,
+          "default": null,
+          "identity": null,
+          "generated": null,
+          "collation": null
+        },
+        {
+          "name": "private_encrypted",
+          "type": "text",
+          "nullable": false,
+          "default": null,
+          "identity": null,
+          "generated": null,
+          "collation": null
+        },
+        {
+          "name": "status",
+          "type": "text",
+          "nullable": false,
+          "default": "'pending'::text",
+          "identity": null,
+          "generated": null,
+          "collation": null
+        },
+        {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "nullable": false,
+          "default": "now()",
+          "identity": null,
+          "generated": null,
+          "collation": null
+        },
+        {
+          "name": "activated_at",
+          "type": "timestamp with time zone",
+          "nullable": true,
+          "default": null,
+          "identity": null,
+          "generated": null,
+          "collation": null
+        },
+        {
+          "name": "retired_at",
+          "type": "timestamp with time zone",
+          "nullable": true,
+          "default": null,
+          "identity": null,
+          "generated": null,
+          "collation": null
+        }
+      ]
+    },
+    {
+      "name": "spend_policy_default",
+      "partitionKey": null,
+      "columns": [
+        {
+          "name": "bucket",
+          "type": "text",
+          "nullable": false,
+          "default": null,
+          "identity": null,
+          "generated": null,
+          "collation": null
+        },
+        {
+          "name": "currency",
+          "type": "text",
+          "nullable": false,
+          "default": null,
+          "identity": null,
+          "generated": null,
+          "collation": null
+        },
+        {
+          "name": "amount",
+          "type": "numeric(20,6)",
+          "nullable": false,
+          "default": null,
+          "identity": null,
+          "generated": null,
+          "collation": null
+        },
+        {
+          "name": "revision",
+          "type": "bigint",
+          "nullable": false,
+          "default": null,
+          "identity": null,
+          "generated": null,
+          "collation": null
+        },
+        {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "nullable": false,
+          "default": null,
+          "identity": null,
+          "generated": null,
+          "collation": null
+        },
+        {
+          "name": "updated_by",
+          "type": "text",
+          "nullable": false,
+          "default": null,
+          "identity": null,
+          "generated": null,
+          "collation": null
+        }
+      ]
+    },
+    {
+      "name": "spend_policy_head",
+      "partitionKey": null,
+      "columns": [
+        {
+          "name": "id",
+          "type": "text",
+          "nullable": false,
+          "default": null,
+          "identity": null,
+          "generated": null,
+          "collation": null
+        },
+        {
+          "name": "revision",
+          "type": "bigint",
+          "nullable": false,
+          "default": "0",
+          "identity": null,
+          "generated": null,
+          "collation": null
+        },
+        {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "nullable": false,
+          "default": null,
+          "identity": null,
+          "generated": null,
+          "collation": null
+        }
+      ]
+    },
+    {
+      "name": "spend_policy_override",
+      "partitionKey": null,
+      "columns": [
+        {
+          "name": "subject",
+          "type": "text",
+          "nullable": false,
+          "default": null,
+          "identity": null,
+          "generated": null,
+          "collation": null
+        },
+        {
+          "name": "bucket",
+          "type": "text",
+          "nullable": false,
+          "default": null,
+          "identity": null,
+          "generated": null,
+          "collation": null
+        },
+        {
+          "name": "currency",
+          "type": "text",
+          "nullable": false,
+          "default": null,
+          "identity": null,
+          "generated": null,
+          "collation": null
+        },
+        {
+          "name": "amount",
+          "type": "numeric(20,6)",
+          "nullable": false,
+          "default": null,
+          "identity": null,
+          "generated": null,
+          "collation": null
+        },
+        {
+          "name": "revision",
+          "type": "bigint",
+          "nullable": false,
+          "default": null,
+          "identity": null,
+          "generated": null,
+          "collation": null
+        },
+        {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "nullable": false,
+          "default": null,
+          "identity": null,
+          "generated": null,
+          "collation": null
+        },
+        {
+          "name": "updated_by",
+          "type": "text",
+          "nullable": false,
+          "default": null,
+          "identity": null,
+          "generated": null,
+          "collation": null
+        }
+      ]
+    },
+    {
+      "name": "spend_policy_sync",
+      "partitionKey": null,
+      "columns": [
+        {
+          "name": "app_name",
+          "type": "text",
+          "nullable": false,
+          "default": null,
+          "identity": null,
+          "generated": null,
+          "collation": null
+        },
+        {
+          "name": "persisted_revision",
+          "type": "bigint",
+          "nullable": false,
+          "default": "0",
+          "identity": null,
+          "generated": null,
+          "collation": null
+        },
+        {
+          "name": "persisted_at",
+          "type": "timestamp with time zone",
+          "nullable": true,
+          "default": null,
+          "identity": null,
+          "generated": null,
+          "collation": null
+        },
+        {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "nullable": false,
+          "default": null,
+          "identity": null,
+          "generated": null,
+          "collation": null
+        }
+      ]
+    },
+    {
+      "name": "user_app_role",
+      "partitionKey": null,
+      "columns": [
+        {
+          "name": "user_subject",
+          "type": "text",
+          "nullable": false,
+          "default": null,
+          "identity": null,
+          "generated": null,
+          "collation": null
+        },
+        {
+          "name": "app_id",
+          "type": "text",
+          "nullable": false,
+          "default": null,
+          "identity": null,
+          "generated": null,
+          "collation": null
+        },
+        {
+          "name": "role_id",
+          "type": "text",
+          "nullable": false,
+          "default": null,
+          "identity": null,
+          "generated": null,
+          "collation": null
+        },
+        {
+          "name": "granted_by",
+          "type": "text",
+          "nullable": false,
+          "default": null,
+          "identity": null,
+          "generated": null,
+          "collation": null
+        },
+        {
+          "name": "granted_at",
+          "type": "timestamp with time zone",
+          "nullable": false,
+          "default": "now()",
+          "identity": null,
+          "generated": null,
+          "collation": null
+        }
+      ]
+    }
+  ],
+  "indexes": [
+    {
+      "table": "app",
+      "name": "app_pkey",
+      "definition": "CREATE UNIQUE INDEX app_pkey ON kernel.app USING btree (id)"
+    },
+    {
+      "table": "app",
+      "name": "uq_app_name",
+      "definition": "CREATE UNIQUE INDEX uq_app_name ON kernel.app USING btree (name)"
+    },
+    {
+      "table": "audit_anchors",
+      "name": "audit_anchors_pkey",
+      "definition": "CREATE UNIQUE INDEX audit_anchors_pkey ON kernel.audit_anchors USING btree (period)"
+    },
+    {
+      "table": "audit_anchors",
+      "name": "idx_audit_anchors_anchored_at",
+      "definition": "CREATE INDEX idx_audit_anchors_anchored_at ON kernel.audit_anchors USING btree (anchored_at)"
+    },
+    {
+      "table": "audit_chain_head",
+      "name": "audit_chain_head_pkey",
+      "definition": "CREATE UNIQUE INDEX audit_chain_head_pkey ON kernel.audit_chain_head USING btree (id)"
+    },
+    {
+      "table": "audit_log",
+      "name": "idx_audit_log_app_action",
+      "definition": "CREATE INDEX idx_audit_log_app_action ON ONLY kernel.audit_log USING btree (app, action)"
+    },
+    {
+      "table": "audit_log",
+      "name": "idx_audit_log_correlation_id",
+      "definition": "CREATE INDEX idx_audit_log_correlation_id ON ONLY kernel.audit_log USING btree ((((envelope -> 'request'::text) ->> 'correlation_id'::text)))"
+    },
+    {
+      "table": "audit_log",
+      "name": "idx_audit_log_principal_sub",
+      "definition": "CREATE INDEX idx_audit_log_principal_sub ON ONLY kernel.audit_log USING btree ((((envelope -> 'principal'::text) ->> 'sub'::text)))"
+    },
+    {
+      "table": "audit_log",
+      "name": "idx_audit_log_ts",
+      "definition": "CREATE INDEX idx_audit_log_ts ON ONLY kernel.audit_log USING btree (ts)"
+    },
+    {
+      "table": "audit_log",
+      "name": "pk_audit_log_id_ts",
+      "definition": "CREATE UNIQUE INDEX pk_audit_log_id_ts ON ONLY kernel.audit_log USING btree (id, ts)"
+    },
+    {
+      "table": "audit_log",
+      "name": "uq_audit_log_seq",
+      "definition": "CREATE UNIQUE INDEX uq_audit_log_seq ON ONLY kernel.audit_log USING btree (seq, ts)"
+    },
+    {
+      "table": "audit_retention_flags",
+      "name": "audit_retention_flags_pkey",
+      "definition": "CREATE UNIQUE INDEX audit_retention_flags_pkey ON kernel.audit_retention_flags USING btree (flag)"
+    },
+    {
+      "table": "authorization_code",
+      "name": "authorization_code_pkey",
+      "definition": "CREATE UNIQUE INDEX authorization_code_pkey ON kernel.authorization_code USING btree (code_hash)"
+    },
+    {
+      "table": "authorization_code",
+      "name": "idx_authorization_code_client_id",
+      "definition": "CREATE INDEX idx_authorization_code_client_id ON kernel.authorization_code USING btree (client_id)"
+    },
+    {
+      "table": "authorization_code",
+      "name": "idx_authorization_code_expires_at",
+      "definition": "CREATE INDEX idx_authorization_code_expires_at ON kernel.authorization_code USING btree (expires_at)"
+    },
+    {
+      "table": "authorization_code",
+      "name": "idx_authorization_code_subject",
+      "definition": "CREATE INDEX idx_authorization_code_subject ON kernel.authorization_code USING btree (subject)"
+    },
+    {
+      "table": "budget_spend",
+      "name": "budget_spend_pkey",
+      "definition": "CREATE UNIQUE INDEX budget_spend_pkey ON kernel.budget_spend USING btree (capability, principal_sub, window_day, currency)"
+    },
+    {
+      "table": "budget_spend_report",
+      "name": "budget_spend_report_pkey",
+      "definition": "CREATE UNIQUE INDEX budget_spend_report_pkey ON kernel.budget_spend_report USING btree (app, capability, principal_sub, budget_subject, bucket, window_day, currency)"
+    },
+    {
+      "table": "consent",
+      "name": "consent_pkey",
+      "definition": "CREATE UNIQUE INDEX consent_pkey ON kernel.consent USING btree (subject, client_id)"
+    },
+    {
+      "table": "consent",
+      "name": "idx_consent_client_id",
+      "definition": "CREATE INDEX idx_consent_client_id ON kernel.consent USING btree (client_id)"
+    },
+    {
+      "table": "frozen_capability",
+      "name": "frozen_capability_pkey",
+      "definition": "CREATE UNIQUE INDEX frozen_capability_pkey ON kernel.frozen_capability USING btree (name)"
+    },
+    {
+      "table": "idempotency_key",
+      "name": "idempotency_key_pkey",
+      "definition": "CREATE UNIQUE INDEX idempotency_key_pkey ON kernel.idempotency_key USING btree (capability, principal_sub, key)"
+    },
+    {
+      "table": "kernel_user",
+      "name": "kernel_user_pkey",
+      "definition": "CREATE UNIQUE INDEX kernel_user_pkey ON kernel.kernel_user USING btree (subject)"
+    },
+    {
+      "table": "kernel_user",
+      "name": "uq_kernel_user_idp_sub",
+      "definition": "CREATE UNIQUE INDEX uq_kernel_user_idp_sub ON kernel.kernel_user USING btree (idp_sub)"
+    },
+    {
+      "table": "rate_limit_admit",
+      "name": "idx_rate_limit_admit_window",
+      "definition": "CREATE INDEX idx_rate_limit_admit_window ON kernel.rate_limit_admit USING btree (capability, principal_sub, admitted_at)"
+    },
+    {
+      "table": "rate_limit_admit",
+      "name": "rate_limit_admit_pkey",
+      "definition": "CREATE UNIQUE INDEX rate_limit_admit_pkey ON kernel.rate_limit_admit USING btree (id)"
+    },
+    {
+      "table": "refresh_family_revocation",
+      "name": "refresh_family_revocation_pkey",
+      "definition": "CREATE UNIQUE INDEX refresh_family_revocation_pkey ON kernel.refresh_family_revocation USING btree (family_id)"
+    },
+    {
+      "table": "refresh_token",
+      "name": "idx_refresh_token_client_id",
+      "definition": "CREATE INDEX idx_refresh_token_client_id ON kernel.refresh_token USING btree (client_id)"
+    },
+    {
+      "table": "refresh_token",
+      "name": "idx_refresh_token_expires_at",
+      "definition": "CREATE INDEX idx_refresh_token_expires_at ON kernel.refresh_token USING btree (expires_at)"
+    },
+    {
+      "table": "refresh_token",
+      "name": "idx_refresh_token_family_id",
+      "definition": "CREATE INDEX idx_refresh_token_family_id ON kernel.refresh_token USING btree (family_id)"
+    },
+    {
+      "table": "refresh_token",
+      "name": "idx_refresh_token_subject",
+      "definition": "CREATE INDEX idx_refresh_token_subject ON kernel.refresh_token USING btree (subject)"
+    },
+    {
+      "table": "refresh_token",
+      "name": "refresh_token_pkey",
+      "definition": "CREATE UNIQUE INDEX refresh_token_pkey ON kernel.refresh_token USING btree (id)"
+    },
+    {
+      "table": "refresh_token",
+      "name": "uq_refresh_token_token_hash",
+      "definition": "CREATE UNIQUE INDEX uq_refresh_token_token_hash ON kernel.refresh_token USING btree (token_hash)"
+    },
+    {
+      "table": "role",
+      "name": "idx_role_app_id",
+      "definition": "CREATE INDEX idx_role_app_id ON kernel.role USING btree (app_id)"
+    },
+    {
+      "table": "role",
+      "name": "role_pkey",
+      "definition": "CREATE UNIQUE INDEX role_pkey ON kernel.role USING btree (id)"
+    },
+    {
+      "table": "role",
+      "name": "uq_role_app_name",
+      "definition": "CREATE UNIQUE INDEX uq_role_app_name ON kernel.role USING btree (app_id, name)"
+    },
+    {
+      "table": "service_app_binding",
+      "name": "service_app_binding_pkey",
+      "definition": "CREATE UNIQUE INDEX service_app_binding_pkey ON kernel.service_app_binding USING btree (service_id)"
+    },
+    {
+      "table": "service_principal",
+      "name": "idx_service_principal_revoked_at",
+      "definition": "CREATE INDEX idx_service_principal_revoked_at ON kernel.service_principal USING btree (revoked_at)"
+    },
+    {
+      "table": "service_principal",
+      "name": "service_principal_pkey",
+      "definition": "CREATE UNIQUE INDEX service_principal_pkey ON kernel.service_principal USING btree (id)"
+    },
+    {
+      "table": "signing_key",
+      "name": "idx_signing_key_status",
+      "definition": "CREATE INDEX idx_signing_key_status ON kernel.signing_key USING btree (status)"
+    },
+    {
+      "table": "signing_key",
+      "name": "signing_key_pkey",
+      "definition": "CREATE UNIQUE INDEX signing_key_pkey ON kernel.signing_key USING btree (id)"
+    },
+    {
+      "table": "signing_key",
+      "name": "uq_signing_key_key_id",
+      "definition": "CREATE UNIQUE INDEX uq_signing_key_key_id ON kernel.signing_key USING btree (key_id)"
+    },
+    {
+      "table": "spend_policy_default",
+      "name": "spend_policy_default_pkey",
+      "definition": "CREATE UNIQUE INDEX spend_policy_default_pkey ON kernel.spend_policy_default USING btree (bucket)"
+    },
+    {
+      "table": "spend_policy_head",
+      "name": "spend_policy_head_pkey",
+      "definition": "CREATE UNIQUE INDEX spend_policy_head_pkey ON kernel.spend_policy_head USING btree (id)"
+    },
+    {
+      "table": "spend_policy_override",
+      "name": "idx_spend_policy_override_subject",
+      "definition": "CREATE INDEX idx_spend_policy_override_subject ON kernel.spend_policy_override USING btree (subject)"
+    },
+    {
+      "table": "spend_policy_override",
+      "name": "spend_policy_override_pkey",
+      "definition": "CREATE UNIQUE INDEX spend_policy_override_pkey ON kernel.spend_policy_override USING btree (subject, bucket)"
+    },
+    {
+      "table": "spend_policy_sync",
+      "name": "spend_policy_sync_pkey",
+      "definition": "CREATE UNIQUE INDEX spend_policy_sync_pkey ON kernel.spend_policy_sync USING btree (app_name)"
+    },
+    {
+      "table": "user_app_role",
+      "name": "idx_user_app_role_app_id",
+      "definition": "CREATE INDEX idx_user_app_role_app_id ON kernel.user_app_role USING btree (app_id)"
+    },
+    {
+      "table": "user_app_role",
+      "name": "idx_user_app_role_role_id",
+      "definition": "CREATE INDEX idx_user_app_role_role_id ON kernel.user_app_role USING btree (role_id)"
+    },
+    {
+      "table": "user_app_role",
+      "name": "idx_user_app_role_user_subject",
+      "definition": "CREATE INDEX idx_user_app_role_user_subject ON kernel.user_app_role USING btree (user_subject)"
+    },
+    {
+      "table": "user_app_role",
+      "name": "user_app_role_pkey",
+      "definition": "CREATE UNIQUE INDEX user_app_role_pkey ON kernel.user_app_role USING btree (user_subject, app_id, role_id, granted_by)"
+    }
+  ],
+  "constraints": [
+    {
+      "table": "app",
+      "name": "app_pkey",
+      "definition": "PRIMARY KEY (id)"
+    },
+    {
+      "table": "app",
+      "name": "ck_app_client_secret_mac",
+      "definition": "CHECK (((client_secret_mac IS NULL) OR ((client_secret_hash IS NOT NULL) AND (client_secret_mac ~~ 'hmac-sha256$%'::text))))"
+    },
+    {
+      "table": "app",
+      "name": "uq_app_name",
+      "definition": "UNIQUE (name)"
+    },
+    {
+      "table": "audit_anchors",
+      "name": "audit_anchors_pkey",
+      "definition": "PRIMARY KEY (period)"
+    },
+    {
+      "table": "audit_chain_head",
+      "name": "audit_chain_head_pkey",
+      "definition": "PRIMARY KEY (id)"
+    },
+    {
+      "table": "audit_log",
+      "name": "ck_audit_log_ts_epoch_positive",
+      "definition": "CHECK ((ts > '1970-01-01 00:00:00+00'::timestamp with time zone))"
+    },
+    {
+      "table": "audit_log",
+      "name": "pk_audit_log_id_ts",
+      "definition": "PRIMARY KEY (id, ts)"
+    },
+    {
+      "table": "audit_log",
+      "name": "uq_audit_log_seq",
+      "definition": "UNIQUE (seq, ts)"
+    },
+    {
+      "table": "audit_retention_flags",
+      "name": "audit_retention_flags_pkey",
+      "definition": "PRIMARY KEY (flag)"
+    },
+    {
+      "table": "authorization_code",
+      "name": "authorization_code_client_id_fkey",
+      "definition": "FOREIGN KEY (client_id) REFERENCES kernel.app(id) ON DELETE RESTRICT"
+    },
+    {
+      "table": "authorization_code",
+      "name": "authorization_code_pkey",
+      "definition": "PRIMARY KEY (code_hash)"
+    },
+    {
+      "table": "authorization_code",
+      "name": "authorization_code_subject_fkey",
+      "definition": "FOREIGN KEY (subject) REFERENCES kernel.kernel_user(subject) ON DELETE RESTRICT"
+    },
+    {
+      "table": "authorization_code",
+      "name": "ck_authorization_code_challenge_method",
+      "definition": "CHECK ((code_challenge_method = 'S256'::text))"
+    },
+    {
+      "table": "budget_spend",
+      "name": "budget_spend_pkey",
+      "definition": "PRIMARY KEY (capability, principal_sub, window_day, currency)"
+    },
+    {
+      "table": "budget_spend",
+      "name": "ck_budget_spend_amount",
+      "definition": "CHECK ((amount >= (0)::numeric))"
+    },
+    {
+      "table": "budget_spend_report",
+      "name": "budget_spend_report_pkey",
+      "definition": "PRIMARY KEY (app, capability, principal_sub, budget_subject, bucket, window_day, currency)"
+    },
+    {
+      "table": "budget_spend_report",
+      "name": "ck_budget_spend_report_amount",
+      "definition": "CHECK ((amount >= (0)::numeric))"
+    },
+    {
+      "table": "budget_spend_report",
+      "name": "ck_budget_spend_report_bucket",
+      "definition": "CHECK ((bucket = ANY (ARRAY['chat'::text, 'background'::text, 'unallocated'::text, 'unreported'::text])))"
+    },
+    {
+      "table": "budget_spend_report",
+      "name": "ck_budget_spend_report_dimensions",
+      "definition": "CHECK (((budget_subject = 'unreported'::text) = (bucket = 'unreported'::text)))"
+    },
+    {
+      "table": "budget_spend_report",
+      "name": "ck_budget_spend_report_unallocated",
+      "definition": "CHECK (((budget_subject = 'unallocated'::text) = (bucket = 'unallocated'::text)))"
+    },
+    {
+      "table": "consent",
+      "name": "consent_client_id_fkey",
+      "definition": "FOREIGN KEY (client_id) REFERENCES kernel.app(id) ON DELETE RESTRICT"
+    },
+    {
+      "table": "consent",
+      "name": "consent_pkey",
+      "definition": "PRIMARY KEY (subject, client_id)"
+    },
+    {
+      "table": "consent",
+      "name": "consent_subject_fkey",
+      "definition": "FOREIGN KEY (subject) REFERENCES kernel.kernel_user(subject) ON DELETE RESTRICT"
+    },
+    {
+      "table": "frozen_capability",
+      "name": "frozen_capability_pkey",
+      "definition": "PRIMARY KEY (name)"
+    },
+    {
+      "table": "idempotency_key",
+      "name": "ck_idempotency_key_status",
+      "definition": "CHECK ((status = ANY (ARRAY['in_flight'::text, 'completed'::text])))"
+    },
+    {
+      "table": "idempotency_key",
+      "name": "idempotency_key_pkey",
+      "definition": "PRIMARY KEY (capability, principal_sub, key)"
+    },
+    {
+      "table": "kernel_user",
+      "name": "kernel_user_pkey",
+      "definition": "PRIMARY KEY (subject)"
+    },
+    {
+      "table": "kernel_user",
+      "name": "uq_kernel_user_idp_sub",
+      "definition": "UNIQUE (idp_sub)"
+    },
+    {
+      "table": "rate_limit_admit",
+      "name": "rate_limit_admit_pkey",
+      "definition": "PRIMARY KEY (id)"
+    },
+    {
+      "table": "refresh_family_revocation",
+      "name": "refresh_family_revocation_pkey",
+      "definition": "PRIMARY KEY (family_id)"
+    },
+    {
+      "table": "refresh_token",
+      "name": "refresh_token_client_id_fkey",
+      "definition": "FOREIGN KEY (client_id) REFERENCES kernel.app(id) ON DELETE RESTRICT"
+    },
+    {
+      "table": "refresh_token",
+      "name": "refresh_token_pkey",
+      "definition": "PRIMARY KEY (id)"
+    },
+    {
+      "table": "refresh_token",
+      "name": "refresh_token_subject_fkey",
+      "definition": "FOREIGN KEY (subject) REFERENCES kernel.kernel_user(subject) ON DELETE RESTRICT"
+    },
+    {
+      "table": "refresh_token",
+      "name": "uq_refresh_token_token_hash",
+      "definition": "UNIQUE (token_hash)"
+    },
+    {
+      "table": "role",
+      "name": "role_app_id_fkey",
+      "definition": "FOREIGN KEY (app_id) REFERENCES kernel.app(id) ON DELETE RESTRICT"
+    },
+    {
+      "table": "role",
+      "name": "role_pkey",
+      "definition": "PRIMARY KEY (id)"
+    },
+    {
+      "table": "role",
+      "name": "uq_role_app_name",
+      "definition": "UNIQUE (app_id, name)"
+    },
+    {
+      "table": "service_app_binding",
+      "name": "ck_service_app_binding_app",
+      "definition": "CHECK ((app_name = 'desk'::text))"
+    },
+    {
+      "table": "service_app_binding",
+      "name": "service_app_binding_pkey",
+      "definition": "PRIMARY KEY (service_id)"
+    },
+    {
+      "table": "service_principal",
+      "name": "ck_service_principal_client_secret_mac",
+      "definition": "CHECK (((client_secret_mac IS NULL) OR ((client_secret_hash IS NOT NULL) AND (client_secret_mac ~~ 'hmac-sha256$%'::text))))"
+    },
+    {
+      "table": "service_principal",
+      "name": "service_principal_pkey",
+      "definition": "PRIMARY KEY (id)"
+    },
+    {
+      "table": "signing_key",
+      "name": "ck_signing_key_algorithm",
+      "definition": "CHECK ((algorithm = 'RS256'::text))"
+    },
+    {
+      "table": "signing_key",
+      "name": "ck_signing_key_status",
+      "definition": "CHECK ((status = ANY (ARRAY['active'::text, 'retired'::text, 'pending'::text])))"
+    },
+    {
+      "table": "signing_key",
+      "name": "signing_key_pkey",
+      "definition": "PRIMARY KEY (id)"
+    },
+    {
+      "table": "signing_key",
+      "name": "uq_signing_key_key_id",
+      "definition": "UNIQUE (key_id)"
+    },
+    {
+      "table": "spend_policy_default",
+      "name": "ck_spend_policy_default_amount",
+      "definition": "CHECK ((amount >= (0)::numeric))"
+    },
+    {
+      "table": "spend_policy_default",
+      "name": "ck_spend_policy_default_bucket",
+      "definition": "CHECK ((bucket = ANY (ARRAY['chat'::text, 'background'::text])))"
+    },
+    {
+      "table": "spend_policy_default",
+      "name": "ck_spend_policy_default_currency",
+      "definition": "CHECK ((currency = 'USD'::text))"
+    },
+    {
+      "table": "spend_policy_default",
+      "name": "spend_policy_default_pkey",
+      "definition": "PRIMARY KEY (bucket)"
+    },
+    {
+      "table": "spend_policy_head",
+      "name": "ck_spend_policy_head_singleton",
+      "definition": "CHECK ((id = 'policy'::text))"
+    },
+    {
+      "table": "spend_policy_head",
+      "name": "spend_policy_head_pkey",
+      "definition": "PRIMARY KEY (id)"
+    },
+    {
+      "table": "spend_policy_override",
+      "name": "ck_spend_policy_override_amount",
+      "definition": "CHECK ((amount >= (0)::numeric))"
+    },
+    {
+      "table": "spend_policy_override",
+      "name": "ck_spend_policy_override_bucket",
+      "definition": "CHECK ((bucket = ANY (ARRAY['chat'::text, 'background'::text])))"
+    },
+    {
+      "table": "spend_policy_override",
+      "name": "ck_spend_policy_override_currency",
+      "definition": "CHECK ((currency = 'USD'::text))"
+    },
+    {
+      "table": "spend_policy_override",
+      "name": "spend_policy_override_pkey",
+      "definition": "PRIMARY KEY (subject, bucket)"
+    },
+    {
+      "table": "spend_policy_override",
+      "name": "spend_policy_override_subject_kernel_user_subject_fk",
+      "definition": "FOREIGN KEY (subject) REFERENCES kernel.kernel_user(subject) ON DELETE RESTRICT"
+    },
+    {
+      "table": "spend_policy_sync",
+      "name": "ck_spend_policy_sync_app",
+      "definition": "CHECK ((app_name = 'desk'::text))"
+    },
+    {
+      "table": "spend_policy_sync",
+      "name": "spend_policy_sync_pkey",
+      "definition": "PRIMARY KEY (app_name)"
+    },
+    {
+      "table": "user_app_role",
+      "name": "user_app_role_app_id_fkey",
+      "definition": "FOREIGN KEY (app_id) REFERENCES kernel.app(id) ON DELETE RESTRICT"
+    },
+    {
+      "table": "user_app_role",
+      "name": "user_app_role_pkey",
+      "definition": "PRIMARY KEY (user_subject, app_id, role_id, granted_by)"
+    },
+    {
+      "table": "user_app_role",
+      "name": "user_app_role_role_id_fkey",
+      "definition": "FOREIGN KEY (role_id) REFERENCES kernel.role(id) ON DELETE RESTRICT"
+    },
+    {
+      "table": "user_app_role",
+      "name": "user_app_role_user_subject_fkey",
+      "definition": "FOREIGN KEY (user_subject) REFERENCES kernel.kernel_user(subject) ON DELETE RESTRICT"
+    }
+  ]
+}

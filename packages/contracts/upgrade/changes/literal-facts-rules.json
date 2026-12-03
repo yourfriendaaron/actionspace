@@ -1,0 +1,19 @@
+{
+  "goes_red": [
+    {
+      "id": "no-literal-manifest-facts",
+      "kind": "lint-rule",
+      "what": "A test comparing a package.json dependency field, engines, packageManager or version to a version or range literal, or checking a lockfile for a literal name@1.2.3, is refused: the next correct upgrade turns it red (SEC-19).",
+      "silencer": "Derive the expectation from the owning field: a peer range from the devDependency pin beside it (`^${pin}`), a lockfile entry from the manifest's pin. A test that writes its own fixture manifest carries a disable whose reason says so."
+    },
+    {
+      "id": "no-literal-registry-list",
+      "kind": "lint-rule",
+      "what": "An adopter test holding a set to a literal list of two or more entries that names a kernel scope (kernel:…), audit action (kernel.…), operator subject (operator:…) or admin route (/admin…), or a set named for scopes, capabilities, routes or stories to a literal count, is refused: the kernel's next release turns it red (SEC-19).",
+      "silencer": "Derive the set from the package's exports (ALL_KERNEL_SCOPES, KERNEL_ORDINARY_CEILING, ADMIN_PAGE_SCOPES, TOKENLESS_OPERATOR_ACTIONS from @yourfriendaaron/kernel/db/audit/write, the pages' *_ACTIONS maps, a Registry declareKernelCapabilities filled) and add only your own entries; a security tripwire that must fail when the package widens a set carries a disable naming why it is held exactly. Add your own owned patterns with the rule's owned option."
+    }
+  ],
+  "exports": [
+    { "package": "@yourfriendaaron/conformance/eslint", "name": "plugin, rules", "change": "changed" }
+  ]
+}

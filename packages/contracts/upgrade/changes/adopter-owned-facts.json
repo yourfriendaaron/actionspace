@@ -1,0 +1,57 @@
+{
+  "exports": [
+    { "package": "@yourfriendaaron/kernel", "name": "TOKENLESS_PRE_AUTH_ACTIONS (./db/audit/write)", "change": "added" }
+  ],
+  "workflow_tools": [
+    {
+      "path": "templates/workflow/check",
+      "what": "the lint tier runs pr-guards --tree, every guard of the gate that reads only the tree and its diff as the package lists them, so a guard a release adds runs there with no edit; when WF_PR_GUARDS names guards it runs only those of them, the set the gate and scripts/land run; a name that is no guard fails the tier; a package before --tree runs the tree guards it shipped with; re-copy it (scripts/drift --write)"
+    },
+    {
+      "path": "templates/workflow/land",
+      "what": "a gate run passes each guard WF_PR_GUARDS names to pr-guards (every guard when it names none); re-copy it (scripts/drift --write)"
+    },
+    {
+      "path": "templates/workflow/ci.yml",
+      "what": "the pull-request guards step passes each guard WF_PR_GUARDS in scripts/workflow.conf names (every guard when it names none); re-copy it (scripts/drift --write)"
+    },
+    {
+      "path": "templates/workflow/README.md",
+      "what": "WF_PR_GUARDS row, the check and land rows name it, and pr-guards --tree; re-copy it (scripts/drift --write)"
+    },
+    {
+      "path": "templates/workflow/test-check-guards.sh",
+      "what": "covers every tree guard of the gate run running in the lint tier, a guard WF_PR_GUARDS leaves out skipped there, a name that is no guard, and a package before --tree; re-copy it (scripts/drift --write)"
+    },
+    {
+      "path": "templates/workflow/test-land.sh",
+      "what": "its pr-guards stub tells the lint tier by --tree, and a gate run passes WF_PR_GUARDS; re-copy it (scripts/drift --write)"
+    },
+    {
+      "path": "templates/workflow/test-pr-guards.sh",
+      "what": "covers --tree; re-copy it (scripts/drift --write)"
+    }
+  ],
+  "steps": [
+    {
+      "when": "a record or test of the kernel's tokenless map (AUD-06 6d) that finds the pre-authentication actions or the operator subjects by reading the text of @yourfriendaaron/kernel/db/audit/write (a probe built from its operator: and kernel. names)",
+      "do": "Delete the text probe: take the actions any principal may write with no token from TOKENLESS_PRE_AUTH_ACTIONS and the (operator, action) pairs from TOKENLESS_OPERATOR_ACTIONS, both from @yourfriendaaron/kernel/db/audit/write. Sweep validateEnvelope over those and your registry's audit actions if you still want the read-back; the package's own test holds both exports to what the validator admits."
+    },
+    {
+      "when": "a test or record that types out the kernel's admin pages and their form posts, or the OAuth routes, to tell a page refusal from a problem document",
+      "do": "Delete the hand list and read NON_PROBLEM_ROUTES from @yourfriendaaron/kernel/surfaces/server: kind page with method GET is a page, kind page with method POST a form post, kind oauth an OAuth endpoint. Keep only the entries your app.routes mounts."
+    },
+    {
+      "when": "a source-reach notOwed entry you keep beside kernelReachNotOwedFor for a kernel agent, mandate or reserve_agent_model_spend capability, or a record that marks those entries as covering every path",
+      "do": "Delete it: the package's entries for those capabilities now name the grant store as through (node_modules/@yourfriendaaron/kernel/db/identity/grants.js:createGrantStore), so they excuse that one path and a new delete those capabilities reach fails your walk."
+    },
+    {
+      "when": "an adopter that leaves a pr-guards guard out by a recorded departure (supply-chain over vendored file: tarballs or another CI, say) by editing ci.yml, scripts/land or scripts/check",
+      "do": "Set WF_PR_GUARDS in scripts/workflow.conf to the guards you run, blank-separated, and take the re-copied ci.yml, land and check: the three run the one set, and the lint tier no longer fails on the guard you leave out. Leave WF_PR_GUARDS unset to run every guard."
+    },
+    {
+      "when": "a branch whose lint tier now fails on a tree guard it did not run before, because your scripts/check predates the tree guards",
+      "do": "Fix what the finding names: the gate already refused that branch at the pull request."
+    }
+  ]
+}

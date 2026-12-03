@@ -1,0 +1,23 @@
+{
+  "steps": [
+    {
+      "when": "a kernel app whose README records a CAP-15 omission for a capability the kernel package declares",
+      "do": "In your conformance test pass apps: { <kernel app>: { surfaceOmissions: KERNEL_SURFACE_OMISSIONS } } to checkRepository, imported from @yourfriendaaron/kernel/conformance, and delete the README rows for the package's capabilities; keep the rows for capabilities you declare yourself and your departure for mcp. A new package capability with an omitted surface then needs nothing from you."
+    },
+    {
+      "when": "a test of the composed kernel app that types out the routes answering an OAuth error body or a page instead of a problem document",
+      "do": "Read NON_PROBLEM_ROUTES from @yourfriendaaron/kernel/surfaces/server instead, keeping the entries whose method and path your app.routes mounts, and add only routes your own composition mounts."
+    },
+    {
+      "when": "a test that types out the operator subjects and actions the audit validator admits with no token",
+      "do": "Read TOKENLESS_OPERATOR_ACTIONS from @yourfriendaaron/kernel/db/audit/write instead."
+    }
+  ],
+  "exports": [
+    { "package": "@yourfriendaaron/kernel", "name": "KERNEL_SURFACE_OMISSIONS, KernelSurfaceOmission (./conformance)", "change": "added" },
+    { "package": "@yourfriendaaron/kernel", "name": "NON_PROBLEM_ROUTES, NonProblemRoute (./surfaces/server)", "change": "added" },
+    { "package": "@yourfriendaaron/kernel", "name": "TOKENLESS_OPERATOR_ACTIONS (./db/audit/write)", "change": "added" },
+    { "package": "@yourfriendaaron/conformance", "name": "SurfaceOmissionRecord; RepositoryAppOptions.surfaceOmissions; SurfaceRecordInput.omissions", "change": "added" },
+    { "package": "@yourfriendaaron/kernel/surfaces/non-problem-routes", "name": "./surfaces/non-problem-routes", "change": "added" }
+  ]
+}

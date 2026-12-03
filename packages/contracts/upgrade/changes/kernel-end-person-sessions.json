@@ -1,0 +1,145 @@
+{
+  "steps": [
+    {
+      "when": "every kernel",
+      "do": "Deploy in the usual order: migrate, then the new release. migrateKernel applies 0027_person_sessions_ended.sql, which adds kernel_user.sessions_ended_at, the person's session cut-off, and authorization_code.session_issued_at, the issue time of the session that approved a code. Until every replica runs the release, a replica on the old one ignores a cut-off: it still reads an ended session, redeems its codes and exchanges its tokens, so sign a person out everywhere only once the rollout is done. No scope or role changes: end_person_sessions needs the kernel:grant.write scope kernel.admin already holds, so reconcile has nothing new to do."
+    },
+    {
+      "when": "a kernel that commits a capability snapshot",
+      "do": "Regenerate it. It gains end_person_sessions (confirmed_by app, closed to agents, surfaces ui and rest; POST /v1/authorization/people/{user_subject}/end-sessions)."
+    },
+    {
+      "when": "code that calls readSession from the kernel's protocol surface",
+      "do": "Call readKernelSession instead and await it: readSession is removed, so a call written for the old synchronous read fails to compile rather than reading every session as live. It returns { subject, issuedAt }, the old { subject } with the issue time beside it. A session issued at or before the person's cut-off reads as undefined, so the route treats the person as signed out."
+    },
+    {
+      "when": "code that calls issueAuthorizationCode itself",
+      "do": "Pass the approving kernel session as the fourth argument, { issuedAt } from readKernelSession. The code records its issue time, and a redemption after the person's cut-off is refused."
+    },
+    {
+      "when": "code that calls mintPageToken itself",
+      "do": "Pass sessionIssuedAt, the session's issuedAt from readKernelSession. A session issued at or before the person's cut-off mints nothing (PageSessionUnknownUser), so the page sends the person to sign in."
+    },
+    {
+      "when": "a composition with its own verifySubjectToken for the token endpoint",
+      "do": "Return issuedAt, the verified context's token.iat as a Date (seconds times 1000), beside sub. Without it the token endpoint refuses every exchange of a subject token for a person whose sessions have been ended, since it cannot tell whether the token predates the cut-off."
+    },
+    {
+      "when": "every kernel whose administrators use remove_all_access",
+      "do": "Nothing to change. Removing all of a person's access now also sets their session cut-off, so their kernel session ends at once as the confirmation already said."
+    }
+  ],
+  "exports": [
+    {
+      "package": "@yourfriendaaron/kernel",
+      "name": "endPersonSessions, EndPersonSessionsOutcome, SESSIONS_ENDED_REASON (./domain/authorization)",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/kernel",
+      "name": "sessionEndedFor (./identity/session-cutoff)",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/kernel",
+      "name": "KernelUserStore.endSessions, KernelUserRow.sessionsEndedAt (./db/identity/users)",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/kernel",
+      "name": "KernelSession (./surfaces/protocol-shared)",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/kernel",
+      "name": "readKernelSession (./surfaces/protocol-shared)",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/kernel",
+      "name": "readSession (./surfaces/protocol-shared)",
+      "change": "removed"
+    },
+    {
+      "package": "@yourfriendaaron/kernel",
+      "name": "readLiveSession (./surfaces/protocol-shared)",
+      "change": "changed"
+    },
+    {
+      "package": "@yourfriendaaron/kernel",
+      "name": "mintPageToken (./protocol/page-token)",
+      "change": "changed"
+    },
+    {
+      "package": "@yourfriendaaron/kernel",
+      "name": "SubjectTokenClaims.issuedAt (./protocol/token)",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/kernel",
+      "name": "issueAuthorizationCode (./protocol/authorize)",
+      "change": "changed"
+    },
+    {
+      "package": "@yourfriendaaron/kernel",
+      "name": "AuthorizationCodeRow.sessionIssuedAt (./db/identity/protocol)",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/capability",
+      "name": "TokenRef.iat (./context)",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/kernel",
+      "name": "removeAllAccess (./domain/authorization)",
+      "change": "changed"
+    },
+    {
+      "package": "@yourfriendaaron/kernel",
+      "name": "endSessionsConfirm (./surfaces/authorization-page)",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/kernel",
+      "name": "AUTHORIZATION_ACTIONS, AUTHORIZATION_DONE (./surfaces/authorization-page)",
+      "change": "changed"
+    }
+  ],
+  "fixtures": [
+    {
+      "what": "A hand-written KernelUserStore no longer satisfies its interface: add endSessions to the fake.",
+      "grep": "KernelUserStore|findBySubject"
+    },
+    {
+      "what": "A protocol surface fake built without token.users now fails on the session read: give it token.users.findBySubject (returning undefined is enough when no cut-off is under test).",
+      "grep": "ProtocolSurfaceDeps"
+    },
+    {
+      "what": "A call to mintPageToken in a test passes sessionIssuedAt.",
+      "grep": "mintPageToken"
+    },
+    {
+      "what": "A pinned list or count of the kernel migrations sees 0027_person_sessions_ended.sql.",
+      "grep": "0026_|migrations"
+    },
+    {
+      "what": "A route list sees a new form post, POST /admin/authorization/end-sessions, and an audit action list sees kernel.end_person_sessions.",
+      "grep": "remove-all-access|kernel.remove_all_access"
+    }
+  ],
+  "traps": [
+    {
+      "what": "Ending a person's sessions does not reach what the kernel cannot revoke: an app access token already issued works until it expires (at most 15 minutes), the identity provider's own sign-in session stands, so the person can sign straight back in unless the provider ends it too, an app acting for them under a stored consent keeps acting, and a cloud agent working on their request or mandate keeps minting tokens that act for them until its envelope ends. A token exchange already in flight when the administrator confirms can mint one token dated after the cut-off, which exchanges again until the person's access is removed. To stop the person for good, remove their access as well, or disable them at the identity provider."
+    }
+  ],
+  "migrations": [
+    {
+      "package": "@yourfriendaaron/kernel",
+      "files": [
+        "0027_person_sessions_ended.sql"
+      ],
+      "grants": "applies with the kernel's own migrations; no role grant changes"
+    }
+  ]
+}

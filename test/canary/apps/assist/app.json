@@ -1,0 +1,13 @@
+{
+  "name": "assist",
+  "kind": "app",
+  "label": "Assist",
+  "local": {
+    "port": 4412
+  },
+  "production": {
+    "origin": "https://assist.canary.example.com",
+    "deploy": true
+  },
+  "database": "assist"
+}

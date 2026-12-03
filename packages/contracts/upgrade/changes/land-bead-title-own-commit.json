@@ -1,0 +1,8 @@
+{
+  "workflow_tools": [
+    {
+      "path": "templates/workflow/land",
+      "what": "a branch staged with no --bead and no claimed bead gets a new bead titled by its own first commit past the landing branch, not by a commit staged before it when the branch was cut from the landing branch; re-copy it (scripts/drift --write)"
+    }
+  ]
+}

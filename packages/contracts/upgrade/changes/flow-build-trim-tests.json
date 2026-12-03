@@ -1,0 +1,8 @@
+{
+  "workflow_tools": [
+    {
+      "path": "templates/skills/flow-build/SKILL.md",
+      "what": "step 6's test bar adds: a test extends the nearest test before adding one, names the bug it catches, pins nothing that changes on its own and waits for a condition, never for time. Step 9 runs the trim-tests skill on the tests the work wrote (trim-tests diff against the bead's base) before the final check, where the harness has one. A linked skill picks this up on the bump; a copied one takes the lines by hand"
+    }
+  ]
+}

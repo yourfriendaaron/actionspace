@@ -1,0 +1,14 @@
+{
+  "steps": [
+    {
+      "when": "a kernel composition that serves the admin's settings page, /admin/settings",
+      "do": "Nothing required. The theme choice's System, Light and Dark buttons now stand one under another instead of in one row, so the page fits a 375 px phone with no sideways scroll (DSN-21). Each is still a submit button in the same no-script form posting to /admin/theme, and the current choice is still the pressed one (aria-pressed=\"true\")."
+    }
+  ],
+  "fixtures": [
+    {
+      "what": "A pixel baseline of /admin/settings, at any width: the three theme buttons moved from one row into a column, so the baseline is re-approved. A test that finds them by role and name, or reads aria-pressed, is unchanged.",
+      "grep": "/admin/settings"
+    }
+  ]
+}

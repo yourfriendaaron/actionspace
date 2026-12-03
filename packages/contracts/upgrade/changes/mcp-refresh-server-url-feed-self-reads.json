@@ -1,0 +1,28 @@
+{
+  "rule_meanings": [
+    {
+      "rule": "MCP-21",
+      "what": "/token may name a URI beneath the code's or refresh family's resource on its origin, such as the MCP server URL, when that URI is no listed audience; the token is minted for the bound app. A departure that relied on /token refusing such a URI invalid_target no longer holds."
+    }
+  ],
+  "steps": [
+    {
+      "when": "a kernel composition that an MCP client signs in to (Claude Code, for one)",
+      "do": "Nothing required. /token now accepts a resource that names a URI beneath the code's or refresh family's own resource on the same origin, such as the app's /mcp server URL, when that URI is no listed audience (MCP-21). An MCP client that authorized with its server metadata's resource and refreshes naming its server URL keeps its session instead of being refused invalid_target; the token is still minted for the bound app's audience."
+    },
+    {
+      "when": "a kernel composition that ships or alerts on the kernel.protocol.refused log line",
+      "do": "Nothing required. The line now carries description, the kernel-written sentence the client also reads as error_description, so a refusal names the check that refused (\"The refresh token is bound to another resource.\"). A log query that lists the line's fields can add it."
+    },
+    {
+      "when": "a kernel composition that serves the admin activity feed or its live view",
+      "do": "Nothing required. The feed's own successful reads (kernel.read_audit_feed) no longer show in any view, a person's activity included, so the live view stops adding a row of its own every few seconds. They stay in the audit chain, and a refused feed read still shows."
+    }
+  ],
+  "fixtures": [
+    {
+      "what": "A test that seeds kernel.read_audit_feed success rows and expects them in the feed's everything view or a person's activity: they are now left out of every view.",
+      "grep": "read_audit_feed"
+    }
+  ]
+}

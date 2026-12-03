@@ -1,0 +1,44 @@
+{
+  "name": "@yourfriendaaron/dev-stack",
+  "version": "0.0.0",
+  "description": "The local real stack's development-only parts: the one command, the stand-in identity provider the kernel signs seeded identities in through, and the seed runner.",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/yourfriendaaron/actionspace.git",
+    "directory": "packages/dev-stack"
+  },
+  "publishConfig": {
+    "registry": "https://npm.pkg.github.com"
+  },
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "bin": {
+    "dev-stack": "./dist/bin/dev-stack.js"
+  },
+  "files": [
+    "dist",
+    "src"
+  ],
+  "engines": {
+    "node": ">=24.12"
+  },
+  "scripts": {
+    "build": "tsc --build",
+    "typecheck": "tsc --build"
+  },
+  "peerDependencies": {
+    "@yourfriendaaron/capability": "workspace:^"
+  },
+  "devDependencies": {
+    "@yourfriendaaron/capability": "workspace:*"
+  },
+  "dependencies": {
+    "jose": "^6"
+  }
+}

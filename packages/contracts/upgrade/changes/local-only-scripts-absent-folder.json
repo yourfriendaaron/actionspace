@@ -1,0 +1,8 @@
+{
+  "steps": [
+    {
+      "when": "an app whose conformance options list scripts.notOwed, guardedIn, fixture or fixtureDirs entries while the app has no scripts/ directory",
+      "do": "checkLocalOnlyScripts now reports each such entry as stale (SEC-20), as it already did for an entry naming no script in an app that has scripts/. Remove the entries the app no longer needs from its conformance options."
+    }
+  ]
+}

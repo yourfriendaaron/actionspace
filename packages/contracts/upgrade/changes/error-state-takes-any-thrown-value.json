@@ -1,0 +1,8 @@
+{
+  "steps": [
+    {
+      "when": "an app that converts a thrown value into an ApiError before rendering ErrorState, or keeps its own helper that maps a SignInRedirect to nothing and any other value to an internal_error ApiError",
+      "do": "Pass whatever the call threw straight to ErrorState, which now takes unknown, and replace the app's own helper with failureOf from @yourfriendaaron/design-system/app. A SignInRedirect renders as still loading."
+    }
+  ]
+}

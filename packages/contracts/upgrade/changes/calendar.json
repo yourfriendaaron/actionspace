@@ -1,0 +1,16 @@
+{
+  "exports": [
+    { "package": "@yourfriendaaron/design-system", "name": "Calendar, CALENDAR_VIEWS, CalendarEvent, CalendarPlace, CalendarProps, CalendarRange, CalendarView, Weekday, WorkingHours (./calendar)", "change": "added" },
+    { "package": "@yourfriendaaron/design-system", "name": "./calendar.scss", "change": "added" }
+  ],
+  "steps": [
+    {
+      "when": "an app that wants a calendar (a month grid beside week, work-week and day views)",
+      "do": "Render Calendar from @yourfriendaaron/design-system/calendar inside the app's AnnouncerProvider, passing the team's IANA zone as timeZone, and style it with calendar.scss: pass calendar: true to buildAppUi, which compiles calendar.scss after styles.scss, or import @yourfriendaaron/design-system/calendar.scss after styles.scss in an app that compiles its own Sass. Without calendar.scss the calendar renders unstyled; buildAppUi's output is unchanged for an app that leaves calendar out."
+    },
+    {
+      "when": "an app whose Storybook loads the shipped stories (shippedStories from @yourfriendaaron/design-system/stories/location)",
+      "do": "Import @yourfriendaaron/design-system/calendar.scss in .storybook/preview after charts.scss: the shipped Data/Calendar stories import no stylesheet, and their baselines are drawn with it."
+    }
+  ]
+}

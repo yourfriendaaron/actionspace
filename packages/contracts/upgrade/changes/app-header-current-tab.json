@@ -1,0 +1,14 @@
+{
+  "steps": [
+    {
+      "when": "an app or kernel composition that renders AppHeader",
+      "do": "Nothing required. Where the tab row is wider than the screen (below 672 px), it now opens scrolled just far enough to show the current tab at the row's end: styles.scss makes that tab the row's scroll-initial-target, so a server-rendered page gets it with no script in Chromium, and AppHeader's effect scrolls it into view once a client bundle runs, in any browser and whenever another tab becomes current. The row snaps to that tab by proximity, so it stays in view when the webfont loads after first layout. A tab that already shows leaves the row at its start."
+    }
+  ],
+  "fixtures": [
+    {
+      "what": "A phone-width pixel baseline of a page whose current tab sat past the screen's edge (the admin's Kill switch at 375 px, for example): the row now shows that tab, so the baseline is re-approved. A wide-screen baseline, or one whose current tab already showed, does not move.",
+      "grep": "toHaveScreenshot\\(|expectNoDrift\\("
+    }
+  ]
+}

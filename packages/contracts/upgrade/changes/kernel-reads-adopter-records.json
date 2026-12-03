@@ -1,0 +1,22 @@
+{
+  "steps": [
+    {
+      "when": "a kernel app that records the kernel's CAP-15 surface omissions itself, in a doctrine-local/departures.md paragraph citing CAP-15 or a README line, rather than passing KERNEL_SURFACE_OMISSIONS to the surface record check",
+      "do": "Add read_freeze_state, off cli, and read_app_roles, off job and cli, to that record, each CAP-15 (d): an app's service principal is the only caller. A departures paragraph a snapshot or repository test joins names both capabilities and CAP-15 in the same paragraph. Without it the repository check \"every app passes the pack's repository checks\" fails on each name."
+    }
+  ],
+  "fixtures": [
+    {
+      "what": "A test that reads a loading state's copy (ScreenState's loading detail, or the state's title it falls back to, through LoadingState, StatTile, MetricChart, Dashboard or Calendar) right after render or from a server render no longer finds it: the indicator that carries the text mounts only after 200 ms, and a server render holds none. Advance fake timers past 200 ms first, or wait for the text; in a server render, assert the container (data-cf=\"screen-state\", data-state=\"loading\") instead of the text.",
+      "grep": "kind: \"loading\"|detail: \"|Loading [A-Za-z]|renderToString|renderToStaticMarkup"
+    },
+    {
+      "what": "A test that pins the kernel's unfreezable capabilities (UNFREEZABLE_CAPABILITIES) now sees read_freeze_state. Add it to the expected list.",
+      "grep": "UNFREEZABLE_CAPABILITIES|unfreezable"
+    },
+    {
+      "what": "A test that pins the capabilities whose rate_limit is opted out (none: true), from the registry snapshot or an attestation list, now sees read_freeze_state, re-attest by 2027-09-01. Add it to the expected list.",
+      "grep": "rate_limit|reattest_by|none: true"
+    }
+  ]
+}

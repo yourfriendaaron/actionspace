@@ -1,0 +1,155 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "description": [
+    "Dependency upgrades for actionspace, a published library: every push to main publishes all the @yourfriendaaron packages (publish.yml), and each release becomes an update pull request in every adopter. Non-major updates are therefore batched weekly; security fixes are not.",
+    "Every pull request runs the full gate, so updates arrive as few pull requests. Minor, patch and digest updates are one weekly batch beside the weekly lock file maintenance; both open without a tick and auto-merge on a green ci. prConcurrentLimit and prHourlyLimit are the ceiling on what is open at once, whatever the grouping does. A major, and the Carbon and Playwright groups whose visual baselines ci does not run, open only when the director ticks them on the Dependency Dashboard. A pull request is rebased only when it conflicts with main, and only inside the schedule (updateNotScheduled false): off schedule an open branch is left as it is, so pushes to main do not rebase it and rerun the gate each time.",
+    "The release-age floor matches pnpm-workspace.yaml (minimumReleaseAge 4320 minutes, strict), and minimumReleaseAgePackageManagerSync has Renovate read pnpm's floor and pass its own to pnpm, so pnpm accepts the lock files Renovate writes. Adding a dependency is never Renovate's to do: a runtime dependency needs the director's word, and a development-only one is the agent's once past this floor (WF-08).",
+    "Security fixes come from the OSV database read against the lockfile, alongside GitHub's vulnerability alerts, and open at any time without a tick, grouped into one pull request so a burst of advisories costs one ci run. GitHub's dependency graph does not parse the pnpm 12 lockfile, so it sees only manifest ranges and misses vulnerable transitive packages; the OSV source does not depend on it. Lock file maintenance is what moves a transitive package to its patched release, and the weekly audit workflow (audit.yml) reports what remains."
+  ],
+  "extends": ["config:recommended", "group:allNonMajor"],
+  "labels": ["dependencies"],
+  "ignorePaths": ["**/node_modules/**"],
+  "timezone": "America/New_York",
+  "schedule": ["before 6am on monday"],
+  "minimumReleaseAge": "3 days",
+  "minimumReleaseAgePackageManagerSync": true,
+  "internalChecksFilter": "strict",
+  "dependencyDashboard": { "enabled": true },
+  "dependencyDashboardApproval": true,
+  "prConcurrentLimit": 3,
+  "prHourlyLimit": 2,
+  "rebaseWhen": "conflicted",
+  "updateNotScheduled": false,
+  "automerge": true,
+  "automergeType": "pr",
+  "platformAutomerge": true,
+  "pinDigests": true,
+  "lockFileMaintenance": {
+    "enabled": true,
+    "dependencyDashboardApproval": false,
+    "schedule": ["before 6am on monday"]
+  },
+  "osvVulnerabilityAlerts": true,
+  "vulnerabilityAlerts": {
+    "enabled": true,
+    "labels": ["security"],
+    "groupName": "security fixes",
+    "dependencyDashboardApproval": false,
+    "schedule": ["at any time"],
+    "minimumReleaseAge": "3 days"
+  },
+  "packageRules": [
+    {
+      "description": "The workspace's own packages reference each other in-repo; they are released by publish.yml, not upgraded.",
+      "matchPackageNames": ["@yourfriendaaron/**"],
+      "enabled": false
+    },
+    {
+      "description": "peerDependencies are the ranges adopters must satisfy, each `^` a floor set on purpose that admits the version the workspace tests on (packages/contracts/test/peer-floors.test.ts). Renovate never moves a range: a pin update inside the caret leaves it true, and a new major goes red there until someone sets the new floor, and publish's upgrade manifest writes the adopter's step for each floor that rises.",
+      "matchDepTypes": ["peerDependencies"],
+      "enabled": false
+    },
+    {
+      "description": "The toolchain the repository builds and tests with moves within its range through the lockfile; a release outside the range bumps it.",
+      "matchDepTypes": ["devDependencies", "packageManager"],
+      "rangeStrategy": "update-lockfile"
+    },
+    {
+      "description": "A published package's peer is pinned exactly in that package's devDependencies, and the peer range admits the pin (packages/contracts/test/peer-floors.test.ts, which holds this list to every peer): lock file maintenance never moves an exact pin, and an update moves the pin alone. The rule covers an exact pin of a listed package in any dependency field of any package, the private kernel-fixture's included, so every copy moves in the one pull request and the tree keeps one type tree per package; a published package's runtime range (dev-stack's jose) is not exact and stays a range.",
+      "matchFileNames": ["packages/*/package.json"],
+      "matchDepTypes": ["dependencies", "devDependencies", "optionalDependencies"],
+      "matchCurrentValue": "/^\\d+\\.\\d+\\.\\d+$/",
+      "matchPackageNames": [
+        "@carbon/react",
+        "@carbon/styles",
+        "@modelcontextprotocol/sdk",
+        "@tanstack/react-query",
+        "@typescript-eslint/parser",
+        "esbuild",
+        "eslint",
+        "happy-dom",
+        "hono",
+        "jose",
+        "react",
+        "react-dom",
+        "sass",
+        "typescript",
+        "zod"
+      ],
+      "rangeStrategy": "pin"
+    },
+    {
+      "description": "The weekly batch: one pull request, opened without a tick. The release-age floor and the gate are the controls on an upgrade (WF-08).",
+      "matchUpdateTypes": ["minor", "patch", "digest", "pin", "pinDigest"],
+      "groupName": "all non-major dependencies",
+      "groupSlug": "all-minor-patch",
+      "dependencyDashboardApproval": false
+    },
+    {
+      "description": "One TypeScript 6: the conformance pack's typescript pin and peer range and the override that pins the compiler the root's TS 6 wrapper runs (pnpm-workspace.yaml) move in one pull request, since the floor test holds the pin and the override equal (packages/contracts/test/renovate-coupling.test.ts holds them to one group). The wrapper is a shim on its own release line that runs whatever compiler the override pins; it joins the group so a release of it rides along, and the floor test holds it only to TypeScript 6.",
+      "matchPackageNames": ["typescript", "@typescript/typescript6"],
+      "groupName": "typescript",
+      "groupSlug": "typescript"
+    },
+    {
+      "description": "Carbon changes what the visual baselines render, and ci does not run them: the group opens on the director's tick, after `pnpm run test:visual` has run against the upgrade.",
+      "matchPackageNames": ["@carbon/**"],
+      "groupName": "carbon",
+      "dependencyDashboardApproval": true
+    },
+    {
+      "description": "The Playwright library and the container the visual baselines render in move together, so the browser always matches the lockfile. A new browser build can move the baselines, which ci does not run, so the group opens on the director's tick.",
+      "matchPackageNames": ["@playwright/test", "playwright", "playwright-core", "mcr.microsoft.com/playwright"],
+      "groupName": "playwright",
+      "dependencyDashboardApproval": true
+    },
+    {
+      "description": "The Playwright image's tags carry the Ubuntu release as a suffix (v1.63.0-noble); keep the suffix and compare the version.",
+      "matchDatasources": ["docker"],
+      "matchPackageNames": ["mcr.microsoft.com/playwright"],
+      "versioning": "regex:^v(?<major>\\d+)\\.(?<minor>\\d+)\\.(?<patch>\\d+)-(?<compatibility>.+)$"
+    },
+    {
+      "description": "The live tier's PostgreSQL image tags carry the PostgreSQL major as a suffix (0.8.7-pg18-trixie); the floor is PostgreSQL 18, so keep the -pg18- suffix and compare the pgvector version. A new PostgreSQL major is the director's decision.",
+      "matchDatasources": ["docker"],
+      "matchPackageNames": ["pgvector/pgvector"],
+      "versioning": "regex:^(?<major>\\d+)\\.(?<minor>\\d+)\\.(?<patch>\\d+)-(?<compatibility>pg18-.+)$"
+    },
+    {
+      "description": "A pin records the build already in use; it is not a new release, so the release-age floor does not apply (Docker digests often carry no timestamp to measure it by).",
+      "matchUpdateTypes": ["pin", "pinDigest"],
+      "minimumReleaseAge": "0 days"
+    },
+    {
+      "description": "The `typescript` key is the TypeScript 6 API wrapper (@typescript/typescript6) and stays on 6: typescript-eslint, which the conformance pack builds on, supports TypeScript below 6.1, and TypeScript 7 has no compatible compiler API. `tsc` is TypeScript 7 under the `@typescript/native` key. matchDepNames matches the alias key; matchPackageNames would match the real package and hold the compiler back too.",
+      "matchDepNames": ["typescript"],
+      "allowedVersions": "<7"
+    },
+    {
+      "description": "A major may change behaviour the tests do not cover, and for a library it can break adopters: it opens on the director's tick, runs ci, and merges only on the director's go. A Node major also raises engines.node, so it ships as its own release.",
+      "matchUpdateTypes": ["major"],
+      "automerge": false,
+      "addLabels": ["major"],
+      "dependencyDashboardApproval": true
+    }
+  ],
+  "customManagers": [
+    {
+      "customType": "regex",
+      "description": "The corepack the CI workflows (their `npm install -g` line) bootstrap on a Node that bundles none, an exact version (SEC-28d).",
+      "managerFilePatterns": ["/^\\.github/workflows/(ci|publish|audit)\\.yml$/"],
+      "matchStrings": ["npm install -g [^\\n]*?(?<depName>corepack)@(?<currentValue>[0-9]+\\.[0-9]+\\.[0-9]+)"],
+      "depNameTemplate": "corepack",
+      "datasourceTemplate": "npm"
+    },
+    {
+      "customType": "regex",
+      "description": "The Playwright image scripts/pinned-browser.mjs serves the visual tier's and the journeys' browser from. The live tier's images in compose.yaml are Renovate's own docker-compose manager's.",
+      "managerFilePatterns": ["/^scripts/pinned-browser\\.mjs$/"],
+      "matchStrings": [
+        "(?<depName>mcr\\.microsoft\\.com/playwright):(?<currentValue>v[0-9]+\\.[0-9]+\\.[0-9]+-[a-z]+)(@(?<currentDigest>sha256:[a-f0-9]+))?"
+      ],
+      "datasourceTemplate": "docker"
+    }
+  ]
+}

@@ -1,0 +1,72 @@
+{
+  "steps": [
+    {
+      "when": "a kernel that commits a capability snapshot",
+      "do": "Regenerate it. It gains read_app_roles (kernel:app_role.read, confidential, closed to agents, surface rest at POST /v1/app-roles/read), audited as kernel.read_app_roles with the counts kernel.subjects_asked and kernel.subjects_answered."
+    },
+    {
+      "when": "a composition that declares the kernel areas itself instead of calling declareKernelCapabilities",
+      "do": "Call declareAppRoleCapabilities(registry) from @yourfriendaaron/kernel/capabilities/authorization/app-roles, right after declareUserAddressCapabilities. Without it the snapshot never gains read_app_roles and POST /v1/app-roles/read answers 404."
+    },
+    {
+      "when": "a kernel app whose README lists the surfaces each capability leaves out (CAP-15 (a))",
+      "do": "Add read_app_roles to its \"Surfaces left out\" list: it leaves out cli, job and mcp, as read_user_addresses does. Without the line the repository check \"every app passes the pack's repository checks\" fails."
+    },
+    {
+      "when": "an app that keeps a record of people's roles for work run without their token (a job, a webhook, a recipient list)",
+      "do": "Add kernel:app_role.read to the kernelMachineScopes the composition passes to declaredKernelApps (the default, DEFAULT_KERNEL_MACHINE_SCOPES, holds only kernel:audit.write and kernel:audit.settle; keep every scope the list already holds), or declaredKernelApps refuses the app's declaration naming it. Then add it to the committed scope list of the service principal that refreshes that record, bound to the app, and deploy so reconcile applies it. Bind a RoleLookup to read_app_roles in the composition root: POST { subjects } in batches of at most ADDRESS_LOOKUP_BATCH_LIMIT and read the roles map. Replace an answered subject's roles with the names answered and empty an absent subject's, so a demotion or removal reaches the record with no sign-in. Tests bind createTestRoleLookup. The address scope does not reach this read, nor this scope the address read."
+    }
+  ],
+  "exports": [
+    {
+      "package": "@yourfriendaaron/kernel",
+      "name": "declareAppRoleCapabilities (./capabilities/authorization/app-roles)",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/kernel",
+      "name": "readAppRoles (./db/identity/app-roles)",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/kernel",
+      "name": "KERNEL_SCOPES.APP_ROLE_READ (./identity/scopes)",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/capability",
+      "name": "RoleLookup",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/capability",
+      "name": "createTestRoleLookup (./testing)",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/capability",
+      "name": "TestRoleLookup (./testing)",
+      "change": "added"
+    }
+  ],
+  "fixtures": [
+    {
+      "what": "A test that pins the kernel's whole scope list (ALL_KERNEL_SCOPES, KERNEL_SCOPES or the kernel.admin role's scopes) now sees kernel:app_role.read. Add it to the expected list.",
+      "grep": "ALL_KERNEL_SCOPES|KERNEL_SCOPES|kernel\\.admin"
+    },
+    {
+      "what": "A test that pins the kernel's capability names or its audit actions now sees read_app_roles and kernel.read_app_roles. Add them to the expected list.",
+      "grep": "declareKernelCapabilities|read_user_addresses"
+    },
+    {
+      "what": "A test that matches AddressBatchTooLarge's message text now reads \"A kernel lookup names N subjects\" in place of \"An address lookup names N subjects\". Match its name or count instead.",
+      "grep": "An address lookup names"
+    }
+  ],
+  "rule_meanings": [
+    {
+      "rule": "IDN-12",
+      "what": "the kernel also answers an app's service its people's current role names on that app (12c, read_app_roles), under its own scope, so the rule now covers two reads, an address and a role read, and nothing else"
+    }
+  ]
+}

@@ -1,0 +1,12 @@
+{
+  "steps": [
+    {
+      "when": "every adopter with its own copy of the capability or new-app skill",
+      "do": "Both skills are portable and linked like the flow stages. Move any note of your own in each copy (a command your repository runs differently, a local trap) into doctrine-local/, then replace the copies with links from your skills tree (<skills-dir>, .agents/skills or .claude/skills): rm -r <skills-dir>/capability <skills-dir>/new-app; for s in capability new-app; do ln -s ../../node_modules/@yourfriendaaron/contracts/templates/skills/$s <skills-dir>/$s; done. Commit the links."
+    },
+    {
+      "when": "every adopter that links flow-glossary",
+      "do": "flow-glossary is gone: settling a term is flow-shape step 5 (\"Terms\"), and a build still picks a missing term inline. rm <skills-dir>/flow-glossary and commit; the stages are nine."
+    }
+  ]
+}

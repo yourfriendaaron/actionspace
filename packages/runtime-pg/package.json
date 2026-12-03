@@ -1,0 +1,50 @@
+{
+  "name": "@yourfriendaaron/runtime-pg",
+  "version": "0.0.0",
+  "description": "The PostgreSQL side every app shares: the capability runtime's generic ports, reference unit-of-work, audit-outbox and visibility-session implementations, their control-table migration, the migration runner, the search domain's migration template, grants, projection and ranked read, the notifications domain's migration template, grants, staging call, preferences, erasure, prune and drain store, and a domain's files table template, state queries and prune.",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/yourfriendaaron/actionspace.git",
+    "directory": "packages/runtime-pg"
+  },
+  "publishConfig": {
+    "registry": "https://npm.pkg.github.com"
+  },
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./test-support": {
+      "types": "./dist/test-support/index.d.ts",
+      "default": "./dist/test-support/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "migrations",
+    "migration-templates",
+    "src"
+  ],
+  "engines": {
+    "node": ">=24.12"
+  },
+  "scripts": {
+    "build": "tsc --build",
+    "typecheck": "tsc --build",
+    "test": "vitest run --root ../.. --project test-node --project test-node-isolated packages/runtime-pg/test/ && vitest run --root ../.. --project test-live packages/runtime-pg/test/live/"
+  },
+  "peerDependencies": {
+    "@yourfriendaaron/capability": "workspace:^"
+  },
+  "devDependencies": {
+    "@yourfriendaaron/capability": "workspace:*",
+    "@types/pg": "^8.23.1",
+    "zod": "4.6.7"
+  },
+  "dependencies": {
+    "pg": "^8.23.0"
+  }
+}

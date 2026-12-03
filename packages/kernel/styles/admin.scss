@@ -1,0 +1,806 @@
+// The kernel admin pages' one layout stylesheet
+// (`@yourfriendaaron/kernel/admin.scss`), which the composition compiles to the
+// file it passes as `assets.adminStylesheet`, served same-origin as
+// `/admin.css`, so the pages' `style-src 'self'` needs no inline style. Every
+// kernel page links it for the System theme below; it pads the admin page
+// under the design system's header (`AppHeader`, from `/consent.css`), and lays
+// out the activity feed, its live control, the audit log's filters and the
+// rail, and moves a page change and its disclosures. Carbon tokens,
+// breakpoints, spacing and motion
+// only (`DSN-01`); every selector is the kernel's own but the System theme's
+// zone below, which names `cds--g10`, and no `cds--` class is overridden.
+@use 'sass:meta';
+@use '@carbon/styles/scss/breakpoint' as *;
+@use '@carbon/styles/scss/motion' as *;
+@use '@carbon/styles/scss/spacing' as *;
+@use '@carbon/styles/scss/theme' as *;
+@use '@carbon/styles/scss/themes';
+@use '@carbon/styles/scss/type' as *;
+
+// The pages' theme (`admin-theme.ts`). `<html>` carries one of Carbon's own
+// theme classes from `/consent.css`: `cds--g10` for Light, `cds--g100` for
+// Dark, and for System `cds--g10` with `admin-theme-system`. While the
+// operating system is dark, Carbon's own zone for g100 is emitted here on
+// `.cds--g10.admin-theme-system` (the zone's name is the end of its selector),
+// which outranks the g10 class whatever the stylesheets' order. A zone sets
+// Carbon's tokens, the page's background and its `color-scheme`, so native
+// controls and scrollbars follow the theme.
+@media (prefers-color-scheme: dark) {
+  @include meta.load-css('@carbon/styles/scss/zone', $with: ('zones': ('g10.admin-theme-system': themes.$g100)));
+}
+
+// The page under the design system's header, which is sticky and so takes its
+// own place in the flow. Every page's content sits in Carbon's grid, whose
+// column gutter is the inset below `md`, so the main pads only above and
+// below there; from `md` up it adds its own inset to the grid's margin.
+.admin-main {
+  padding: $spacing-06 0;
+  color: $text-primary;
+
+  @include breakpoint(md) {
+    padding: $spacing-07;
+  }
+}
+
+// The header's environment marker reads "Local environment", and "Local"
+// below 480 px (the design system's `compactName` width), where the whole
+// marker beside the gear and the Theme control leaves the logo no room at
+// 320 px (`DSN-21`).
+.admin-marker-short {
+  display: none;
+}
+
+@media (width < 30rem) {
+  .admin-marker-long {
+    display: none;
+  }
+
+  .admin-marker-short {
+    display: inline;
+  }
+}
+
+// The page change, as the design system's `Router` moves a screen under
+// `RouteTransitions`, with no script: a same-origin link or form POST from one
+// kernel page to another is a cross-document view transition, and the root,
+// header included, cross-fades old page to new at Carbon's `$duration-fast-02`
+// on the productive standard curve. Under reduced motion no page change starts
+// one, and should one start it holds still (`DSN-22`).
+@media (prefers-reduced-motion: no-preference) {
+  @view-transition {
+    navigation: auto;
+  }
+}
+
+::view-transition-group(root),
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation-duration: $duration-fast-02;
+  animation-timing-function: motion(standard, productive);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-group(root),
+  ::view-transition-old(root),
+  ::view-transition-new(root) {
+    animation: none;
+  }
+}
+
+// A native disclosure that opens and closes as the design system's `Collapse`
+// does, with no script: its content grows from no height to its own and fades
+// in over `$duration-moderate-01` on the productive entrance curve, and
+// shrinks and fades out on the exit curve, still drawn until it has gone. It
+// clips while it moves; open and still it unclips once the entrance has run,
+// so a copy button's tooltip inside shows whole. Under reduced motion it is
+// the browser's own, opening and closing in one frame (`DSN-22`).
+@mixin disclosure-motion {
+  interpolate-size: allow-keywords;
+
+  &::details-content {
+    block-size: 0;
+    opacity: 0;
+    overflow: clip;
+    transition:
+      block-size $duration-moderate-01 motion(exit, productive),
+      opacity $duration-moderate-01 motion(exit, productive),
+      content-visibility $duration-moderate-01 motion(exit, productive) allow-discrete;
+  }
+
+  &[open]::details-content {
+    block-size: auto;
+    opacity: 1;
+    overflow: visible;
+    transition:
+      block-size $duration-moderate-01 motion(entrance, productive),
+      opacity $duration-moderate-01 motion(entrance, productive),
+      content-visibility $duration-moderate-01 motion(entrance, productive) allow-discrete,
+      overflow 0s $duration-moderate-01 allow-discrete;
+  }
+}
+
+// A form's field is no wider than a line of its content needs: an input
+// across the whole page reads as a block rather than a field to fill.
+.admin-main form .cds--form-item {
+  max-inline-size: 40rem;
+}
+
+// A section's description under its heading, quiet as a table's own.
+.admin-section__description {
+  @include type-style('body-compact-01');
+
+  color: $text-secondary;
+}
+
+// A section that reads as one line of fields is no wider than its fields.
+.admin-section--narrow {
+  max-inline-size: 40rem;
+}
+
+// The spend page's day is a date, as wide as one.
+.admin-main .admin-day .cds--form-item {
+  max-inline-size: 12rem;
+}
+
+// A panel's heading with its link beside it, wrapping on a narrow screen.
+.admin-panel-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: $spacing-03 $spacing-05;
+}
+
+// Sibling choices (the feed's views, the theme choices, the key rotations) at one width, the
+// widest label's: each column of an inline grid is as wide as the widest
+// button, and every button fills its column's inline size, as Carbon's own
+// button set sizes its buttons; nothing else of the button changes. They stand one under another
+// below `md`, where three in a row are wider than a phone, and side by side
+// from `md` up.
+.admin-equal-buttons {
+  display: inline-grid;
+  justify-self: start;
+  grid-auto-columns: 1fr;
+  gap: $spacing-03;
+
+  @include breakpoint(md) {
+    grid-auto-flow: column;
+  }
+
+  // A choice that posts is a form holding its button: the form fills the
+  // column and its button the form.
+  > *,
+  > form > * {
+    inline-size: 100%;
+  }
+}
+
+// Choices beside a section's heading stand side by side only where the head
+// holds all three at their widest label's width (3 × 13rem), and one under
+// another in a narrower head, so no label wraps inside its button.
+.admin-panel-head {
+  container-type: inline-size;
+
+  > .admin-equal-buttons {
+    grid-auto-flow: row;
+
+    @container (min-width: 40rem) {
+      grid-auto-flow: column;
+    }
+  }
+}
+
+.admin-feed {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border-block-start: 1px solid $border-subtle-01;
+}
+
+// An empty list is where live rows arrive; until one does it takes no space.
+.admin-feed:empty {
+  display: none;
+}
+
+.admin-feed__row {
+  border-block-end: 1px solid $border-subtle-01;
+}
+
+// One record as a sentence: its time, who did what, and its tags. The row
+// opens to the full record (`details`), with no script.
+.admin-feed__summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: $spacing-02 $spacing-04;
+  padding: $spacing-04 $spacing-03;
+  cursor: pointer;
+  list-style: none;
+
+  &::-webkit-details-marker {
+    display: none;
+  }
+
+  &:hover {
+    background-color: $layer-hover-01;
+  }
+
+  &:focus-visible {
+    outline: 2px solid $focus;
+    outline-offset: -2px;
+  }
+}
+
+.admin-feed__time {
+  @include type-style('code-01');
+
+  flex: 0 0 auto;
+  color: $text-secondary;
+}
+
+.admin-feed__sentence {
+  @include type-style('body-compact-01');
+
+  flex: 1 1 $spacing-13;
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+
+.admin-feed__who {
+  @include type-style('heading-compact-01');
+}
+
+.admin-feed__tags {
+  display: flex;
+  flex: 0 0 auto;
+  flex-wrap: wrap;
+  gap: $spacing-02;
+}
+
+// Live, Paused or stopped, beside the Pause toggle; shown by the script only.
+.admin-live {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: $spacing-03;
+
+  // The control, and the toggle once live updates stop: a Carbon button's own
+  // display would otherwise outrank the `hidden` attribute.
+  &[hidden],
+  [hidden] {
+    display: none;
+  }
+}
+
+.admin-live__status {
+  @include type-style('label-01');
+
+  color: $text-secondary;
+}
+
+// The audit log's filters sit in a disclosure. Below `md` it is shut until a
+// filter is set, so the records start on a phone's first screen; its summary
+// names how many filters are set.
+.admin-filters-disclosure__summary {
+  @include type-style('heading-compact-01');
+
+  inline-size: max-content;
+  padding-block: $spacing-03;
+  cursor: pointer;
+
+  &:focus-visible {
+    outline: 2px solid $focus;
+    outline-offset: 2px;
+  }
+
+  .admin-filters-disclosure[open] > & {
+    margin-block-end: $spacing-05;
+  }
+}
+
+// From `md` up the fields always show and the summary does not: the
+// disclosure's content is drawn whether or not it is open. A browser without
+// `::details-content` keeps the summary, so the fields stay reachable.
+@supports selector(::details-content) {
+  @include breakpoint(md) {
+    .admin-filters-disclosure::details-content {
+      content-visibility: visible;
+    }
+
+    .admin-filters-disclosure__summary {
+      display: none;
+    }
+  }
+}
+
+// A feed row's record, and the audit log's filters where they fold (below
+// `md`), open and close with motion (`disclosure-motion`).
+@media (prefers-reduced-motion: no-preference) {
+  .admin-feed__row > details {
+    @include disclosure-motion;
+  }
+
+  @include breakpoint-down(md) {
+    .admin-filters-disclosure {
+      @include disclosure-motion;
+    }
+  }
+}
+
+// The audit log's filters: a wrapping row of fields, the find box widest.
+.admin-filters {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: $spacing-05;
+  align-items: end;
+
+  @include breakpoint(md) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  @include breakpoint(lg) {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+.admin-filters__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: $spacing-05;
+}
+
+// The full record: label and value pairs, two columns from `md` up.
+.admin-record {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: $spacing-02 $spacing-05;
+  margin: 0;
+  padding: $spacing-04 $spacing-05 $spacing-05;
+  background-color: $layer-01;
+
+  @include breakpoint(md) {
+    grid-template-columns: max-content minmax(0, 1fr);
+  }
+}
+
+.admin-record__label {
+  @include type-style('label-01');
+
+  color: $text-secondary;
+}
+
+.admin-record__value {
+  @include type-style('code-01');
+
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+// Words inside a value (a key's age) read as words, not as code.
+.admin-record__words {
+  @include font-family('sans');
+  @include type-style('body-compact-01');
+}
+
+// Home's spend: one row per person, the name then one end-aligned money
+// column per bucket. A figure's limit wraps under its spend where the rail is
+// narrow, each part kept whole. From `md` up a name wraps only between
+// words; below it a name may break anywhere, so the table never widens a
+// phone's page.
+.admin-rail-table {
+  @include type-style('body-compact-01');
+
+  inline-size: 100%;
+  border-collapse: collapse;
+
+  th,
+  td {
+    padding-block: $spacing-03;
+    vertical-align: baseline;
+    border-block-end: 1px solid $border-subtle-01;
+  }
+
+  th + th,
+  th + td,
+  td + td {
+    padding-inline-start: $spacing-04;
+  }
+
+  thead th {
+    @include type-style('label-01');
+
+    padding-block-start: 0;
+    color: $text-secondary;
+  }
+
+  th {
+    font-weight: inherit;
+    overflow-wrap: anywhere;
+
+    @include breakpoint(md) {
+      overflow-wrap: break-word;
+    }
+  }
+
+  th:first-child {
+    text-align: start;
+  }
+
+  tbody tr:last-child > * {
+    border-block-end: 0;
+  }
+}
+
+// A column header's shared limit stays whole, wrapping under the bucket's
+// name where the rail is narrow.
+.admin-rail-table__limit {
+  white-space: nowrap;
+}
+
+.admin-rail-table__figure {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 0 $spacing-02;
+  font-variant-numeric: tabular-nums;
+
+  > * {
+    white-space: nowrap;
+  }
+}
+
+.admin-rail-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.admin-rail-list__item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: $spacing-02 $spacing-04;
+  padding-block: $spacing-03;
+  border-block-end: 1px solid $border-subtle-01;
+
+  &:last-child {
+    border-block-end: 0;
+  }
+}
+
+.admin-rail-list__name {
+  @include type-style('body-compact-01');
+
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+
+.admin-rail-list__figure {
+  @include type-style('body-compact-01');
+
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: $spacing-03;
+  font-variant-numeric: tabular-nums;
+}
+
+.admin-rail-list__detail {
+  @include type-style('helper-text-01');
+
+  color: $text-secondary;
+}
+
+// A money cell: the amount, then what marks it (an override) and its
+// action, end-aligned and wrapping as whole parts.
+.admin-money-cell {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0 $spacing-03;
+  font-variant-numeric: tabular-nums;
+
+  > span {
+    white-space: nowrap;
+  }
+}
+
+// The Authorization page: a person's name over their address or who acted, a row's
+// actions side by side and wrapping, and Remove's confirmation inline in the
+// person's row (a second form step, with no script).
+.admin-person {
+  display: flex;
+  flex-direction: column;
+  gap: $spacing-01;
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+
+// In a table the person is the row's identity: the column keeps room for a
+// name, so the name never breaks a letter at a time. From `md` up that room
+// is a fixed floor; below it the floor is the name's longest word, which
+// wraps only between words, so the identity and the row's one value fit a
+// phone. An address under the name still breaks anywhere.
+td > .admin-person {
+  @include breakpoint(md) {
+    min-inline-size: $spacing-13;
+  }
+}
+
+td > .admin-person > .admin-person__name {
+  overflow-wrap: break-word;
+}
+
+// The name, then its tags ("You", "Kernel admin") on the same line.
+.admin-person__name {
+  @include type-style('body-compact-01');
+
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: $spacing-02 $spacing-03;
+}
+
+// The people-by-app grid is no wider than its column, so the table scrolls
+// inside its own container rather than widening the page.
+.admin-matrix {
+  min-inline-size: 0;
+}
+
+// A table section's own controls (a search), between its title and its
+// table, at the title's inset and on the title's surface.
+.admin-table-tools {
+  display: flex;
+  flex-direction: column;
+  gap: $spacing-05;
+  padding: 0 $spacing-05 $spacing-05;
+  background-color: $layer-01;
+}
+
+// The invite: the address, the role and Invite in one row from `lg` up, the
+// button on the fields' baseline; one under another below `lg`.
+.admin-invite {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: $spacing-05;
+
+  @include breakpoint(lg) {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) max-content;
+    align-items: end;
+  }
+}
+
+// A header read only by a screen reader: its text's absolute box is held
+// here, inside the table's scrolling container, where it cannot widen the page.
+.admin-hidden-header {
+  position: relative;
+  display: block;
+}
+
+// A row of the people-by-app grid: every cell centred on one line.
+.admin-row > td {
+  vertical-align: middle;
+}
+
+// A cell's control and its sizer share one grid area: the sizer holds every
+// label the table's cells can show, without height, so each cell is as wide
+// as the longest of them and every app column takes the same width. The
+// sizer's inline padding is the inline select's (`$spacing-03` before the
+// text, `$spacing-09` for the chevron). The column is the sizer's width and
+// the select fills it, so a select never shrinks to its chosen label and cuts
+// it short. The Automatic tag sits on its own row under the control.
+.admin-cell {
+  display: grid;
+  align-items: center;
+  grid-template-columns: max-content;
+
+  > * {
+    grid-area: 1 / 1;
+  }
+
+  .cds--select-input--inline__wrapper {
+    flex: 1 1 auto;
+  }
+}
+
+.admin-cell__tag {
+  justify-self: start;
+
+  .admin-cell > & {
+    grid-area: 2 / 1;
+  }
+}
+
+.admin-cell__sizer {
+  @include type-style('body-compact-01');
+
+  display: flex;
+  flex-direction: column;
+  block-size: 0;
+  padding-inline: $spacing-03 $spacing-09;
+  line-height: 0;
+  visibility: hidden;
+  white-space: nowrap;
+}
+
+// A cell offering no change: its label where the select shows its own, and
+// why it cannot change on hover or focus, which `aria-describedby` reads.
+.admin-cell__value {
+  @include type-style('body-compact-01');
+
+  display: flex;
+  align-items: center;
+  min-block-size: $spacing-07;
+  padding-inline: $spacing-03;
+  color: $text-secondary;
+}
+
+.admin-cell__value--locked {
+  position: relative;
+  justify-self: start;
+  cursor: help;
+
+  &:focus-visible {
+    outline: 2px solid $focus;
+    outline-offset: -2px;
+  }
+}
+
+.admin-cell__why {
+  @include type-style('helper-text-01');
+
+  position: absolute;
+  z-index: 1;
+  inset-block-start: 100%;
+  inset-inline-start: 0;
+  display: none;
+  inline-size: max-content;
+  max-inline-size: 16rem;
+  padding: $spacing-03 $spacing-04;
+  background: $background-inverse;
+  color: $text-inverse;
+  white-space: normal;
+}
+
+.admin-cell__value--locked:hover .admin-cell__why,
+.admin-cell__value--locked:focus .admin-cell__why {
+  display: block;
+}
+
+// A row's Save and Cancel keep their place, so showing them shifts nothing,
+// and show only while one of the row's selects differs from the option it
+// loaded with (`option[selected]`). A browser without `:has()` always shows them.
+.admin-row-changes {
+  display: flex;
+  gap: $spacing-03;
+  margin: 0;
+}
+
+@supports selector(:has(*)) {
+  .admin-row .admin-row-changes {
+    visibility: hidden;
+  }
+
+  .admin-row:has(option:checked:not([selected])) .admin-row-changes {
+    visibility: visible;
+  }
+
+  // Under the person, below `md`, they take no room until a change shows them.
+  .admin-row .admin-row-changes--under {
+    display: none;
+  }
+
+  .admin-row:has(option:checked:not([selected])) .admin-row-changes--under {
+    @include breakpoint-down(md) {
+      display: flex;
+    }
+  }
+}
+
+.admin-row-changes--under {
+  margin-block-start: $spacing-03;
+}
+
+.admin-person__detail {
+  @include type-style('helper-text-01');
+
+  color: $text-secondary;
+}
+
+// A row's machine id is secondary to the name it belongs to: the id's code
+// text takes the small code style and the secondary colour. The copy control
+// beside it keeps its own.
+.admin-person__id code {
+  @include type-style('code-01');
+
+  color: $text-secondary;
+}
+
+.admin-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: $spacing-03;
+}
+
+// A row holding a labelled field: its buttons sit on the field's baseline,
+// under the label, not centred on the label and field together.
+.admin-actions--fields {
+  align-items: flex-end;
+}
+
+.admin-actions__form {
+  margin: 0;
+}
+
+.admin-confirm {
+  display: flex;
+  flex-direction: column;
+  gap: $spacing-03;
+  margin-block-start: $spacing-04;
+  padding: $spacing-04;
+  border-inline-start: 3px solid $support-error;
+  background-color: $layer-02;
+}
+
+// Below `md` a table keeps its identity column and the one value its job
+// needs: every other column gives way, its value a quiet line under the
+// identity, so the table fits a phone without hiding anything.
+.admin-wide-only {
+  @include breakpoint-down(md) {
+    display: none;
+  }
+}
+
+.admin-narrow-only {
+  @include breakpoint(md) {
+    display: none;
+  }
+}
+
+// A select's list. Chrome on macOS draws a native select's list in the
+// operating system's appearance rather than the page's, so a Light page on a
+// dark-mode Mac would open a dark, translucent list. `base-select` draws the
+// list in the page with the page's theme tokens; a browser without it keeps
+// its native list, drawn in the page's `color-scheme`. Carbon's own chevron
+// stays, so the browser's picker icon is hidden.
+.admin-main select {
+  @supports (appearance: base-select) {
+    display: flex;
+    align-items: center;
+    appearance: base-select;
+
+    &::picker-icon {
+      display: none;
+    }
+  }
+}
+
+.admin-main select::picker(select) {
+  appearance: base-select;
+  padding-block: $spacing-02;
+  border: 1px solid $border-subtle-01;
+  background: $layer-01;
+  box-shadow: 0 $spacing-01 $spacing-03 $shadow;
+  color: $text-primary;
+}
+
+.admin-main select option {
+  @include type-style('body-compact-01');
+
+  padding: $spacing-03 $spacing-05;
+  background: $layer-01;
+  color: $text-primary;
+
+  &:hover,
+  &:focus-visible {
+    background: $layer-hover-01;
+  }
+
+  &:checked {
+    background: $layer-selected-01;
+  }
+}

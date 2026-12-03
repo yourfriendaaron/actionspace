@@ -1,0 +1,15 @@
+{
+  "exports": [
+    {
+      "package": "@yourfriendaaron/conformance",
+      "name": "./speedometer-reporter",
+      "change": "added"
+    }
+  ],
+  "steps": [
+    {
+      "when": "every adopter",
+      "do": "Add the speedometer reporter beside the default one in your vitest config: import { SpeedometerReporter } from \"@yourfriendaaron/conformance/speedometer-reporter\" and set test.reporters to [\"default\", new SpeedometerReporter()]. It appends one JSON line per run to the speedometer's local record only on a machine where ${XDG_DATA_HOME:-~/.local/share}/speedometer exists, and never fails or slows a run."
+    }
+  ]
+}

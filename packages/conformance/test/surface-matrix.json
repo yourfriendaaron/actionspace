@@ -1,0 +1,347 @@
+[
+  {
+    "capability": "approve_invoice",
+    "cli": {
+      "fact": "default",
+      "offered": true
+    },
+    "job": {
+      "fact": "default",
+      "offered": true
+    },
+    "mcp": {
+      "fact": "default",
+      "offered": true
+    },
+    "rest": {
+      "fact": "rest_binding",
+      "offered": true
+    },
+    "ui": {
+      "fact": "declared",
+      "offered": true
+    }
+  },
+  {
+    "capability": "confirm_invoice_file",
+    "cli": {
+      "fact": "default",
+      "offered": true
+    },
+    "job": {
+      "fact": "default",
+      "offered": true
+    },
+    "mcp": {
+      "fact": "default",
+      "offered": true
+    },
+    "rest": {
+      "fact": "rest_binding",
+      "offered": true
+    },
+    "ui": {
+      "fact": "unnamed",
+      "offered": false
+    }
+  },
+  {
+    "capability": "delete_invoice_file",
+    "cli": {
+      "fact": "default",
+      "offered": true
+    },
+    "job": {
+      "fact": "default",
+      "offered": true
+    },
+    "mcp": {
+      "fact": "default",
+      "offered": true
+    },
+    "rest": {
+      "fact": "rest_binding",
+      "offered": true
+    },
+    "ui": {
+      "fact": "unnamed",
+      "offered": false
+    }
+  },
+  {
+    "capability": "erase_invoice",
+    "cli": {
+      "fact": "default",
+      "offered": true
+    },
+    "job": {
+      "fact": "declared",
+      "offered": false
+    },
+    "mcp": {
+      "fact": "declared",
+      "offered": false
+    },
+    "rest": {
+      "fact": "rest_binding",
+      "offered": true
+    },
+    "ui": {
+      "fact": "declared",
+      "offered": true
+    }
+  },
+  {
+    "capability": "issue_invoice_file_link",
+    "cli": {
+      "fact": "declared",
+      "offered": false
+    },
+    "job": {
+      "fact": "declared",
+      "offered": false
+    },
+    "mcp": {
+      "fact": "declared",
+      "offered": false
+    },
+    "rest": {
+      "fact": "rest_binding",
+      "offered": true
+    },
+    "ui": {
+      "fact": "declared",
+      "offered": true
+    }
+  },
+  {
+    "capability": "list_invoice_files",
+    "cli": {
+      "fact": "default",
+      "offered": true
+    },
+    "job": {
+      "fact": "default",
+      "offered": true
+    },
+    "mcp": {
+      "fact": "default",
+      "offered": true
+    },
+    "rest": {
+      "fact": "rest_binding",
+      "offered": true
+    },
+    "ui": {
+      "fact": "unnamed",
+      "offered": false
+    }
+  },
+  {
+    "capability": "prune_invoice_files",
+    "cli": {
+      "fact": "default",
+      "offered": true
+    },
+    "job": {
+      "fact": "default",
+      "offered": true
+    },
+    "mcp": {
+      "fact": "declared",
+      "offered": false
+    },
+    "rest": {
+      "fact": "no_rest_binding",
+      "offered": false
+    },
+    "ui": {
+      "fact": "unnamed",
+      "offered": false
+    }
+  },
+  {
+    "capability": "read_invoice",
+    "cli": {
+      "fact": "default",
+      "offered": true
+    },
+    "job": {
+      "fact": "default",
+      "offered": true
+    },
+    "mcp": {
+      "fact": "default",
+      "offered": true
+    },
+    "rest": {
+      "fact": "rest_binding",
+      "offered": true
+    },
+    "ui": {
+      "fact": "declared",
+      "offered": true
+    }
+  },
+  {
+    "capability": "read_notification_status",
+    "cli": {
+      "fact": "default",
+      "offered": true
+    },
+    "job": {
+      "fact": "default",
+      "offered": true
+    },
+    "mcp": {
+      "fact": "default",
+      "offered": true
+    },
+    "rest": {
+      "fact": "no_rest_binding",
+      "offered": false
+    },
+    "ui": {
+      "fact": "unnamed",
+      "offered": false
+    }
+  },
+  {
+    "capability": "record_invoice_file_scan",
+    "cli": {
+      "fact": "default",
+      "offered": true
+    },
+    "job": {
+      "fact": "default",
+      "offered": true
+    },
+    "mcp": {
+      "fact": "declared",
+      "offered": false
+    },
+    "rest": {
+      "fact": "no_rest_binding",
+      "offered": false
+    },
+    "ui": {
+      "fact": "unnamed",
+      "offered": false
+    }
+  },
+  {
+    "capability": "reject_invoice_file",
+    "cli": {
+      "fact": "default",
+      "offered": true
+    },
+    "job": {
+      "fact": "default",
+      "offered": true
+    },
+    "mcp": {
+      "fact": "default",
+      "offered": true
+    },
+    "rest": {
+      "fact": "no_rest_binding",
+      "offered": false
+    },
+    "ui": {
+      "fact": "unnamed",
+      "offered": false
+    }
+  },
+  {
+    "capability": "request_invoice_summary",
+    "cli": {
+      "fact": "default",
+      "offered": true
+    },
+    "job": {
+      "fact": "default",
+      "offered": true
+    },
+    "mcp": {
+      "fact": "inference",
+      "offered": false
+    },
+    "rest": {
+      "fact": "rest_binding",
+      "offered": true
+    },
+    "ui": {
+      "fact": "unnamed",
+      "offered": false
+    }
+  },
+  {
+    "capability": "resend_invoice_file_scans",
+    "cli": {
+      "fact": "default",
+      "offered": true
+    },
+    "job": {
+      "fact": "default",
+      "offered": true
+    },
+    "mcp": {
+      "fact": "declared",
+      "offered": false
+    },
+    "rest": {
+      "fact": "no_rest_binding",
+      "offered": false
+    },
+    "ui": {
+      "fact": "unnamed",
+      "offered": false
+    }
+  },
+  {
+    "capability": "reserve_invoice_file",
+    "cli": {
+      "fact": "declared",
+      "offered": false
+    },
+    "job": {
+      "fact": "declared",
+      "offered": false
+    },
+    "mcp": {
+      "fact": "declared",
+      "offered": false
+    },
+    "rest": {
+      "fact": "rest_binding",
+      "offered": true
+    },
+    "ui": {
+      "fact": "declared",
+      "offered": true
+    }
+  },
+  {
+    "capability": "submit_invoice",
+    "cli": {
+      "fact": "default",
+      "offered": true
+    },
+    "job": {
+      "fact": "default",
+      "offered": true
+    },
+    "mcp": {
+      "fact": "default",
+      "offered": true
+    },
+    "rest": {
+      "fact": "rest_binding",
+      "offered": true
+    },
+    "ui": {
+      "fact": "declared",
+      "offered": true
+    }
+  }
+]

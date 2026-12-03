@@ -1,0 +1,7 @@
+{
+  "traps": [
+    {
+      "what": "check-docs refuses an HTML comment opened inside another (\"a comment opens inside the comment from line N\"): the inner comment's '-->' ends the outer one early, so a host such as GitHub renders the rest of it as text. Reword the inner marker so it holds no '<!--', for example naming an excerpt marker as an HTML comment holding `excerpt: <path>`."
+    }
+  ]
+}

@@ -1,0 +1,18 @@
+{
+  "steps": [
+    {
+      "when": "a kernel that compiles @yourfriendaaron/kernel/admin.scss into its assets.adminStylesheet",
+      "do": "Nothing required beyond compiling it again. The kernel's pages now move as an app on the design system does, with no script: a same-origin link or form POST from one kernel page to another cross-fades the page (a cross-document view transition, the root at Carbon's $duration-fast-02 on the productive standard curve), and an activity feed row's record, and the audit log's filters below md, open and close with height and opacity over $duration-moderate-01, as Collapse does. Under prefers-reduced-motion: reduce neither moves."
+    },
+    {
+      "when": "a kernel whose own stylesheet cross-fades its kernel pages or animates their disclosures (an @view-transition rule, ::view-transition rules for the root, or a ::details-content transition on .admin-feed__row or .admin-filters-disclosure)",
+      "do": "Delete the stand-in and its rules: admin.scss now does it, and both together time the fade twice."
+    }
+  ],
+  "fixtures": [
+    {
+      "what": "A browser test that opens a feed row or the audit log's folded filters and measures or screenshots the record at once, with animations allowed, now finds it growing over $duration-moderate-01: read it with an assertion that retries, take the screenshot with animations disabled, or run under reducedMotion: \"reduce\".",
+      "grep": "admin-feed__row|admin-filters-disclosure"
+    }
+  ]
+}

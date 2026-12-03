@@ -1,0 +1,62 @@
+{
+  "steps": [
+    {
+      "when": "every kernel",
+      "do": "Deploy in the usual order: migrate, then the new release. migrateKernel applies 0029_identity_assertion_jti.sql, which adds kernel.identity_assertion_jti, the spent ids of identity assertions; the runtime role may read, insert and delete it, and the tick deletes each row once its assertion expired (token_retention_tick logs identity_assertion_id_rows). Nothing else changes: with no identityAssertion in the composition, /token answers the jwt-bearer grant unsupported_grant_type and the authorization-server metadata does not list it."
+    },
+    {
+      "when": "a kernel whose organisation's assistant should reach an app's MCP connector signed in, with no consent page (auto-connect, such as Claude's enterprise-managed authorization)",
+      "do": "Set identityAssertion: { issuer } on the kernel composition, the assistant vendor's assertion issuer as an exact https URL, written as its assertions' iss carries it; it needs clientMetadata. Then set identity_assertion: true on the clientMetadata.origins entry of each app that takes auto-connect, which is the operator's approval for every person in that app's place. A person is found by the assertion's email among kernel users, case ignored, so each person must have signed in to the kernel once; a person with no role on the app, an address two users share, one disabled at the identity provider, or a person whose sessions an administrator ended and who has not signed in since is refused. No refresh token is issued: the client presents a new assertion when the access token expires."
+    }
+  ],
+  "exports": [
+    { "package": "@yourfriendaaron/kernel", "name": "KernelCompositionConfig.identityAssertion (./composition)", "change": "added" },
+    { "package": "@yourfriendaaron/kernel", "name": "ClientMetadataOrigin.identity_assertion (./protocol/client-metadata)", "change": "added" },
+    {
+      "package": "@yourfriendaaron/kernel",
+      "name": "JWT_BEARER_GRANT, IDENTITY_ASSERTION_TYPE, IDENTITY_ASSERTION_ALGORITHMS, IDENTITY_ASSERTION_SKEW_SECONDS, DEFAULT_IDENTITY_ASSERTION_LIMITS, IdentityAssertionConfig, IssuerKeyOptions, checkIdentityAssertionIssuer, discoveryUrl, createIssuerKeys, exchangeIdentityAssertion (./protocol/identity-assertion)",
+      "change": "added"
+    },
+    { "package": "@yourfriendaaron/kernel", "name": "identityAssertionGrant (./protocol/token)", "change": "added" },
+    { "package": "@yourfriendaaron/kernel", "name": "TokenRequest.assertion, TokenDeps.identityAssertion, IdentityAssertionAccess (./protocol/token-types)", "change": "added" },
+    { "package": "@yourfriendaaron/kernel", "name": "authorizationServerMetadata (./protocol/metadata): takes an options argument naming the identity-assertion grant", "change": "changed" },
+    { "package": "@yourfriendaaron/kernel", "name": "createIdentityAssertionStore, IdentityAssertionStore (./db/identity/identity-assertions)", "change": "added" },
+    { "package": "@yourfriendaaron/kernel", "name": "findKernelUsersByEmail (./db/identity/users)", "change": "added" },
+    { "package": "@yourfriendaaron/kernel", "name": "TokenRetentionReport.identityAssertionIds (./db/identity/token-retention)", "change": "added" }
+  ],
+  "fixtures": [
+    {
+      "what": "A pinned list or count of the kernel migrations or tables sees 0029_identity_assertion_jti.sql and kernel.identity_assertion_jti.",
+      "grep": "0028_|kernel.automatic_grant_spent"
+    },
+    {
+      "what": "A test that pins the whole token retention report with toEqual sees identityAssertionIds.",
+      "grep": "displayCodes"
+    }
+  ],
+  "migrations": [
+    {
+      "package": "@yourfriendaaron/kernel",
+      "files": ["0029_identity_assertion_jti.sql"],
+      "grants": "packages/kernel/migrations/role-split.sql gives kernel_runtime SELECT, INSERT and DELETE on kernel.identity_assertion_jti, and the operator and read-only roles nothing"
+    }
+  ],
+  "rule_meanings": [
+    {
+      "rule": "JWT-04",
+      "what": "an identity assertion's email is the one authorization input email may be: it names the person at the identity-assertion grant, matched to the address the provider sign-in stored; the kernel token's own email claim stays informational"
+    },
+    {
+      "rule": "JWT-16",
+      "what": "the identity-assertion grant (RFC 7523 jwt-bearer with an ID-JAG) mints, with no approval page and no refresh token, for a metadata client whose entry opts in, from the composition's one trusted issuer, for the one kernel user the assertion's email names"
+    },
+    {
+      "rule": "JWT-17",
+      "what": "the identity-assertion grant is a minting path with act: the client's grant is the ceiling, no consent is read, and the entry's opt-in stands in for it"
+    },
+    {
+      "rule": "MCP-21",
+      "what": "an allowlist entry may set identity_assertion: true to take the identity-assertion grant from its clients; any other entry refuses it"
+    }
+  ]
+}

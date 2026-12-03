@@ -1,0 +1,12 @@
+{
+  "workflow_tools": [
+    {
+      "path": "templates/workflow/land",
+      "what": "a --bead whose claim is held by the account land runs as (BEADS_ACTOR, else git user.name, else USER: what `bd update --claim` writes) now moves to the branch and lands, saying so, instead of stopping 'claimed by <account>, not <branch>'; a claim held by any other name still stops. Re-copy land and test-land.sh (scripts/drift --write)"
+    },
+    {
+      "path": "templates/workflow/worktree.sh",
+      "what": "prune keeps a worktree that a live process has as its working directory, at its root or under it (read from /proc/<pid>/cwd where /proc exists), listed as unfinished with 'a live process works in it', so a fresh worktree whose tests are running is never removed. Re-copy worktree.sh and test-worktree-prune.sh (scripts/drift --write)"
+    }
+  ]
+}

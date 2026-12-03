@@ -1,0 +1,15 @@
+{
+  "steps": [
+    {
+      "when": "a deployed kernel, script or job imports discoverApps or the declaration schema",
+      "do": "Import it from @yourfriendaaron/capability/app-declarations instead of @yourfriendaaron/conformance/app-declarations, and drop @yourfriendaaron/conformance from the runtime's production dependencies: the capability entry loads only zod and Node's builtins, while installing conformance brings its lint tooling into the image. The conformance entry still re-exports the same names for tests and checks."
+    }
+  ],
+  "exports": [
+    {
+      "package": "@yourfriendaaron/capability",
+      "name": "./app-declarations entry: APP_DATABASE_PATTERN, APP_DECLARATION_FILE, APP_DECLARATION_JSON_SCHEMA, APP_NAME_MAX_LENGTH, APP_NAME_PATTERN, APP_ORIGIN_PATTERN, AppDeclaration, AppDeclarationError, AppDeclarationFailure, AppDeclarationSchema, AppDeclarationSource, DiscoveredApp, declaredAppKinds, discoverApps, isAppDirectory, isAppOutputEntry, readAppDeclarations",
+      "change": "added"
+    }
+  ]
+}

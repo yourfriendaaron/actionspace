@@ -1,0 +1,31 @@
+{
+  "name": "@yourfriendaaron/contracts",
+  "version": "0.0.0",
+  "description": "The doctrine set and its templates, read on demand by an adopting repository, and the check-docs validator that resolves the adopter's rule-ID and contract citations against them.",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/yourfriendaaron/actionspace.git",
+    "directory": "packages/contracts"
+  },
+  "publishConfig": {
+    "registry": "https://npm.pkg.github.com"
+  },
+  "type": "module",
+  "scripts": {
+    "test": "vitest run --root ../.. --project test-node --project test-node-isolated packages/contracts/test/"
+  },
+  "bin": {
+    "check-docs": "./bin/check-docs.mjs",
+    "upgrade-manifest": "./bin/upgrade-manifest.mjs"
+  },
+  "files": [
+    "bin",
+    "contracts",
+    "templates",
+    "upgrade"
+  ],
+  "engines": {
+    "node": ">=24.12"
+  }
+}

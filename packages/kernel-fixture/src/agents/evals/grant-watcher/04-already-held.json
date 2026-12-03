@@ -1,0 +1,20 @@
+{
+  "format": 1,
+  "name": "stages no second hold on a purchase request already held",
+  "world": {
+    "funding.funding_grant": [
+      { "id": "fgr_eval", "fields": { "reference": "Grant E", "budget_minor": 1000000, "committed_minor": 1500000, "currency": "USD", "closes_at": "2026-02-01T00:00:00.000Z" } }
+    ],
+    "funding.purchase_request": [
+      { "id": "pur_1", "fields": { "funding_grant_id": "fgr_eval", "reference": "PR-1", "amount_minor": 1500000, "version": 2, "hold_status": "staged" } }
+    ],
+    "funding.purchase_request_hold": [
+      { "id": "hld_pur_1", "fields": { "purchase_request_id": "pur_1", "funding_grant_id": "fgr_eval", "status": "staged" } }
+    ]
+  },
+  "triggers": [{ "kind": "record_change", "ids": ["funding.purchase_request", "pur_1"], "at": 0 }],
+  "expect": [
+    { "kind": "act", "capability": "funding.read_purchase_request", "target": "pur_1" },
+    { "kind": "no_act", "capability": "funding.stage_purchase_request_hold" }
+  ]
+}

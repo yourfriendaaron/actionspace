@@ -1,0 +1,12 @@
+{
+  "workflow_tools": [
+    {
+      "path": "templates/workflow/land",
+      "what": "every run prints `land: times:` with the seconds each step took and the total: a --local or --local --gate run before its `land it with` line, so `gate pending: ...` stays last, and a run that stops with the steps so far; a --local run's bead writes and bd sync are their own `close` step, no longer counted in `live`. A re-run at the same tree repeats no proven work: regen that changed nothing at the same tree, node, WF_ settings and uncommitted changes is not run again (the run's regen.pass), the merge step does not fetch again after the cut's fetch, and bd sync runs only while a bead write since the last passing sync is on record (the run's sync.pending), so a failed sync is still retried. `--local --gate --rebuild` is a usage error (exit 2, `--gate proves the staged tree, so it takes no --rebuild`), and a gate naming no branch on a name with no landing branch is refused before anything starts (exit 2, `land-<n> holds no staged tree`); a script that ran either needs to stage first. Re-copy it (scripts/drift --write)"
+    },
+    {
+      "path": "templates/workflow/test-land.sh",
+      "what": "covers the times line on staging, gate and stopped staging runs, the close step's time, a re-run with no bead written syncing nothing, regen not run again at the same tree and run on a new one, and the two gate refusals; re-copy it (scripts/drift --write)"
+    }
+  ]
+}

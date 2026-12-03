@@ -1,0 +1,2216 @@
+[
+  {
+    "audit": null,
+    "audit_action": "billing.approve_invoice",
+    "audit_state": {
+      "addendum": null,
+      "after": true,
+      "before": true,
+      "fields": [
+        "state"
+      ]
+    },
+    "batch_path": null,
+    "compat_level": 1,
+    "concurrency": {
+      "expected_version": "expected_version"
+    },
+    "confirmed_by": null,
+    "contact_kinds": null,
+    "data_class": "confidential",
+    "derived_erasure": null,
+    "erases_derived": null,
+    "failure_states": [
+      {
+        "code": "billing.invoice_not_submitted",
+        "status": 422,
+        "when": "the invoice is still a draft"
+      },
+      {
+        "code": "conflict",
+        "status": 409,
+        "when": "the version changed or a different approval exists"
+      },
+      {
+        "code": "not_found",
+        "status": 404,
+        "when": "no invoice carries that id, or the caller is not one of its members"
+      }
+    ],
+    "file_kind": null,
+    "idempotency": null,
+    "input": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "expected_version": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "invoice_id": {
+          "maxLength": 26,
+          "minLength": 26,
+          "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "invoice_id",
+        "expected_version"
+      ],
+      "type": "object"
+    },
+    "invokes_destructive": null,
+    "key_filters": null,
+    "lifecycle": "active",
+    "link": null,
+    "max_batch": null,
+    "name": "approve_invoice",
+    "notifies": null,
+    "output": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "invoice": {
+          "additionalProperties": false,
+          "properties": {
+            "approved_at": {
+              "format": "date-time",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
+              "type": "string"
+            },
+            "approved_by": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "id": {
+              "maxLength": 26,
+              "minLength": 26,
+              "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+              "type": "string"
+            },
+            "state": {
+              "const": "approved",
+              "type": "string"
+            },
+            "updated_at": {
+              "format": "date-time",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
+              "type": "string"
+            },
+            "version": {
+              "exclusiveMinimum": 0,
+              "maximum": 9007199254740991,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "id",
+            "state",
+            "version",
+            "approved_by",
+            "approved_at",
+            "updated_at"
+          ],
+          "type": "object"
+        }
+      },
+      "required": [
+        "invoice"
+      ],
+      "type": "object"
+    },
+    "presigned_link": null,
+    "rate_limit": {
+      "per_principal": "120/minute"
+    },
+    "replaced_by": null,
+    "required_scope": "billing:invoice.approve",
+    "resource_id_path": "invoice_id",
+    "resource_type": "billing.invoice",
+    "rest": {
+      "method": "POST",
+      "path": "/v1/invoices/{invoice_id}/approval",
+      "success": 201
+    },
+    "reversal": null,
+    "search": null,
+    "side_effects": [
+      "write"
+    ],
+    "spend_cap": null,
+    "summary": "Approve one submitted invoice for payment.",
+    "surfaces": [
+      "cli",
+      "job",
+      "mcp",
+      "rest",
+      "ui"
+    ],
+    "surfaces_reason": null,
+    "title": "Approve an invoice",
+    "visibility": {
+      "id": "invoice_id",
+      "relation": [
+        "member"
+      ],
+      "resource": "billing.invoice"
+    },
+    "watch": null
+  },
+  {
+    "audit": null,
+    "audit_action": "billing.confirm_invoice_file",
+    "audit_state": null,
+    "batch_path": null,
+    "compat_level": 1,
+    "concurrency": {
+      "none": true,
+      "reason": "a stored file moves through its states once each; a repeat finds it moved and changes nothing"
+    },
+    "confirmed_by": null,
+    "contact_kinds": null,
+    "data_class": "confidential",
+    "derived_erasure": null,
+    "erases_derived": null,
+    "failure_states": [
+      {
+        "code": "billing.file_not_uploaded",
+        "status": 409,
+        "when": "nothing has been uploaded to the file's upload link yet"
+      },
+      {
+        "code": "conflict",
+        "status": 409,
+        "when": "the file changed while it was being confirmed, or moved past its reservation while it was being rejected"
+      },
+      {
+        "code": "not_found",
+        "status": 404,
+        "when": "no file with that id is on that invoice, or the caller is not one of the invoice's members"
+      },
+      {
+        "code": "payload_too_large",
+        "status": 413,
+        "when": "the upload is not the size that was reserved; the file is rejected and the upload deleted"
+      },
+      {
+        "code": "unsupported_media_type",
+        "status": 415,
+        "when": "the upload's content is not application/pdf, or not the type that was reserved; the file is rejected and the upload deleted"
+      }
+    ],
+    "file_kind": {
+      "content_types": [
+        "application/pdf"
+      ],
+      "data_class": "confidential",
+      "max_bytes": 10485760,
+      "name": "invoice_file",
+      "resource_type": "billing.invoice",
+      "scan": {
+        "scanner": "invoice_scanner"
+      }
+    },
+    "idempotency": null,
+    "input": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "file_id": {
+          "maxLength": 40,
+          "minLength": 40,
+          "pattern": "^fil_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+          "type": "string"
+        },
+        "invoice_id": {
+          "maxLength": 26,
+          "minLength": 26,
+          "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "invoice_id",
+        "file_id"
+      ],
+      "type": "object"
+    },
+    "invokes_destructive": null,
+    "key_filters": null,
+    "lifecycle": "active",
+    "link": null,
+    "max_batch": null,
+    "name": "confirm_invoice_file",
+    "notifies": null,
+    "output": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "file": {
+          "additionalProperties": false,
+          "properties": {
+            "byte_size": {
+              "exclusiveMinimum": 0,
+              "maximum": 9007199254740991,
+              "type": "integer"
+            },
+            "content_type": {
+              "type": "string"
+            },
+            "id": {
+              "type": "string"
+            },
+            "invoice_id": {
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            },
+            "state": {
+              "enum": [
+                "reserved",
+                "quarantined",
+                "ready",
+                "rejected",
+                "blocked",
+                "missing"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "id",
+            "invoice_id",
+            "name",
+            "content_type",
+            "byte_size",
+            "state"
+          ],
+          "type": "object"
+        }
+      },
+      "required": [
+        "file"
+      ],
+      "type": "object"
+    },
+    "presigned_link": null,
+    "rate_limit": {
+      "per_principal": "30/minute"
+    },
+    "replaced_by": null,
+    "required_scope": "billing:file.attach",
+    "resource_id_path": "invoice_id",
+    "resource_type": "billing.invoice",
+    "rest": {
+      "method": "POST",
+      "path": "/v1/files/{file_id}/confirmation",
+      "success": 200
+    },
+    "reversal": null,
+    "search": null,
+    "side_effects": [
+      "external",
+      "write"
+    ],
+    "spend_cap": null,
+    "summary": "Confirm a file once it is uploaded: its size and content are checked against what was reserved, and it is scanned before anyone can download it.",
+    "surfaces": [
+      "cli",
+      "job",
+      "mcp",
+      "rest"
+    ],
+    "surfaces_reason": null,
+    "title": "Confirm an uploaded file",
+    "visibility": {
+      "id": "invoice_id",
+      "relation": [
+        "member"
+      ],
+      "resource": "billing.invoice"
+    },
+    "watch": null
+  },
+  {
+    "audit": null,
+    "audit_action": "billing.delete_invoice_file",
+    "audit_state": null,
+    "batch_path": null,
+    "compat_level": 1,
+    "concurrency": {
+      "none": true,
+      "reason": "a removal takes the file whatever state it holds; a repeat finds it gone"
+    },
+    "confirmed_by": null,
+    "contact_kinds": null,
+    "data_class": "confidential",
+    "derived_erasure": null,
+    "erases_derived": null,
+    "failure_states": [
+      {
+        "code": "not_found",
+        "status": 404,
+        "when": "no file with that id is on that invoice, or the caller is not one of the invoice's members"
+      }
+    ],
+    "file_kind": {
+      "content_types": [
+        "application/pdf"
+      ],
+      "data_class": "confidential",
+      "max_bytes": 10485760,
+      "name": "invoice_file",
+      "resource_type": "billing.invoice",
+      "scan": {
+        "scanner": "invoice_scanner"
+      }
+    },
+    "idempotency": null,
+    "input": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "file_id": {
+          "maxLength": 40,
+          "minLength": 40,
+          "pattern": "^fil_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+          "type": "string"
+        },
+        "invoice_id": {
+          "maxLength": 26,
+          "minLength": 26,
+          "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "invoice_id",
+        "file_id"
+      ],
+      "type": "object"
+    },
+    "invokes_destructive": null,
+    "key_filters": null,
+    "lifecycle": "active",
+    "link": null,
+    "max_batch": null,
+    "name": "delete_invoice_file",
+    "notifies": null,
+    "output": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "removed": {
+          "additionalProperties": false,
+          "properties": {
+            "file_id": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "file_id"
+          ],
+          "type": "object"
+        }
+      },
+      "required": [
+        "removed"
+      ],
+      "type": "object"
+    },
+    "presigned_link": null,
+    "rate_limit": {
+      "per_principal": "120/minute"
+    },
+    "replaced_by": null,
+    "required_scope": "billing:file.delete",
+    "resource_id_path": "invoice_id",
+    "resource_type": "billing.invoice",
+    "rest": {
+      "method": "DELETE",
+      "path": "/v1/files/{file_id}",
+      "success": 200
+    },
+    "reversal": null,
+    "search": null,
+    "side_effects": [
+      "write"
+    ],
+    "spend_cap": null,
+    "summary": "Remove a file from an invoice. From then on nobody can list it or get a download link to it, and its stored copy is deleted for good after 30 days.",
+    "surfaces": [
+      "cli",
+      "job",
+      "mcp",
+      "rest"
+    ],
+    "surfaces_reason": null,
+    "title": "Remove a file from an invoice",
+    "visibility": {
+      "id": "invoice_id",
+      "relation": [
+        "member"
+      ],
+      "resource": "billing.invoice"
+    },
+    "watch": null
+  },
+  {
+    "audit": null,
+    "audit_action": "billing.erase_invoice",
+    "audit_state": null,
+    "batch_path": null,
+    "compat_level": 1,
+    "concurrency": {
+      "none": true,
+      "reason": "an erasure removes the invoice whatever version it holds"
+    },
+    "confirmed_by": null,
+    "contact_kinds": null,
+    "data_class": "confidential",
+    "derived_erasure": null,
+    "erases_derived": null,
+    "failure_states": [
+      {
+        "code": "not_found",
+        "status": 404,
+        "when": "no invoice carries that id, or the caller is not one of its members"
+      }
+    ],
+    "file_kind": null,
+    "idempotency": null,
+    "input": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "invoice_id": {
+          "maxLength": 26,
+          "minLength": 26,
+          "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "invoice_id"
+      ],
+      "type": "object"
+    },
+    "invokes_destructive": null,
+    "key_filters": null,
+    "lifecycle": "active",
+    "link": null,
+    "max_batch": null,
+    "name": "erase_invoice",
+    "notifies": null,
+    "output": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "erased": {
+          "additionalProperties": false,
+          "properties": {
+            "files": {
+              "maximum": 9007199254740991,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "invoice_id": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "invoice_id",
+            "files"
+          ],
+          "type": "object"
+        }
+      },
+      "required": [
+        "erased"
+      ],
+      "type": "object"
+    },
+    "presigned_link": null,
+    "rate_limit": {
+      "per_principal": "10/minute"
+    },
+    "replaced_by": null,
+    "required_scope": "billing:invoice.erase",
+    "resource_id_path": "invoice_id",
+    "resource_type": "billing.invoice",
+    "rest": {
+      "method": "POST",
+      "path": "/v1/invoices/{invoice_id}/erasure",
+      "success": 200
+    },
+    "reversal": {
+      "none": true,
+      "reason": "an erasure keeps nothing to restore from"
+    },
+    "search": null,
+    "side_effects": [
+      "destructive",
+      "external",
+      "write"
+    ],
+    "spend_cap": null,
+    "summary": "Erase an invoice for good: the invoice, who works on it, and every file attached to it, stored copies included. A download link already handed out stops working at once.",
+    "surfaces": [
+      "cli",
+      "rest",
+      "ui"
+    ],
+    "surfaces_reason": null,
+    "title": "Erase an invoice",
+    "visibility": {
+      "id": "invoice_id",
+      "relation": [
+        "member"
+      ],
+      "resource": "billing.invoice"
+    },
+    "watch": null
+  },
+  {
+    "audit": null,
+    "audit_action": "billing.issue_invoice_file_link",
+    "audit_state": null,
+    "batch_path": null,
+    "compat_level": 1,
+    "concurrency": null,
+    "confirmed_by": null,
+    "contact_kinds": null,
+    "data_class": "confidential",
+    "derived_erasure": null,
+    "erases_derived": null,
+    "failure_states": [
+      {
+        "code": "billing.file_not_ready",
+        "status": 409,
+        "when": "the file is not ready to download: still uploading, being scanned, refused, blocked as malware, or missing from the store"
+      },
+      {
+        "code": "not_found",
+        "status": 404,
+        "when": "no file with that id is on that invoice, or the caller is not one of the invoice's members"
+      }
+    ],
+    "file_kind": {
+      "content_types": [
+        "application/pdf"
+      ],
+      "data_class": "confidential",
+      "max_bytes": 10485760,
+      "name": "invoice_file",
+      "resource_type": "billing.invoice",
+      "scan": {
+        "scanner": "invoice_scanner"
+      }
+    },
+    "idempotency": null,
+    "input": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "file_id": {
+          "maxLength": 40,
+          "minLength": 40,
+          "pattern": "^fil_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+          "type": "string"
+        },
+        "invoice_id": {
+          "maxLength": 26,
+          "minLength": 26,
+          "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "invoice_id",
+        "file_id"
+      ],
+      "type": "object"
+    },
+    "invokes_destructive": null,
+    "key_filters": null,
+    "lifecycle": "active",
+    "link": null,
+    "max_batch": null,
+    "name": "issue_invoice_file_link",
+    "notifies": null,
+    "output": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "link": {
+          "additionalProperties": false,
+          "properties": {
+            "expires_at": {
+              "format": "date-time",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
+              "type": "string"
+            },
+            "method": {
+              "const": "GET",
+              "type": "string"
+            },
+            "url": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "method",
+            "url",
+            "expires_at"
+          ],
+          "type": "object"
+        }
+      },
+      "required": [
+        "link"
+      ],
+      "type": "object"
+    },
+    "presigned_link": "download",
+    "rate_limit": {
+      "per_principal": "600/minute"
+    },
+    "replaced_by": null,
+    "required_scope": "billing:file.read",
+    "resource_id_path": "invoice_id",
+    "resource_type": "billing.invoice",
+    "rest": {
+      "method": "POST",
+      "path": "/v1/files/{file_id}/link",
+      "success": 200
+    },
+    "reversal": null,
+    "search": null,
+    "side_effects": [
+      "read"
+    ],
+    "spend_cap": null,
+    "summary": "Get a link that downloads one ready file on an invoice, under its own name. The link works for five minutes.",
+    "surfaces": [
+      "rest",
+      "ui"
+    ],
+    "surfaces_reason": null,
+    "title": "Get a download link to a file",
+    "visibility": {
+      "id": "invoice_id",
+      "relation": [
+        "member"
+      ],
+      "resource": "billing.invoice"
+    },
+    "watch": null
+  },
+  {
+    "audit": null,
+    "audit_action": "billing.list_invoice_files",
+    "audit_state": null,
+    "batch_path": null,
+    "compat_level": 1,
+    "concurrency": null,
+    "confirmed_by": null,
+    "contact_kinds": null,
+    "data_class": "confidential",
+    "derived_erasure": null,
+    "erases_derived": null,
+    "failure_states": [
+      {
+        "code": "not_found",
+        "status": 404,
+        "when": "no invoice carries that id, or the caller is not one of its members"
+      }
+    ],
+    "file_kind": {
+      "content_types": [
+        "application/pdf"
+      ],
+      "data_class": "confidential",
+      "max_bytes": 10485760,
+      "name": "invoice_file",
+      "resource_type": "billing.invoice",
+      "scan": {
+        "scanner": "invoice_scanner"
+      }
+    },
+    "idempotency": null,
+    "input": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "invoice_id": {
+          "maxLength": 26,
+          "minLength": 26,
+          "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+          "type": "string"
+        },
+        "page": {
+          "default": 1,
+          "maximum": 180143985094820,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "page_size": {
+          "default": 10,
+          "enum": [
+            10,
+            20,
+            30,
+            40,
+            50
+          ],
+          "type": "number"
+        }
+      },
+      "required": [
+        "invoice_id"
+      ],
+      "type": "object"
+    },
+    "invokes_destructive": null,
+    "key_filters": null,
+    "lifecycle": "active",
+    "link": null,
+    "max_batch": null,
+    "name": "list_invoice_files",
+    "notifies": null,
+    "output": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "items": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "byte_size": {
+                "exclusiveMinimum": 0,
+                "maximum": 9007199254740991,
+                "type": "integer"
+              },
+              "content_type": {
+                "type": "string"
+              },
+              "id": {
+                "type": "string"
+              },
+              "invoice_id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "state": {
+                "enum": [
+                  "reserved",
+                  "quarantined",
+                  "ready",
+                  "rejected",
+                  "blocked",
+                  "missing"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "invoice_id",
+              "name",
+              "content_type",
+              "byte_size",
+              "state"
+            ],
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "page": {
+          "maximum": 9007199254740991,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "page_size": {
+          "enum": [
+            10,
+            20,
+            30,
+            40,
+            50
+          ],
+          "type": "number"
+        },
+        "total_items": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "items",
+        "page",
+        "page_size",
+        "total_items"
+      ],
+      "type": "object"
+    },
+    "presigned_link": null,
+    "rate_limit": {
+      "per_principal": "600/minute"
+    },
+    "replaced_by": null,
+    "required_scope": "billing:file.read",
+    "resource_id_path": "invoice_id",
+    "resource_type": "billing.invoice",
+    "rest": {
+      "method": "GET",
+      "path": "/v1/invoices/{invoice_id}/files",
+      "success": 200
+    },
+    "reversal": null,
+    "search": null,
+    "side_effects": [
+      "read"
+    ],
+    "spend_cap": null,
+    "summary": "List the files on an invoice with their names, types, sizes and states. A file is downloadable once its state is ready.",
+    "surfaces": [
+      "cli",
+      "job",
+      "mcp",
+      "rest"
+    ],
+    "surfaces_reason": null,
+    "title": "List an invoice's files",
+    "visibility": {
+      "id": "invoice_id",
+      "relation": [
+        "member"
+      ],
+      "resource": "billing.invoice"
+    },
+    "watch": null
+  },
+  {
+    "audit": null,
+    "audit_action": "billing.prune_invoice_files",
+    "audit_state": null,
+    "batch_path": null,
+    "compat_level": 1,
+    "concurrency": {
+      "none": true,
+      "reason": "each statement repeats its own predicate, so a file another write moved is left alone"
+    },
+    "confirmed_by": null,
+    "contact_kinds": null,
+    "data_class": "confidential",
+    "derived_erasure": null,
+    "erases_derived": null,
+    "failure_states": [],
+    "file_kind": {
+      "content_types": [
+        "application/pdf"
+      ],
+      "data_class": "confidential",
+      "max_bytes": 10485760,
+      "name": "invoice_file",
+      "resource_type": "billing.invoice",
+      "scan": {
+        "scanner": "invoice_scanner"
+      }
+    },
+    "idempotency": null,
+    "input": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {},
+      "type": "object"
+    },
+    "invokes_destructive": null,
+    "key_filters": null,
+    "lifecycle": "active",
+    "link": null,
+    "max_batch": null,
+    "name": "prune_invoice_files",
+    "notifies": null,
+    "output": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "expired": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "missing": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "orphaned": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "retention_ended": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "expired",
+        "retention_ended",
+        "orphaned",
+        "missing"
+      ],
+      "type": "object"
+    },
+    "presigned_link": null,
+    "rate_limit": {
+      "per_principal": "30/minute"
+    },
+    "replaced_by": null,
+    "required_scope": "billing:file.prune",
+    "resource_id_path": null,
+    "resource_type": "billing.file",
+    "rest": null,
+    "reversal": null,
+    "search": null,
+    "side_effects": [
+      "external",
+      "write"
+    ],
+    "spend_cap": null,
+    "summary": "Delete the files nobody finished uploading and the removed files past their 30 days, with their stored copies; delete stored copies no file holds; and mark a ready file whose stored copy vanished as missing.",
+    "surfaces": [
+      "cli",
+      "job"
+    ],
+    "surfaces_reason": null,
+    "title": "Prune stored files",
+    "visibility": {
+      "none": true,
+      "reason": "the prune's service identity holds the visibility bypass and walks the files of every invoice; it returns counts alone",
+      "reattest_by": "2027-10-01"
+    },
+    "watch": null
+  },
+  {
+    "audit": null,
+    "audit_action": "billing.read_invoice",
+    "audit_state": null,
+    "batch_path": null,
+    "compat_level": 1,
+    "concurrency": null,
+    "confirmed_by": null,
+    "contact_kinds": null,
+    "data_class": "confidential",
+    "derived_erasure": null,
+    "erases_derived": null,
+    "failure_states": [
+      {
+        "code": "not_found",
+        "status": 404,
+        "when": "no invoice carries that id, or the caller is not one of its members"
+      }
+    ],
+    "file_kind": null,
+    "idempotency": null,
+    "input": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "invoice_id": {
+          "maxLength": 26,
+          "minLength": 26,
+          "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "invoice_id"
+      ],
+      "type": "object"
+    },
+    "invokes_destructive": null,
+    "key_filters": null,
+    "lifecycle": "active",
+    "link": null,
+    "max_batch": null,
+    "name": "read_invoice",
+    "notifies": null,
+    "output": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "approval_notice": {
+          "anyOf": [
+            {
+              "additionalProperties": false,
+              "properties": {
+                "outcome_at": {
+                  "anyOf": [
+                    {
+                      "format": "date-time",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "staged_at": {
+                  "format": "date-time",
+                  "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
+                  "type": "string"
+                },
+                "status": {
+                  "enum": [
+                    "pending",
+                    "sent",
+                    "indeterminate",
+                    "quarantined",
+                    "suppressed",
+                    "undeliverable",
+                    "expired",
+                    "failed",
+                    "held"
+                  ],
+                  "type": "string"
+                }
+              },
+              "required": [
+                "status",
+                "staged_at",
+                "outcome_at"
+              ],
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "invoice": {
+          "additionalProperties": false,
+          "properties": {
+            "id": {
+              "maxLength": 26,
+              "minLength": 26,
+              "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+              "type": "string"
+            },
+            "state": {
+              "enum": [
+                "draft",
+                "submitted",
+                "approved"
+              ],
+              "type": "string"
+            },
+            "updated_at": {
+              "format": "date-time",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
+              "type": "string"
+            },
+            "version": {
+              "exclusiveMinimum": 0,
+              "maximum": 9007199254740991,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "id",
+            "state",
+            "version",
+            "updated_at"
+          ],
+          "type": "object"
+        }
+      },
+      "required": [
+        "invoice",
+        "approval_notice"
+      ],
+      "type": "object"
+    },
+    "presigned_link": null,
+    "rate_limit": {
+      "per_principal": "600/minute"
+    },
+    "replaced_by": null,
+    "required_scope": "billing:invoice.read",
+    "resource_id_path": "invoice_id",
+    "resource_type": "billing.invoice",
+    "rest": {
+      "method": "GET",
+      "path": "/v1/invoices/{invoice_id}",
+      "success": 200
+    },
+    "reversal": null,
+    "search": null,
+    "side_effects": [
+      "read"
+    ],
+    "spend_cap": null,
+    "summary": "Read one invoice and whether its approver has been told.",
+    "surfaces": [
+      "cli",
+      "job",
+      "mcp",
+      "rest",
+      "ui"
+    ],
+    "surfaces_reason": null,
+    "title": "Read an invoice",
+    "visibility": {
+      "id": "invoice_id",
+      "relation": [
+        "member"
+      ],
+      "resource": "billing.invoice"
+    },
+    "watch": null
+  },
+  {
+    "audit": null,
+    "audit_action": "notifications.read_notification_status",
+    "audit_state": null,
+    "batch_path": null,
+    "compat_level": 1,
+    "concurrency": null,
+    "confirmed_by": null,
+    "contact_kinds": null,
+    "data_class": "internal",
+    "derived_erasure": null,
+    "erases_derived": null,
+    "failure_states": [
+      {
+        "code": "not_found",
+        "status": 404,
+        "when": "no invoice carries that id, or the caller is not one of its members"
+      }
+    ],
+    "file_kind": null,
+    "idempotency": null,
+    "input": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "record_id": {
+          "maxLength": 26,
+          "minLength": 26,
+          "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+          "type": "string"
+        },
+        "record_type": {
+          "const": "billing.invoice",
+          "type": "string"
+        }
+      },
+      "required": [
+        "record_type",
+        "record_id"
+      ],
+      "type": "object"
+    },
+    "invokes_destructive": null,
+    "key_filters": null,
+    "lifecycle": "active",
+    "link": null,
+    "max_batch": null,
+    "name": "read_notification_status",
+    "notifies": null,
+    "output": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "notifications": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "kind": {
+                "type": "string"
+              },
+              "outcome_at": {
+                "anyOf": [
+                  {
+                    "format": "date-time",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "staged_at": {
+                "format": "date-time",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
+                "type": "string"
+              },
+              "status": {
+                "enum": [
+                  "pending",
+                  "sent",
+                  "indeterminate",
+                  "quarantined",
+                  "suppressed",
+                  "undeliverable",
+                  "expired",
+                  "failed",
+                  "held"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind",
+              "status",
+              "staged_at",
+              "outcome_at"
+            ],
+            "type": "object"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "notifications"
+      ],
+      "type": "object"
+    },
+    "presigned_link": null,
+    "rate_limit": {
+      "per_principal": "600/minute"
+    },
+    "replaced_by": null,
+    "required_scope": "notifications:notification.read",
+    "resource_id_path": null,
+    "resource_type": "notifications.notification",
+    "rest": null,
+    "reversal": null,
+    "search": null,
+    "side_effects": [
+      "read"
+    ],
+    "spend_cap": null,
+    "summary": "Read whether the notifications about one record have reached their recipients.",
+    "surfaces": [
+      "cli",
+      "job",
+      "mcp"
+    ],
+    "surfaces_reason": null,
+    "title": "Read a record's notification status",
+    "visibility": {
+      "id": "record_id",
+      "relation": [
+        "member"
+      ],
+      "resource": "billing.invoice"
+    },
+    "watch": null
+  },
+  {
+    "audit": null,
+    "audit_action": "billing.record_invoice_file_scan",
+    "audit_state": null,
+    "batch_path": null,
+    "compat_level": 1,
+    "concurrency": {
+      "none": true,
+      "reason": "a stored file moves through its states once each; a repeat finds it moved and changes nothing"
+    },
+    "confirmed_by": null,
+    "contact_kinds": null,
+    "data_class": "confidential",
+    "derived_erasure": null,
+    "erases_derived": null,
+    "failure_states": [
+      {
+        "code": "conflict",
+        "status": 409,
+        "when": "the file is not being scanned, or already carries the other verdict"
+      },
+      {
+        "code": "not_found",
+        "status": 404,
+        "when": "no file carries that id"
+      }
+    ],
+    "file_kind": {
+      "content_types": [
+        "application/pdf"
+      ],
+      "data_class": "confidential",
+      "max_bytes": 10485760,
+      "name": "invoice_file",
+      "resource_type": "billing.invoice",
+      "scan": {
+        "scanner": "invoice_scanner"
+      }
+    },
+    "idempotency": null,
+    "input": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "file_id": {
+          "maxLength": 40,
+          "minLength": 40,
+          "pattern": "^fil_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+          "type": "string"
+        },
+        "verdict": {
+          "enum": [
+            "clean",
+            "infected"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "file_id",
+        "verdict"
+      ],
+      "type": "object"
+    },
+    "invokes_destructive": null,
+    "key_filters": null,
+    "lifecycle": "active",
+    "link": null,
+    "max_batch": null,
+    "name": "record_invoice_file_scan",
+    "notifies": null,
+    "output": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "file": {
+          "additionalProperties": false,
+          "properties": {
+            "byte_size": {
+              "exclusiveMinimum": 0,
+              "maximum": 9007199254740991,
+              "type": "integer"
+            },
+            "content_type": {
+              "type": "string"
+            },
+            "id": {
+              "type": "string"
+            },
+            "invoice_id": {
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            },
+            "state": {
+              "enum": [
+                "reserved",
+                "quarantined",
+                "ready",
+                "rejected",
+                "blocked",
+                "missing"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "id",
+            "invoice_id",
+            "name",
+            "content_type",
+            "byte_size",
+            "state"
+          ],
+          "type": "object"
+        }
+      },
+      "required": [
+        "file"
+      ],
+      "type": "object"
+    },
+    "presigned_link": null,
+    "rate_limit": {
+      "per_principal": "600/minute"
+    },
+    "replaced_by": null,
+    "required_scope": "billing:file.scan",
+    "resource_id_path": "file_id",
+    "resource_type": "billing.file",
+    "rest": null,
+    "reversal": null,
+    "search": null,
+    "side_effects": [
+      "external",
+      "write"
+    ],
+    "spend_cap": null,
+    "summary": "Record the scanner's verdict on a file being scanned: a clean file becomes ready, an infected one is blocked and its upload deleted.",
+    "surfaces": [
+      "cli",
+      "job"
+    ],
+    "surfaces_reason": null,
+    "title": "Record a file's scan verdict",
+    "visibility": {
+      "none": true,
+      "reason": "a service identity holding the visibility bypass runs it for files under every invoice; it returns only a file's id, name, type, size and state",
+      "reattest_by": "2027-10-01"
+    },
+    "watch": null
+  },
+  {
+    "audit": null,
+    "audit_action": "billing.reject_invoice_file",
+    "audit_state": null,
+    "batch_path": null,
+    "compat_level": 1,
+    "concurrency": {
+      "none": true,
+      "reason": "a stored file moves through its states once each; a repeat finds it moved and changes nothing"
+    },
+    "confirmed_by": null,
+    "contact_kinds": null,
+    "data_class": "confidential",
+    "derived_erasure": null,
+    "erases_derived": null,
+    "failure_states": [
+      {
+        "code": "billing.file_matches",
+        "status": 409,
+        "when": "the upload matches its reservation, so it is confirmed, not rejected"
+      },
+      {
+        "code": "billing.file_not_uploaded",
+        "status": 409,
+        "when": "nothing has been uploaded to the file's upload link yet"
+      },
+      {
+        "code": "conflict",
+        "status": 409,
+        "when": "the file is past its reservation"
+      },
+      {
+        "code": "not_found",
+        "status": 404,
+        "when": "no file with that id is on that invoice, or the caller is not one of the invoice's members"
+      }
+    ],
+    "file_kind": {
+      "content_types": [
+        "application/pdf"
+      ],
+      "data_class": "confidential",
+      "max_bytes": 10485760,
+      "name": "invoice_file",
+      "resource_type": "billing.invoice",
+      "scan": {
+        "scanner": "invoice_scanner"
+      }
+    },
+    "idempotency": null,
+    "input": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "file_id": {
+          "maxLength": 40,
+          "minLength": 40,
+          "pattern": "^fil_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+          "type": "string"
+        },
+        "invoice_id": {
+          "maxLength": 26,
+          "minLength": 26,
+          "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "invoice_id",
+        "file_id"
+      ],
+      "type": "object"
+    },
+    "invokes_destructive": null,
+    "key_filters": null,
+    "lifecycle": "active",
+    "link": null,
+    "max_batch": null,
+    "name": "reject_invoice_file",
+    "notifies": null,
+    "output": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "file": {
+          "additionalProperties": false,
+          "properties": {
+            "byte_size": {
+              "exclusiveMinimum": 0,
+              "maximum": 9007199254740991,
+              "type": "integer"
+            },
+            "content_type": {
+              "type": "string"
+            },
+            "id": {
+              "type": "string"
+            },
+            "invoice_id": {
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            },
+            "state": {
+              "enum": [
+                "reserved",
+                "quarantined",
+                "ready",
+                "rejected",
+                "blocked",
+                "missing"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "id",
+            "invoice_id",
+            "name",
+            "content_type",
+            "byte_size",
+            "state"
+          ],
+          "type": "object"
+        }
+      },
+      "required": [
+        "file"
+      ],
+      "type": "object"
+    },
+    "presigned_link": null,
+    "rate_limit": {
+      "per_principal": "30/minute"
+    },
+    "replaced_by": null,
+    "required_scope": "billing:file.attach",
+    "resource_id_path": "invoice_id",
+    "resource_type": "billing.invoice",
+    "rest": null,
+    "reversal": null,
+    "search": null,
+    "side_effects": [
+      "external",
+      "write"
+    ],
+    "spend_cap": null,
+    "summary": "Reject an uploaded file whose size or content does not match what was reserved, and delete what was uploaded. A file that matches is confirmed instead.",
+    "surfaces": [
+      "cli",
+      "job",
+      "mcp"
+    ],
+    "surfaces_reason": null,
+    "title": "Reject a mismatched upload",
+    "visibility": {
+      "id": "invoice_id",
+      "relation": [
+        "member"
+      ],
+      "resource": "billing.invoice"
+    },
+    "watch": null
+  },
+  {
+    "audit": null,
+    "audit_action": "billing.request_invoice_summary",
+    "audit_state": null,
+    "batch_path": null,
+    "compat_level": 1,
+    "concurrency": {
+      "none": true,
+      "reason": "the worker summarizes the version it reads; nothing here overwrites the invoice"
+    },
+    "confirmed_by": null,
+    "contact_kinds": null,
+    "data_class": "confidential",
+    "derived_erasure": null,
+    "erases_derived": null,
+    "failure_states": [
+      {
+        "code": "not_found",
+        "status": 404,
+        "when": "no invoice carries that id, or the caller is not one of its members"
+      }
+    ],
+    "file_kind": null,
+    "idempotency": null,
+    "input": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "invoice_id": {
+          "maxLength": 26,
+          "minLength": 26,
+          "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "invoice_id"
+      ],
+      "type": "object"
+    },
+    "invokes_destructive": null,
+    "key_filters": null,
+    "lifecycle": "active",
+    "link": null,
+    "max_batch": null,
+    "name": "request_invoice_summary",
+    "notifies": null,
+    "output": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "summary_request": {
+          "additionalProperties": false,
+          "properties": {
+            "invoice_id": {
+              "maxLength": 26,
+              "minLength": 26,
+              "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+              "type": "string"
+            },
+            "state": {
+              "const": "queued",
+              "type": "string"
+            }
+          },
+          "required": [
+            "invoice_id",
+            "state"
+          ],
+          "type": "object"
+        }
+      },
+      "required": [
+        "summary_request"
+      ],
+      "type": "object"
+    },
+    "presigned_link": null,
+    "rate_limit": {
+      "per_principal": "120/minute"
+    },
+    "replaced_by": null,
+    "required_scope": "billing:invoice.summarize",
+    "resource_id_path": "invoice_id",
+    "resource_type": "billing.invoice",
+    "rest": {
+      "method": "POST",
+      "path": "/v1/invoices/{invoice_id}/summary-requests",
+      "success": 200
+    },
+    "reversal": null,
+    "search": null,
+    "side_effects": [
+      "inference",
+      "write"
+    ],
+    "spend_cap": null,
+    "summary": "Queue a model-written summary of one invoice.",
+    "surfaces": [
+      "cli",
+      "job",
+      "rest"
+    ],
+    "surfaces_reason": null,
+    "title": "Request an invoice summary",
+    "visibility": {
+      "id": "invoice_id",
+      "relation": [
+        "member"
+      ],
+      "resource": "billing.invoice"
+    },
+    "watch": null
+  },
+  {
+    "audit": null,
+    "audit_action": "billing.resend_invoice_file_scans",
+    "audit_state": null,
+    "batch_path": null,
+    "compat_level": 1,
+    "concurrency": {
+      "none": true,
+      "reason": "it changes no file: it stages each waiting file's scan again under that scan's own key"
+    },
+    "confirmed_by": null,
+    "contact_kinds": null,
+    "data_class": "confidential",
+    "derived_erasure": null,
+    "erases_derived": null,
+    "failure_states": [],
+    "file_kind": {
+      "content_types": [
+        "application/pdf"
+      ],
+      "data_class": "confidential",
+      "max_bytes": 10485760,
+      "name": "invoice_file",
+      "resource_type": "billing.invoice",
+      "scan": {
+        "scanner": "invoice_scanner"
+      }
+    },
+    "idempotency": null,
+    "input": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {},
+      "type": "object"
+    },
+    "invokes_destructive": null,
+    "key_filters": null,
+    "lifecycle": "active",
+    "link": null,
+    "max_batch": null,
+    "name": "resend_invoice_file_scans",
+    "notifies": null,
+    "output": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "resent": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "resent"
+      ],
+      "type": "object"
+    },
+    "presigned_link": null,
+    "rate_limit": {
+      "per_principal": "30/minute"
+    },
+    "replaced_by": null,
+    "required_scope": "billing:scan.resend",
+    "resource_id_path": null,
+    "resource_type": "billing.file",
+    "rest": null,
+    "reversal": null,
+    "search": null,
+    "side_effects": [
+      "external",
+      "write"
+    ],
+    "spend_cap": null,
+    "summary": "Send every file that has waited too long for its scan to the scanner again, under the key its first send used.",
+    "surfaces": [
+      "cli",
+      "job"
+    ],
+    "surfaces_reason": null,
+    "title": "Send unfinished scans again",
+    "visibility": {
+      "none": true,
+      "reason": "a service identity holding the visibility bypass runs it for files under every invoice; it returns only a file's id, name, type, size and state",
+      "reattest_by": "2027-10-01"
+    },
+    "watch": null
+  },
+  {
+    "audit": null,
+    "audit_action": "billing.reserve_invoice_file",
+    "audit_state": null,
+    "batch_path": null,
+    "compat_level": 1,
+    "concurrency": {
+      "none": true,
+      "reason": "a reserve adds a new file to the invoice; it changes neither the invoice nor another file"
+    },
+    "confirmed_by": null,
+    "contact_kinds": null,
+    "data_class": "confidential",
+    "derived_erasure": null,
+    "erases_derived": null,
+    "failure_states": [
+      {
+        "code": "not_found",
+        "status": 404,
+        "when": "no invoice carries that id, or the caller is not one of its members"
+      }
+    ],
+    "file_kind": {
+      "content_types": [
+        "application/pdf"
+      ],
+      "data_class": "confidential",
+      "max_bytes": 10485760,
+      "name": "invoice_file",
+      "resource_type": "billing.invoice",
+      "scan": {
+        "scanner": "invoice_scanner"
+      }
+    },
+    "idempotency": null,
+    "input": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "byte_size": {
+          "maximum": 10485760,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "content_type": {
+          "enum": [
+            "application/pdf"
+          ],
+          "type": "string"
+        },
+        "filename": {
+          "maxLength": 255,
+          "minLength": 1,
+          "type": "string"
+        },
+        "invoice_id": {
+          "maxLength": 26,
+          "minLength": 26,
+          "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "invoice_id",
+        "filename",
+        "content_type",
+        "byte_size"
+      ],
+      "type": "object"
+    },
+    "invokes_destructive": null,
+    "key_filters": null,
+    "lifecycle": "active",
+    "link": null,
+    "max_batch": null,
+    "name": "reserve_invoice_file",
+    "notifies": null,
+    "output": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "file": {
+          "additionalProperties": false,
+          "properties": {
+            "byte_size": {
+              "exclusiveMinimum": 0,
+              "maximum": 9007199254740991,
+              "type": "integer"
+            },
+            "content_type": {
+              "type": "string"
+            },
+            "id": {
+              "type": "string"
+            },
+            "invoice_id": {
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            },
+            "state": {
+              "enum": [
+                "reserved",
+                "quarantined",
+                "ready",
+                "rejected",
+                "blocked",
+                "missing"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "id",
+            "invoice_id",
+            "name",
+            "content_type",
+            "byte_size",
+            "state"
+          ],
+          "type": "object"
+        },
+        "upload": {
+          "additionalProperties": false,
+          "properties": {
+            "expires_at": {
+              "format": "date-time",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
+              "type": "string"
+            },
+            "headers": {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "propertyNames": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            "method": {
+              "const": "PUT",
+              "type": "string"
+            },
+            "url": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "method",
+            "url",
+            "expires_at",
+            "headers"
+          ],
+          "type": "object"
+        }
+      },
+      "required": [
+        "file",
+        "upload"
+      ],
+      "type": "object"
+    },
+    "presigned_link": "upload",
+    "rate_limit": {
+      "per_principal": "30/minute"
+    },
+    "replaced_by": null,
+    "required_scope": "billing:file.attach",
+    "resource_id_path": "invoice_id",
+    "resource_type": "billing.invoice",
+    "rest": {
+      "method": "POST",
+      "path": "/v1/invoices/{invoice_id}/files",
+      "success": 201
+    },
+    "reversal": null,
+    "search": null,
+    "side_effects": [
+      "write"
+    ],
+    "spend_cap": null,
+    "summary": "Reserve a PDF on an invoice and get the link to upload it to. Send the file to the link with the headers given, then confirm it.",
+    "surfaces": [
+      "rest",
+      "ui"
+    ],
+    "surfaces_reason": null,
+    "title": "Reserve a file on an invoice",
+    "visibility": {
+      "id": "invoice_id",
+      "relation": [
+        "member"
+      ],
+      "resource": "billing.invoice"
+    },
+    "watch": null
+  },
+  {
+    "audit": null,
+    "audit_action": "billing.submit_invoice",
+    "audit_state": null,
+    "batch_path": null,
+    "compat_level": 1,
+    "concurrency": {
+      "expected_version": "expected_version"
+    },
+    "confirmed_by": null,
+    "contact_kinds": null,
+    "data_class": "confidential",
+    "derived_erasure": null,
+    "erases_derived": null,
+    "failure_states": [
+      {
+        "code": "billing.approver_not_recorded",
+        "status": 422,
+        "when": "the approver is not one the app recorded"
+      },
+      {
+        "code": "billing.invoice_not_draft",
+        "status": 422,
+        "when": "the invoice is already submitted or approved"
+      },
+      {
+        "code": "conflict",
+        "status": 409,
+        "when": "the version changed or a different submission exists"
+      },
+      {
+        "code": "not_found",
+        "status": 404,
+        "when": "no invoice carries that id, or the caller is not one of its members"
+      }
+    ],
+    "file_kind": null,
+    "idempotency": null,
+    "input": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "approver_id": {
+          "maxLength": 26,
+          "minLength": 26,
+          "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+          "type": "string"
+        },
+        "expected_version": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "invoice_id": {
+          "maxLength": 26,
+          "minLength": 26,
+          "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "invoice_id",
+        "expected_version",
+        "approver_id"
+      ],
+      "type": "object"
+    },
+    "invokes_destructive": null,
+    "key_filters": null,
+    "lifecycle": "active",
+    "link": null,
+    "max_batch": null,
+    "name": "submit_invoice",
+    "notifies": [
+      "billing.invoice_awaits_approval"
+    ],
+    "output": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "approver": {
+          "additionalProperties": false,
+          "properties": {
+            "id": {
+              "maxLength": 26,
+              "minLength": 26,
+              "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "id",
+            "name"
+          ],
+          "type": "object"
+        },
+        "invoice": {
+          "additionalProperties": false,
+          "properties": {
+            "id": {
+              "maxLength": 26,
+              "minLength": 26,
+              "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+              "type": "string"
+            },
+            "state": {
+              "const": "submitted",
+              "type": "string"
+            },
+            "updated_at": {
+              "format": "date-time",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
+              "type": "string"
+            },
+            "version": {
+              "exclusiveMinimum": 0,
+              "maximum": 9007199254740991,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "id",
+            "state",
+            "version",
+            "updated_at"
+          ],
+          "type": "object"
+        }
+      },
+      "required": [
+        "invoice",
+        "approver"
+      ],
+      "type": "object"
+    },
+    "presigned_link": null,
+    "rate_limit": {
+      "per_principal": "30/minute"
+    },
+    "replaced_by": null,
+    "required_scope": "billing:invoice.submit",
+    "resource_id_path": "invoice_id",
+    "resource_type": "billing.invoice",
+    "rest": {
+      "method": "POST",
+      "path": "/v1/invoices/{invoice_id}/submission",
+      "success": 201
+    },
+    "reversal": null,
+    "search": null,
+    "side_effects": [
+      "external",
+      "write"
+    ],
+    "spend_cap": null,
+    "summary": "Submit one draft invoice to a recorded approver, who is told by email.",
+    "surfaces": [
+      "cli",
+      "job",
+      "mcp",
+      "rest",
+      "ui"
+    ],
+    "surfaces_reason": null,
+    "title": "Submit an invoice for approval",
+    "visibility": {
+      "id": "invoice_id",
+      "relation": [
+        "member"
+      ],
+      "resource": "billing.invoice"
+    },
+    "watch": null
+  }
+]

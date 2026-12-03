@@ -1,0 +1,141 @@
+{
+  "color": {
+    "$type": "color",
+    "$description": "Two layers. Primitives name a value. Semantic tokens name a job. A screen may only reference the semantic layer, because a screen that names gray.20 is pinned to gray forever.",
+    "base": {
+      "$description": "The primitive layer. Ported from the source system. No screen references these directly.",
+      "gray": {
+        "10": { "$value": "#f4f4f4" },
+        "20": { "$value": "#e0e0e0" },
+        "40": { "$value": "#a8a8a8" },
+        "60": { "$value": "#6f6f6f" },
+        "80": { "$value": "#393939" },
+        "100": { "$value": "#161616" }
+      },
+      "accent": {
+        "$description": "Almost always replaced. The source system's accent is its brand, not yours.",
+        "40": { "$value": "#78a9ff" },
+        "60": { "$value": "#0f62fe" },
+        "80": { "$value": "#0043ce" }
+      },
+      "red": { "60": { "$value": "#da1e28" } },
+      "amber": { "60": { "$value": "#f1c21b" } },
+      "green": { "60": { "$value": "#198038" } },
+      "violet": { "60": { "$value": "#8a3ffc" } }
+    },
+    "surface": {
+      "$description": "Grounds, from furthest back to nearest front.",
+      "page": { "$value": "{color.base.gray.10}" },
+      "raised": { "$value": "#ffffff" },
+      "sunken": { "$value": "{color.base.gray.20}" }
+    },
+    "text": {
+      "primary": { "$value": "{color.base.gray.100}" },
+      "muted": { "$value": "{color.base.gray.60}" },
+      "onAccent": { "$value": "#ffffff" }
+    },
+    "border": {
+      "subtle": { "$value": "{color.base.gray.20}" },
+      "strong": { "$value": "{color.base.gray.40}" },
+      "focus": { "$value": "{color.base.accent.60}" }
+    },
+    "status": {
+      "$description": "Semantic state only. Never reuse a status color to mean anything else, and never use the accent to mean a state.",
+      "danger": { "$value": "{color.base.red.60}" },
+      "warning": { "$value": "{color.base.amber.60}" },
+      "success": { "$value": "{color.base.green.60}" }
+    },
+    "agent": {
+      "$description": "For the disclosure required by DSN-13. Deliberately separate from status: agent authorship is not a warning, and styling it as one teaches a reader to dismiss it.",
+      "mark": { "$value": "{color.base.violet.60}" },
+      "surface": { "$value": "#f6f2ff" }
+    }
+  },
+
+  "space": {
+    "$type": "dimension",
+    "$description": "The only spacing values that exist. A layout primitive takes a step name and refuses a raw value, which is what stops an agent writing a 13 pixel margin.",
+    "0": { "$value": { "value": 0, "unit": "px" } },
+    "1": { "$value": { "value": 2, "unit": "px" } },
+    "2": { "$value": { "value": 4, "unit": "px" } },
+    "3": { "$value": { "value": 8, "unit": "px" } },
+    "4": { "$value": { "value": 12, "unit": "px" } },
+    "5": { "$value": { "value": 16, "unit": "px" } },
+    "6": { "$value": { "value": 24, "unit": "px" } },
+    "7": { "$value": { "value": 32, "unit": "px" } },
+    "8": { "$value": { "value": 48, "unit": "px" } }
+  },
+
+  "radius": {
+    "$type": "dimension",
+    "$description": "Three steps at most. Radius and density are where a borrowed system stops looking borrowed, so this is worth deciding rather than inheriting.",
+    "none": { "$value": { "value": 0, "unit": "px" } },
+    "sm": { "$value": { "value": 2, "unit": "px" } },
+    "md": { "$value": { "value": 6, "unit": "px" } }
+  },
+
+  "type": {
+    "$description": "One scale. A screen that needs a size between two steps needs different weight or more room, not a new step.",
+    "family": {
+      "$type": "fontFamily",
+      "sans": { "$value": ["IBM Plex Sans", "system-ui", "sans-serif"] },
+      "mono": {
+        "$value": ["IBM Plex Mono", "ui-monospace", "monospace"],
+        "$description": "For identifiers, correlation ids, and any column of digits."
+      }
+    },
+    "size": {
+      "$type": "dimension",
+      "caption": { "$value": { "value": 12, "unit": "px" } },
+      "body": { "$value": { "value": 14, "unit": "px" } },
+      "bodyLarge": { "$value": { "value": 16, "unit": "px" } },
+      "heading": { "$value": { "value": 20, "unit": "px" } },
+      "display": { "$value": { "value": 28, "unit": "px" } }
+    },
+    "weight": {
+      "$type": "fontWeight",
+      "regular": { "$value": 400 },
+      "medium": { "$value": 500 },
+      "semibold": { "$value": 600 }
+    }
+  },
+
+  "density": {
+    "$description": "DSN-12. Two modes, applied by a container, which redefine the tokens below for everything inside them. A component that asks which density it is in has already broken the rule. Set compact on the audit console, the registry, and job queues; set comfortable where a person arrives to read a summary and decide something.",
+    "comfortable": {
+      "rowHeight": { "$type": "dimension", "$value": { "value": 44, "unit": "px" } },
+      "controlHeight": { "$type": "dimension", "$value": { "value": 40, "unit": "px" } },
+      "gap": { "$type": "dimension", "$value": "{space.5}" },
+      "cardPadding": { "$type": "dimension", "$value": "{space.6}" }
+    },
+    "compact": {
+      "rowHeight": { "$type": "dimension", "$value": { "value": 32, "unit": "px" } },
+      "controlHeight": { "$type": "dimension", "$value": { "value": 28, "unit": "px" } },
+      "gap": { "$type": "dimension", "$value": "{space.3}" },
+      "cardPadding": { "$type": "dimension", "$value": "{space.4}" }
+    }
+  },
+
+  "elevation": {
+    "$type": "shadow",
+    "$description": "Two steps. A third gets used to mean importance, which is what weight and room are for.",
+    "raised": {
+      "$value": {
+        "color": "#16161614",
+        "offsetX": { "value": 0, "unit": "px" },
+        "offsetY": { "value": 1, "unit": "px" },
+        "blur": { "value": 2, "unit": "px" },
+        "spread": { "value": 0, "unit": "px" }
+      }
+    },
+    "overlay": {
+      "$value": {
+        "color": "#1616162e",
+        "offsetX": { "value": 0, "unit": "px" },
+        "offsetY": { "value": 8, "unit": "px" },
+        "blur": { "value": 24, "unit": "px" },
+        "spread": { "value": -8, "unit": "px" }
+      }
+    }
+  }
+}

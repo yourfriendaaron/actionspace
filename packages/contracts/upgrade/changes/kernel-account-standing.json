@@ -1,0 +1,103 @@
+{
+  "steps": [
+    {
+      "when": "a kernel whose people sign in with Microsoft Entra ID",
+      "do": "Pass accountDirectory to the kernel composition: ({ logger }) => createEntraAccountDirectory({ tenants, graphToken: managedIdentityGraphToken({ endpoint: IDENTITY_ENDPOINT, header: IDENTITY_HEADER, tenantId, logger }), logger }), both from @yourfriendaaron/kernel/adapters/entra/accounts, with tenants the tenant ids the Entra verifier accepts. Then have a tenant administrator grant the kernel's managed identity the Microsoft Graph application permission User.Read.All. Until it is granted every lookup fails, and a kernel process that has confirmed no one answers every refresh, sign-in and act_sub exchange 503 at once: grant it before the deploy that turns the directory on, then prove it with one sign-in through the running kernel. The managed identity's home tenant must be the people's tenant; a token for another tenant is refused, never read as everyone deleted."
+    },
+    {
+      "when": "a kernel whose identity provider has no account-directory adapter yet",
+      "do": "Leave accountDirectory unset: refresh behaves as before, and a leaver's access ends only through remove_all_access. To meet IDN-09c, implement AccountDirectory from @yourfriendaaron/kernel/identity/account-standing for the provider (enabled, disabled or absent; throw AccountDirectoryUnavailable for any answer that settles nothing) and pass it as accountDirectory."
+    }
+  ],
+  "exports": [
+    {
+      "package": "@yourfriendaaron/kernel/surfaces/protocol-shared",
+      "name": "readLiveSession",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/kernel/identity/account-standing",
+      "name": "createAccountGate, AccountGate, AccountGateOptions, AccountVerdict, AccountDirectory, AccountStanding, AccountDirectoryUnavailable, ACCOUNT_STANDING_FRESH_MS, ACCOUNT_STANDING_GRACE_MS, ACCOUNT_STANDING_DEADLINE_MS, ACCOUNT_STANDING_MAX_ENTRIES",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/kernel/adapters/entra/accounts",
+      "name": "createEntraAccountDirectory, EntraAccountDirectoryConfig, entraAccountKey, managedIdentityGraphToken, DEFAULT_GRAPH_BASE_URL, GRAPH_TOKEN_RESOURCE, GRAPH_ATTEMPT_TIMEOUT_MS, GRAPH_BUDGET_MS",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/kernel/composition",
+      "name": "KernelCompositionConfig.accountDirectory",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/kernel/protocol/token-types",
+      "name": "TokenDeps.accounts",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/kernel/protocol/token-issue",
+      "name": "requireLivePerson, requireLiveAccount, ACCOUNT_DISABLED_REASON, ACCOUNT_STANDING_RETRY_AFTER_SECONDS, AccountStandingUnavailable",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/kernel/protocol/token-issue",
+      "name": "mintForPerson",
+      "change": "changed"
+    },
+    {
+      "package": "@yourfriendaaron/kernel/protocol/token",
+      "name": "ACCOUNT_DISABLED_REASON, AccountStandingUnavailable",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/kernel/protocol/envelope-exchange",
+      "name": "EnvelopeExchangeDeps",
+      "change": "changed"
+    },
+    {
+      "package": "@yourfriendaaron/kernel/surfaces/protocol-shared",
+      "name": "ProtocolRefusalReason",
+      "change": "changed"
+    },
+    {
+      "package": "@yourfriendaaron/kernel/log-events",
+      "name": "KERNEL_LOG_EVENTS",
+      "change": "changed"
+    },
+    {
+      "package": "@yourfriendaaron/kernel/protocol/page-token",
+      "name": "requirePageAccount",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/kernel/protocol/page-token",
+      "name": "PageTokenDeps",
+      "change": "changed"
+    }
+  ],
+  "log_events": [
+    {
+      "event": "account_standing_unavailable",
+      "change": "added",
+      "what": "warn: the account directory gave no answer (provider, reason). Refresh for a person answers 503 once the 30-minute grace since this process last confirmed them runs out, and at once on a fresh process or another replica; check the Graph permission and reachability."
+    }
+  ],
+  "traps": [
+    {
+      "what": "With accountDirectory set, a refresh, a code redemption or an act_sub exchange for a person the provider reports disabled or deleted answers invalid_grant and revokes every refresh family the person holds with reason account_disabled. The web-session kit then clears the cookie and sends the person to sign in, where the provider refuses them."
+    },
+    {
+      "what": "An authorization code or refresh redeemed by an agent client now needs the person's kernel user row, as a person's own redemption always did; a row the kernel no longer holds is invalid_grant."
+    },
+    {
+      "what": "With accountDirectory set, a kernel admin page, the inbox, an inbox item and a mandate's signing page send a disabled person to sign in, where the provider refuses them, and an inbox item's decline answers 404; a provider with no answer past the grace is the page's 503."
+    }
+  ],
+  "rule_meanings": [
+    {
+      "rule": "IDN-09",
+      "what": "gains 9c: a kernel with an account directory ends a disabled person's access within one access-token lifetime plus one minute, kernel admin pages and inbox included, and within 30 minutes plus one access-token lifetime while the provider is unreachable; the grace is per kernel process"
+    }
+  ]
+}

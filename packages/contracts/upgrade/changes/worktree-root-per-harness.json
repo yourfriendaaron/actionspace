@@ -1,0 +1,22 @@
+{
+  "steps": [
+    {
+      "when": "an adopter whose platform adapter or operations doc names one worktree root",
+      "do": "Name the root per harness: Claude Code sessions cut worktrees in .claude/worktrees/<name>, the only folder Claude Code manages (entering a worktree elsewhere raises a permission prompt auto mode cannot approve); every other harness keeps .worktrees/<name>. Keep both in .gitignore, eslint.config.js's ignores and .dependency-cruiser.js's options.exclude.path, and exclude both from any gate that walks the filesystem."
+    }
+  ],
+  "workflow_tools": [
+    {
+      "path": "templates/skills/flow-build/SKILL.md",
+      "what": "step 4 cuts the task worktree in the harness's root: .claude/worktrees under Claude Code, .worktrees under any other; re-link the skill"
+    },
+    {
+      "path": "templates/skills/adopt/SKILL.md",
+      "what": "step 1 cuts the worktree in the harness's root: .claude/worktrees under Claude Code, .worktrees under any other; re-link the skill"
+    },
+    {
+      "path": "templates/skills/flow-review/SKILL.md",
+      "what": "step 7 restores a pruned worktree in the harness's root: .claude/worktrees under Claude Code, .worktrees under any other; re-link the skill"
+    }
+  ]
+}

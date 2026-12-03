@@ -1,0 +1,48 @@
+// ---------------------------------------------------------------------------
+// ADOPTER CONFIGURATION. Replacing this file is how an adopting system changes
+// the type it is drawn in; nothing in `styles.scss` (the mechanism) changes.
+//
+// The four faces below are the weights Carbon's type tokens use — IBM Plex Sans
+// Light 300, Regular 400 and SemiBold 600, plus Mono Regular 400 for the code
+// tokens — self-hosted from the official `@ibm/plex` tarball. The URLs are
+// relative to this file, and the files sit in `fonts/` beside it, so the
+// consuming app's bundler fingerprints them and serves them from its own origin
+// (an app's CSP is `font-src 'self'`). Provenance and the SIL OFL note are in
+// `GUIDE.md`; the license text sits beside the files in `fonts/`.
+//
+// An adopter may add faces, drop to fewer, or swap the subsets. Keep
+// `font-display: swap` unless there is a reason not to: without it a slow font
+// on a cold cache leaves the first paint blank.
+// ---------------------------------------------------------------------------
+
+@font-face {
+  font-family: "IBM Plex Sans";
+  font-style: normal;
+  font-weight: 300;
+  font-display: swap;
+  src: url("./fonts/IBMPlexSans-Light.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "IBM Plex Sans";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("./fonts/IBMPlexSans-Regular.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "IBM Plex Sans";
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url("./fonts/IBMPlexSans-SemiBold.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "IBM Plex Mono";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("./fonts/IBMPlexMono-Regular.woff2") format("woff2");
+}

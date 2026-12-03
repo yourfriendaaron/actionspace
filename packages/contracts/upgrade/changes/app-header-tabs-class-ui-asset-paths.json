@@ -1,0 +1,21 @@
+{
+  "exports": [
+    { "package": "@yourfriendaaron/capability", "name": "uiAssetPaths, UiAssetPaths (./ui-shell)", "change": "added" }
+  ],
+  "steps": [
+    {
+      "when": "an app whose styles or tests select AppHeader's top tab row",
+      "do": "Nothing required. The top tab row carries `as-ds-app-header__tabs` again, as it did before the side menu; a selector that replaced it with `.cds--header__nav[aria-label='Sections']` keeps working and may go back to the class."
+    },
+    {
+      "when": "an app with a server-rendered page of its own, outside `renderShellHtml`, that links `/assets/app.css` or `/assets/app.js`",
+      "do": "Link the hashed names: `const { script, stylesheet } = uiAssetPaths(uiDistDir(<the app's directory URL>))` gives `/assets/app.<12 hex>.js` and `/assets/app.<12 hex>.css`, read from the build on each call, and throws naming `buildAppUi` when the build is missing. Delete any local `readdirSync` of the build directory that filtered names with `uiAssetContentType`. The literal names 404: the build writes only hashed files."
+    }
+  ],
+  "fixtures": [
+    {
+      "what": "Source or a test that links or fetches the unhashed bundle or stylesheet, which the build no longer writes.",
+      "grep": "/assets/app\\.(css|js)\\b"
+    }
+  ]
+}

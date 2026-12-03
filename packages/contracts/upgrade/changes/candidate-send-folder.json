@@ -1,0 +1,8 @@
+{
+  "workflow_tools": [
+    {
+      "path": "templates/skills/flow-ship/SKILL.md",
+      "what": "Candidate: canary --keep writes <dir>/send (SHA256SUMS and each pack, one over hc put's 8 MB in parts), and the skill puts that folder; change files are listed against origin/main; re-copy it (scripts/drift --write)"
+    }
+  ]
+}

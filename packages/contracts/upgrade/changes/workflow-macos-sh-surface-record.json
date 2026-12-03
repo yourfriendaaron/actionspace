@@ -1,0 +1,30 @@
+{
+  "steps": [
+    {
+      "when": "a kernel app whose README records a CAP-15 omission for a capability the kernel package declares, whether or not you followed the KERNEL_SURFACE_OMISSIONS step",
+      "do": "Delete the README rows outside the generated surface record for the package's capabilities; keep the rows for capabilities you declare yourself and your departure for mcp. Re-copy regen (scripts/drift --write) and run scripts/regen: it reads KERNEL_SURFACE_OMISSIONS from the installed @yourfriendaaron/kernel/conformance and writes each package capability's line in the record with the package's letter and reason, replacing the generic (d) lines an older regen wrote. Passing apps: { <kernel app>: { surfaceOmissions: KERNEL_SURFACE_OMISSIONS } } to checkRepository then holds those lines to the package's record; checkSurfaceRecord passes the regenerated record with it set or unset."
+    }
+  ],
+  "workflow_tools": [
+    {
+      "path": "templates/workflow/check",
+      "what": "the per-tier TMPDIR sweep writes its case pattern as (pattern), so every tier runs under macOS /bin/sh (bash 3.2), where it failed with `command substitution: syntax error near unexpected token newline` and `entry: unbound variable`. Re-copy check (scripts/drift --write)"
+    },
+    {
+      "path": "templates/workflow/pre-commit",
+      "what": "the symlink guard writes its case pattern as (pattern), so it runs under macOS /bin/sh (bash 3.2), where it never ran. Re-copy .githooks/pre-commit (scripts/drift --write)"
+    },
+    {
+      "path": "templates/workflow/test-prime.sh",
+      "what": "refuses a case pattern without its leading ( inside $( ), <( ) or >( ) in every shell script your repository's git tracks (each *.sh, and each file with a sh, bash or dash shebang; outside a git work tree, the scripts beside it and .githooks): bash 3.2 ends the substitution at that ). A script of your own it names is fixed by writing case \"$x\" in (pattern) ... ;; esac. Re-copy test-prime.sh (scripts/drift --write)"
+    },
+    {
+      "path": "templates/workflow/test-check.sh",
+      "what": "run as root (a container CI runner such as GitLab's docker executor), the missing-lock case under a root-owned budget directory runs the check with id -u answering a non-root uid, so 'a missing lock file under a directory root owns is refused', 'the refusal names the lock file' and 'no refused run ran a tier' pass; TEST_CHECK_AS_ROOT=1 takes that path on a non-root run, and the unreadable-record cases say why root skips them. Re-copy test-check.sh (scripts/drift --write)"
+    },
+    {
+      "path": "templates/workflow/regen",
+      "what": "an app that resolves @yourfriendaaron/kernel/conformance has its surface record written with KERNEL_SURFACE_OMISSIONS, so each kernel capability's line carries the package's letter and reason instead of a generic (d). Re-copy regen and test-regen-merge.sh (scripts/drift --write)"
+    }
+  ]
+}

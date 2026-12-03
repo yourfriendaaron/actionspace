@@ -1,0 +1,50 @@
+{
+  "steps": [
+    {
+      "when": "every kernel",
+      "do": "Nothing to change: both access notifications are off until the composition turns them on, so invites and role changes stage nothing new. The kernel serves GET /apps/<app>, a session-gated page that signs a person in and sends them to the manifest's base_url for the app."
+    },
+    {
+      "when": "a kernel that wants the welcome",
+      "do": "Set welcomeNotifications: true in configureKernelComposition and bind message_provider (or the composition's messageProvider). invite_user then emails the invited address, and grant_role or set_app_role email a person given their first role on an app, naming the app's label, the role's label and the link to /apps/<app> on the kernel's origin."
+    },
+    {
+      "when": "a kernel that wants the role-change alert",
+      "do": "Set roleChangeAlerts in configureKernelComposition: \"administrators\" emails every kernel administrator, { address: \"<ops address>\" } emails that one address, and bind message_provider. grant_role, revoke_role, set_app_role and remove_all_access, and an invite_user that grants at once, then send who changed whose role on which app with a link to the person's page. The address is read from the composition at send time and is on no row, log line or audit row."
+    },
+    {
+      "when": "an app whose notification kind takes a label or name from configuration or a person",
+      "do": "Pass it through fitNotificationLabel(raw, <the kind's cap>, <fallback>) before staging, and wrap a subject that interpolates one in fitNotificationSubject, so a long or odd value never fails staging or quarantines the row."
+    },
+    {
+      "when": "a kernel that commits a capability snapshot",
+      "do": "Regenerate it. grant_role, revoke_role, invite_user and set_app_role gain the external side effect, notifies kernel.access_granted and kernel.role_changed, and a rate limit of 120/minute per principal; remove_all_access gains external and the same notifies."
+    }
+  ],
+  "exports": [
+    { "package": "@yourfriendaaron/kernel", "name": "ACCESS_GRANTED, ROLE_CHANGED, KERNEL_OPS_RECIPIENT, createAccessNotifier, kernelAccessNotifier, accessLabel, ACCESS_LABEL_MAX, AccessNotificationSettings, RoleChangeAlerts (./domain/access-notifications)" , "change": "added" },
+    { "package": "@yourfriendaaron/kernel", "name": "APP_NAME_PATTERN (./identity/policy)", "change": "added" },
+    { "package": "@yourfriendaaron/kernel", "name": "HANDOFF_APP_LABEL_MAX (./domain/inbox), MANDATE_DEFINITION_LABEL_MAX (./domain/mandates)", "change": "added" },
+    { "package": "@yourfriendaaron/capability", "name": "fitNotificationLabel, fitNotificationSubject", "change": "added" },
+    { "package": "@yourfriendaaron/kernel", "name": "KernelCompositionConfig.welcomeNotifications, KernelCompositionConfig.roleChangeAlerts (./composition)", "change": "added" },
+    { "package": "@yourfriendaaron/kernel", "name": "AccessStore.kernelAdmins, AccessStore.namesOf (./db/identity)", "change": "added" },
+    { "package": "@yourfriendaaron/kernel", "name": "createKernelAddressLookup (./db/identity)", "change": "changed" },
+    { "package": "@yourfriendaaron/kernel", "name": "KERNEL_NOTIFICATION_KINDS (./domain/kernel-notifications)", "change": "changed" }
+  ],
+  "fixtures": [
+    {
+      "what": "A hand-written AccessStore no longer satisfies its interface: add kernelAdmins and namesOf to the fake.",
+      "grep": "AccessStore"
+    },
+    {
+      "what": "A test that asserts the exact KERNEL_NOTIFICATION_KINDS list now sees kernel.access_granted and kernel.role_changed.",
+      "grep": "KERNEL_NOTIFICATION_KINDS"
+    }
+  ],
+  "rule_meanings": [
+    {
+      "rule": "NTF-01",
+      "what": "the kernel's own access notifications may address a pending invite by its id and a fixed ops recipient, each resolved to an address at send time and never stored"
+    }
+  ]
+}

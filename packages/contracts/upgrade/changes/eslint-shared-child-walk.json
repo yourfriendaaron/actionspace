@@ -1,0 +1,3 @@
+{
+  "none": "Every conformance rule that walks an AST below the node eslint hands it reads children through one shared visitor-key child walk; each rule reports what it reported before, and an adopter does nothing."
+}

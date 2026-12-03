@@ -1,0 +1,93 @@
+{
+  "migrations": [
+    {
+      "package": "@yourfriendaaron/runtime-pg",
+      "files": [
+        "0008_audit_outbox_settle.sql"
+      ],
+      "grants": "the drain role's UPDATE on audit_outbox gains settled_at, settle_reason and settle_correlation_id, as controlTableGrants (packages/runtime-pg/src/grants.ts) renders it; a live test that reads the drain role's grants sees the three new columns"
+    }
+  ],
+  "exports": [
+    {
+      "package": "@yourfriendaaron/runtime-pg",
+      "name": "QuarantinedAuditRow.status: number | null, null for a row with no readable refusal status; action and correlation_id empty where they do not fit an identifier",
+      "change": "changed"
+    },
+    {
+      "package": "@yourfriendaaron/runtime-pg",
+      "name": "settleQuarantinedAuditRows",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/runtime-pg",
+      "name": "AuditSettleOptions",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/runtime-pg",
+      "name": "AuditSettleReport",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/capability",
+      "name": "fitAuditExtra",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/capability",
+      "name": "AuditExtraRefusal",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/runtime-pg",
+      "name": "KernelAuditDrainOptions.table",
+      "change": "added"
+    }
+  ],
+  "steps": [
+    {
+      "when": "an app that uses runtime-pg's audit outbox",
+      "do": "Run runtime-pg migration 0008_audit_outbox_settle.sql: it adds settled_at, settle_reason and settle_correlation_id to the outbox and takes settled rows out of the quarantine index. Then add the three columns to the drain role's UPDATE grant in the app's role-split.sql: GRANT UPDATE (delivered_at, quarantined_at, quarantine_status, quarantine_count, redriven_at, settled_at, settle_reason, settle_correlation_id) ON TABLE <schema>.audit_outbox TO <drain role>, as controlTableGrants renders it. Without the grant, a settle fails at the mark and the row stays quarantined."
+    },
+    {
+      "when": "an app whose kernel parts name machineScopes for its service principal",
+      "do": "Add kernel:audit.settle beside kernel:audit.write, so the app's service principal can record a settlement (settle_audit_quarantine, POST <kernel issuer>/v1/audit/settlements, bound to its own app). A composition that names no machineScopes gets both by default. Without the scope, a settle stops at its first row with audit_outbox_settle_stopped (kernel_refused, 403) and marks nothing."
+    },
+    {
+      "when": "an app with quarantined outbox rows the kernel can never accept (a re-drive is refused again, as an envelope is immutable)",
+      "do": "Settle them under the drain role: settleQuarantinedAuditRows({ client, table, kernelIssuer, serviceToken, logger, ids, reason }) from @yourfriendaaron/runtime-pg, table defaulting to RUNTIME_PG_TABLES.audit_outbox, with reason a ticket or bead id (an AUD-06e identifier, never prose). The kernel records each row first, then the outbox marks it settled; the row is kept, quarantined and undelivered, and leaves quarantineBacklog, listQuarantined and the re-drive. Each call is keyed on a digest of the settlement it asks for (Idempotency-Key) and retried once on the path, so a repeat gets the first record back, and a re-run after the refusal status or the reason changed is a new record, never a 409. A row with no readable refusal status, or an id over 256 characters, is reported unsettled with no kernel call and the run goes on. A row whose envelope lacks its app or holds an over-long field still settles: the field is sent empty and recorded as null, and the settlement is recorded under the service principal's own binding. The report lists settled, not_quarantined and unsettled ids; re-run it for unsettled ones once the cause of the stop is fixed. An outbox on another table passes the same table to drainAuditOutboxToKernel."
+    },
+    {
+      "when": "an app whose alerting keys on audit_outbox_quarantined and audit_outbox_drained's quarantine_backlog in one alert",
+      "do": "Split it in two (OBS-11, contracts/guides/security.md \"Alerting\"): a new-quarantine alert on any audit_outbox_quarantined or audit_outbox_drained with quarantined above zero, and a backlog alert on quarantine_backlog above zero or quarantine_oldest_seconds past the app's bound. A standing backlog then no longer hides a new quarantine, and a settled row no longer counts in the backlog."
+    }
+  ],
+  "rule_meanings": [
+    {
+      "rule": "AUD-10",
+      "what": "A quarantined row the kernel can never accept leaves the backlog through an operator settle: the kernel records the settlement first under kernel:audit.settle, then the app marks the row settled; each call is keyed on a digest of the settlement it asks for, so a repeat replays the first record and a changed status or reason is a new one, and a row with no readable refusal status is left with no call; the row stays, never deleted, edited or marked delivered, and the drained report counts the run's new quarantines apart from the unsettled backlog. The kernel ingest refusal names the refused field path in its 422 issues and on its input_refused line, never the value."
+    },
+    {
+      "rule": "OBS-11",
+      "what": "New audit quarantines and the audit quarantine backlog and age are two alerts, so a standing backlog never holds a new quarantine's page off."
+    }
+  ],
+  "log_events": [
+    {
+      "event": "audit_outbox_settled",
+      "change": "added",
+      "what": "a quarantined row the kernel recorded and the outbox marked settled (AUD-10)"
+    },
+    {
+      "event": "audit_outbox_settle_stopped",
+      "change": "added",
+      "what": "a settle run stopped at a row the kernel did not record, or a row that changed before its mark: re-driven (released_before_mark) or settled by a concurrent run (settled_concurrently), or a row left unsent: no readable refusal status (status_unreadable) or an id over 256 characters (row_id_unfit)"
+    },
+    {
+      "event": "input_refused",
+      "change": "added",
+      "what": "every capability refusing its input with 422 logs the refused fields schema paths (refused_paths, at most ten, comma-joined) and issue_count, never a value; the kernel ingest names the envelope field validateEnvelope refused"
+    }
+  ]
+}

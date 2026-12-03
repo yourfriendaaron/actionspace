@@ -1,0 +1,25 @@
+{
+  "exports": [
+    {
+      "package": "@yourfriendaaron/design-system",
+      "name": "baselines/metrics-metricchart--*, metrics-dashboard--*, metrics-dashboardpage--*, metrics-overdueinvoicespage--* (.png)",
+      "change": "changed"
+    }
+  ],
+  "steps": [
+    {
+      "when": "an app that copies the shipped baselines into its own screenshots folder",
+      "do": "Copy the baselines again from baselinesDirectory after the bump. MetricChart now redraws once the webfonts load, so a chart drawn before IBM Plex arrived no longer keeps the fallback font's axis margins; its plot sits about 1 px lower than in the old copies."
+    },
+    {
+      "when": "an app with its own visual test that waits for a page to settle",
+      "do": "Wait with motionSettled from @yourfriendaaron/design-system before a capture: it now also waits until no element carries data-awaiting-fonts, so a chart is captured only after its redraw in the loaded fonts."
+    }
+  ],
+  "fixtures": [
+    {
+      "what": "A visual gate comparing a chart story or page against a baseline copied before the bump fails by about 1 px of axis shift (around 1,000 to 3,000 px); copy the new baselines.",
+      "grep": "toHaveScreenshot\\("
+    }
+  ]
+}

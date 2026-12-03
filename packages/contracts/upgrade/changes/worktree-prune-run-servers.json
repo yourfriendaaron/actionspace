@@ -1,0 +1,8 @@
+{
+  "workflow_tools": [
+    {
+      "path": "templates/workflow/worktree.sh",
+      "what": "re-sync: prune reads a fresh server named <lane>--run-<id> as that lane's, so it keeps one run's server while its lane lives and removes it once the lane is gone; a lane whose own name holds --run- keeps its server and its runs' servers too"
+    }
+  ]
+}

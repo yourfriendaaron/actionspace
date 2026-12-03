@@ -1,0 +1,120 @@
+{
+  "exports": [
+    {
+      "package": "@yourfriendaaron/capability",
+      "name": "DIRECT_UPLOAD_KEY_PREFIX",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/capability",
+      "name": "DIRECT_UPLOAD_THRESHOLD_BYTES",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/capability",
+      "name": "DirectUploadConfig",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/capability",
+      "name": "PrunedTickets",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/capability",
+      "name": "S3DirectUploadConfig",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/capability",
+      "name": "createS3DirectUpload",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/capability",
+      "name": "FileIntakeStore.adopt, FileIntakeConfig.direct, UploadTicketStore.prune, UploadAnswer.redirect",
+      "change": "changed"
+    },
+    {
+      "package": "@yourfriendaaron/capability/mcp",
+      "name": "mcpScopes",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/capability/mcp",
+      "name": "McpHttpDeps.scope",
+      "change": "removed"
+    },
+    {
+      "package": "@yourfriendaaron/capability/testing",
+      "name": "createMemoryDirectUpload",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/capability/testing",
+      "name": "MemoryDirectUpload",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/capability/testing",
+      "name": "createMemoryFileIntakeStore",
+      "change": "changed"
+    }
+  ],
+  "steps": [
+    {
+      "when": "an app that serves MCP over mcpHttpHandler and passes scope",
+      "do": "Delete the scope field from McpHttpDeps. The 401 challenge's scope is now every scope the app's MCP tools admit, derived from the registry (mcpScopes); the kernel narrows a request to the person's grants (JWT-17)."
+    },
+    {
+      "when": "an app with its own UploadTicketStore implementation (not createPgUploadTickets or createMemoryUploadTickets)",
+      "do": "prune returns PrunedTickets: add ticketed, the id, size_bytes and stored_id of every pruned row that had been issued, and keep an issued (unspent) row until 24 hours past its expiry; a refused row still goes at expiry."
+    },
+    {
+      "when": "an app with file intake whose MCP users hand it files above its host's request cap (a function URL's 6 MB); an app that does not configure direct does nothing",
+      "do": "1. Implement FileIntakeStore.adopt(unit, file & { key }): copy the object at key to a key of the store's own (DATA-23) and record that file, answering its stored id; key is a staging key that prune and the bucket's lifecycle remove, so a store that records key itself loses the file. createFileIntake refuses direct without adopt. 2. Pass direct: createS3DirectUpload({ endpoint, region, bucket, access_key_id, secret_access_key, addressing, logger, public_origin }) to createFileIntake, threshold_bytes and key_prefix optional (4 MiB, intake/). Its credential needs PutObject, GetObject and DeleteObject under the key prefix. A DirectUploadConfig of the app's own answers inspect's content_encoding, the object's stored Content-Encoding or null, read without decoding the body. 3. At the edge, serve /<key_prefix>* on the app's host from the bucket for PUT, forwarding the query string and only the four signed headers (Content-Length, Content-Type, If-None-Match, x-amz-checksum-sha256), not the viewer's Host, uncached, with no origin signing (the store checks the presigned signature), and an origin path of /<bucket> under path addressing (SEC-25). 4. Expire objects under the key prefix after 2 days in the bucket's lifecycle, behind prune's own removal."
+    }
+  ],
+  "log_events": [
+    {
+      "event": "file_intake_redirected",
+      "change": "added",
+      "what": "a direct ticket's upload route answered its 307: file_ref and kind, never the ticket or the presigned URL"
+    },
+    {
+      "event": "file_intake_refused",
+      "change": "changed",
+      "what": "reason adds direct_size, direct_type and direct_encoding: a direct upload's object of another length, a sniffed type off the kind's allowlist, or a stored Content-Encoding other than identity, refused at its first resolve"
+    }
+  ],
+  "traps": [
+    {
+      "what": "A presigned PUT signs x-amz-checksum-sha256 and If-None-Match as headers, never hoisted into the query, where S3 skips the checksum; a store that cannot enforce either is not a direct upload store."
+    },
+    {
+      "what": "The upload command is two curl calls: a bodiless PUT to the app's route that takes its 307, then the body to that Location. A client that follows the redirect with the body in one request sends the bytes through the app first, which a host that reads the whole body (a function URL's 6 MB cap, the Node bridge's maxBodyBytes) refuses with 413."
+    }
+  ],
+  "rule_meanings": [
+    {
+      "rule": "DATA-23",
+      "what": "a direct upload's staging key, <key_prefix><file_ref>, is the one key not drawn by the object key generator; adopt copies its object to a key of the store's own, and prune removes the staging object"
+    },
+    {
+      "rule": "MCP-06",
+      "what": "the 401 challenge's scope is every scope the app's MCP tools admit, derived from the registry, not a configured value"
+    },
+    {
+      "rule": "MCP-33",
+      "what": "33a: above the direct upload threshold the command is two hops, a bodiless PUT that takes the route's 307 and then the body with the store's headers to its Location, and the network hint names the record's page as the way without egress; 33b: a direct ticket's route answers 307 to the presigned PUT without reading the body; 33c: its first resolve inspects, refuses (422 for another length, 415 for another type or a stored Content-Encoding) or adopts the object, up to 24 hours past the ticket's expiry"
+    },
+    {
+      "rule": "SEC-25",
+      "what": "the edge's third bounded exception: /<key_prefix>* on the app's host served from the store, admitting only a request the store's signature check passes"
+    },
+    {
+      "rule": "SEC-29",
+      "what": "29a: a direct ticket is spent at its first resolve, and an object stored with a Content-Encoding other than identity is refused there; a direct ticket's presigned PUT, signed for key, length, type, SHA-256 and one write, reaches only the client's HTTP requests, through the route's 307 Location and the PUT that sends the body to it, never a tool result, log line, audit row or table"
+    }
+  ]
+}

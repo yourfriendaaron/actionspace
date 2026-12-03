@@ -1,0 +1,8 @@
+{
+  "steps": [
+    {
+      "when": "an adopter that links the flow skills and sends candidate packs",
+      "do": "Nothing required: flow-ship's Candidate step 3 now removes the canary's kept directory once the packs are sent, since hc put copied them. Directories earlier candidates kept under ~/.cache/actionspace-canary can be deleted."
+    }
+  ]
+}

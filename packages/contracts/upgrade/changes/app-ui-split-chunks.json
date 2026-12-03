@@ -1,0 +1,34 @@
+{
+  "steps": [
+    {
+      "when": "an app that serves its built client under /assets/ with anything other than the capability package's uiAsset",
+      "do": "Serve chunk.<8 base32 characters>.js from the build directory as the entry is served: text/javascript, cached private and immutable, from its .br or .gz sibling by Accept-Encoding. buildAppUi now splits what the client loads with import() (Carbon's DatePicker with flatpickr, the design system's Calendar with FullCalendar) into these chunks, and a page whose server 404s them draws no date picker or calendar. An app serving /assets/ only through uiAsset needs no change."
+    }
+  ],
+  "exports": [
+    {
+      "package": "@yourfriendaaron/capability",
+      "name": "UI_ASSET_FILES",
+      "change": "changed"
+    },
+    {
+      "package": "@yourfriendaaron/capability",
+      "name": "UiAssetPaths",
+      "change": "changed"
+    }
+  ],
+  "fixtures": [
+    {
+      "what": "buildAppUi writes chunk.<hash>.js files with .br and .gz siblings beside app.<hash>.js, so a test that lists or counts the build directory's files finds more; uiAssetPaths returns preloads, the chunks to modulepreload, so a test that compares its whole result with toEqual gains that field; renderShellHtml writes a <link rel=\"modulepreload\"> per chunk the entry imports statically.",
+      "grep": "uiAssetPaths\\(|readdirSync\\(.*dist"
+    }
+  ],
+  "traps": [
+    {
+      "what": "Carbon's DatePicker and the design system's Calendar draw a placeholder (Carbon's field markup with the picker's value in its dateFormat, the calendar's loading state) until their chunk arrives, about half a second on a slow phone for one on the first screen and never for one opened after the page first goes idle. Focus and text typed in the placeholder carry over to the real picker, a whole date reaching onChange; a test of a page buildAppUi built that opens a first-screen picker's calendar waits for the picker to be live (its flatpickr calendar in the page) first. A test under vite or another bundler meets Carbon's DatePicker as it was: buildAppUi alone swaps it."
+    },
+    {
+      "what": "motion and framer-motion reach no first load through @carbon/react: no Carbon JavaScript imports them, only its type declarations. Where an app's bundle carries motion, the build's metafile names the importer, which is the app's own code or another dependency."
+    }
+  ]
+}

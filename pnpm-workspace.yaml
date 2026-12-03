@@ -1,0 +1,122 @@
+packages:
+  - "packages/*"
+
+# Running as the version package.json pins, pnpm 12 fails any command on a key
+# in this file it does not recognize, so a misspelled control is an error
+# rather than a silent no-op.
+
+# 5.3: minimum package age in MINUTES (three days). Compromised releases are
+# usually pulled within 24-48 hours. Written out because pnpm's default can
+# move in a minor release. Use minimumReleaseAgeExclude, one pinned version at
+# a time, for a patch that cannot wait.
+minimumReleaseAge: 4320
+
+# Fail rather than silently fall back to an older version nobody reviewed.
+minimumReleaseAgeStrict: true
+
+# No lifecycle script runs anywhere in the workspace, even one `allowBuilds`
+# grants, including for packages not yet listed below.
+ignoreScripts: true
+
+# 5.1: every entry is a `WF-08` decision. `true` grants a package install-time
+# code execution; `false` records a refusal. An unlisted package with a build
+# script fails the install, which is the behaviour to keep.
+#
+# !! pnpm 12 accepts onlyBuiltDependencies, neverBuiltDependencies and
+# !! ignoredBuiltDependencies without complaint but does not read them: those
+# !! keys enforce nothing. Check the pnpm major before copying a snippet.
+allowBuilds:
+  # The platform binary ships as an optional dependency; the script only
+  # re-checks it. Transitive via the test runner.
+  esbuild: false
+
+  # Both declare a `patch-package` postinstall with no patches to apply
+  # (style-dictionary's `prepare: husky install` never runs for a consumer).
+  # Transitive via the design stack.
+  "@bundled-es-modules/glob": false
+  style-dictionary: false
+
+  # Each IBM package's postinstall runs the `ibmtelemetry` collector; their
+  # dist is prebuilt. Refusing them is the first telemetry mechanism (`DSN-14`);
+  # IBM_TELEMETRY_DISABLED covers adopters whose toolchain runs postinstalls.
+  # @ibm/telemetry-js declares no postinstall: this entry is a standing
+  # refusal.
+  "@ibm/telemetry-js": false
+  "@carbon/charts": false
+  "@carbon/charts-react": false
+  "@carbon/colors": false
+  "@carbon/feature-flags": false
+  "@carbon/grid": false
+  "@carbon/icon-helpers": false
+  "@carbon/icons-react": false
+  "@carbon/layout": false
+  "@carbon/motion": false
+  "@carbon/react": false
+  "@carbon/styles": false
+  "@carbon/themes": false
+  "@carbon/type": false
+  "@carbon/utilities": false
+  "@carbon/utils-position": false
+  # Transitive via @carbon/styles. Vendored woff2 comes from
+  # `npm pack @ibm/plex` at author time, never from this install.
+  "@ibm/plex": false
+  "@ibm/plex-mono": false
+  "@ibm/plex-sans": false
+  "@ibm/plex-sans-arabic": false
+  "@ibm/plex-sans-devanagari": false
+  "@ibm/plex-sans-hebrew": false
+  "@ibm/plex-sans-thai": false
+  "@ibm/plex-sans-thai-looped": false
+  "@ibm/plex-serif": false
+
+  # The script is a node-gyp fallback; the prebuilt binding ships as an
+  # optional dependency. Where a platform lacks one: `pnpm rebuild @parcel/watcher`.
+  "@parcel/watcher": false
+
+  # The browser is provisioned explicitly by `pnpm run deps:browser`, not by
+  # an install-time download.
+  playwright: false
+
+  # Transitive via @temporalio/worker (agent-runtime). @swc/core's script
+  # only checks for the platform binary, which ships as an optional
+  # dependency; protobufjs's only warns about version mismatches. The
+  # workflow bundler runs on both without them.
+  "@swc/core": false
+  protobufjs: false
+
+# Clears a moderate audit advisory (esbuild <= 0.24.2 dev server answers any
+# origin), reached only via drizzle-kit -> @esbuild-kit/esm-loader ->
+# @esbuild-kit/core-utils -> esbuild. Not reachable (drizzle-kit never serves);
+# cleared on the director's word so adopters inherit a clean audit. The
+# `parent>child` selector keeps it narrow, and 0.25.12 is already in the tree.
+#
+# !! Confirm what applied in the `overrides:` section of pnpm-lock.yaml.
+# !! pnpm 12 does not read package.json's `pnpm` field; overrides belong here.
+overrides:
+  "@esbuild-kit/core-utils>esbuild": "^0.28.0"
+  # One TypeScript 6. The root's `typescript` key is the TS 6 wrapper
+  # (@typescript/typescript6, bin tsc6, beside TypeScript 7's tsc), which runs
+  # the real `typescript` it depends on as @typescript/old. That one is pinned
+  # to the conformance pack's exact devDependency, so the lint and the pack's
+  # own tests run one compiler. The wrapper runs on its own release line, is
+  # held to TypeScript major 6, and the pack's typescript peer range starts no
+  # higher than it, so an adopter on the wrapper gets no peer warning
+  # (packages/contracts/test/peer-floors.test.ts).
+  "@typescript/typescript6>@typescript/old": "npm:typescript@6.0.3"
+  # Clear the audit's zod (high: memory exhaustion validating oversized
+  # constrained collections), glob (moderate: unbounded brace expansion in
+  # ignore patterns) and minimatch (high: quadratic compile time; moderate:
+  # ReDoS, escape() mismatch, unbounded pattern cache) advisories.
+  # Every copy sits under dev tooling (the Storybook docgen plugin, eslint),
+  # never in a published package. The range
+  # selectors lift only the affected versions; the consumers call
+  # minimatch(), new Minimatch().match() and globSync(), which minimatch 11
+  # and glob 14 keep.
+  "zod@<4.6.6": "^4.6.7"
+  "glob@>=9.0.0 <14.0.6": "^14.0.6"
+  "minimatch@>=7.0.0 <11.0.8": "^11.0.8"
+  # Clear the audit's cross-spawn advisory (critical: command injection when
+  # spawning batch files on Windows). Its copies sit under eslint and the MCP
+  # SDK this workspace installs as a peer; 7.1 keeps the spawn() and sync()
+  # calls they make.
+  "cross-spawn@>=7.0.0 <7.1.0": "^7.1.0"

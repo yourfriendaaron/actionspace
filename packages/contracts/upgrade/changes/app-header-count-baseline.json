@@ -1,0 +1,8 @@
+{
+  "fixtures": [
+    {
+      "what": "A pixel baseline of a page whose AppHeader has a tab with a count (a tab or subTab given count, in the bar's row, the second row or the side menu below lg): the counted tab's label now sits on the same baseline as every other tab's, about 1px lower than before, and its count tag sits with its numerals on that baseline, also lower. Re-approve that baseline; a header with no counted tab does not move.",
+      "grep": "toHaveScreenshot\\(|expectNoDrift\\("
+    }
+  ]
+}

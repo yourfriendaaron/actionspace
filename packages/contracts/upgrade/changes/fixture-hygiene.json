@@ -1,0 +1,38 @@
+{
+  "steps": [
+    {
+      "when": "a repository with scripts/check",
+      "do": "Each tier now runs with a TMPDIR of its own and fails when it leaves an entry there (`check: <tier> left <n> entries in its TMPDIR: <names>`). Run each tier once after the re-copy; for each name it reports, make the test that creates that temporary directory remove it (afterAll, or a trap in a script)."
+    },
+    {
+      "when": "a repository with fixture scripts of its own (scripts/test-*.sh that no template installs)",
+      "do": "scripts/test-prime.sh holds every fixture to the prelude. Add `. \"$(dirname \"$0\")/fixture-env.sh\"` on the line after the bash re-exec. Have a case that needs a variable from the caller set it itself, or name it `TEST_*`. Read a file a case asserts on with `$(contents <file>)`, not `$(cat <file>)`. Replace a fixed `sleep <n>` with a poll on the state, or mark the line `# real time: <what passes>` when the time passing is the subject. Pick ports with `node scripts/free-port.mjs`, never from a closed `listen(0)`."
+    }
+  ],
+  "workflow_tools": [
+    {
+      "path": "templates/workflow/fixture-env.sh",
+      "what": "new: the prelude every scripts/test-*.sh sources. It re-runs the fixture under `env -i` with only the variables that say where the machine keeps things, plus every `TEST_*`. It also defines `contents <file>`, which fails the fixture when the file is missing. Install it with scripts/drift --write"
+    },
+    {
+      "path": "templates/workflow/free-port.mjs",
+      "what": "new: free ports drawn below the ephemeral range (`node scripts/free-port.mjs [count]`), and `startOnFreePort`, which starts a server again on new ports when it fails with EADDRINUSE. Install it with scripts/drift --write"
+    },
+    {
+      "path": "templates/workflow/test-prime.sh",
+      "what": "also refuses a fixture that does not source fixture-env.sh, a `$(cat` in a fixture, a fixed `sleep` at the top level of a fixture without a `# real time:` comment, and a `listen(0` in a script outside free-port.mjs unless the line says `free-port: kept`. Re-copy it (scripts/drift --write)"
+    },
+    {
+      "path": "templates/workflow/check",
+      "what": "each tier runs with a TMPDIR of its own, removed when the tier ends, and a tier that leaves an entry there fails. NODE_COMPILE_CACHE defaults to node_modules/.cache/node-compile-cache in the checkout. Re-copy check and test-check.sh (scripts/drift --write)"
+    },
+    {
+      "path": "templates/workflow/pre-commit",
+      "what": "refuses a staged change that turns a tracked symbolic link into a file (what `sed -i` leaves), and names the link's target to move the edit onto. Re-copy it (scripts/drift --write)"
+    },
+    {
+      "path": "templates/workflow/test-pass-browser.sh",
+      "what": "the browser's port comes from free-port.mjs. Every templated test-*.sh sources fixture-env.sh and reads asserted files with `contents`. Re-copy them (scripts/drift --write)"
+    }
+  ]
+}

@@ -1,0 +1,8 @@
+{
+  "workflow_tools": [
+    {
+      "path": "templates/workflow/check",
+      "what": "a wall budget (`<n>w`) is multiplied by the 1-minute load average over the hardware threads when that is above 1, so a busy machine no longer refuses a landing for wall time its load added; the refusal names the stretch; a CPU budget is unchanged; re-copy it (scripts/drift --write)"
+    }
+  ]
+}

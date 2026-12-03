@@ -1,0 +1,12 @@
+{
+  "workflow_tools": [
+    {
+      "path": "templates/workflow/check",
+      "what": "a tier that fails keeps its whole output, stdout and stderr, at <git-common-dir>/check/<tier>.failed.log (its last five failures, the older as <tier>.failed.<1-4>.log), and its `failed at tree` line ends `; its whole log: <path>`, so a filtered caller or a pruned worktree loses nothing; a run on a terminal keeps no copy; re-copy it (scripts/drift --write)"
+    },
+    {
+      "path": "templates/workflow/test-check.sh",
+      "what": "asserts a failed tier's kept log, its stdout and stderr, and the last five kept; re-copy it"
+    }
+  ]
+}

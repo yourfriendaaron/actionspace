@@ -1,0 +1,116 @@
+{
+  "steps": [
+    {
+      "when": "every kernel",
+      "do": "Deploy in the usual order: migrate, then reconcile, then the new release. migrateKernel applies 0026_signing_key_revoked.sql, which adds the signing key's revoked status and its revoked_at; reconcile gives the kernel.admin role the two new scopes, kernel:signing_key.read and kernel:signing_key.rotate. Until reconcile runs, the kill switch page says the signing keys could not be read and offers no rotation."
+    },
+    {
+      "when": "a kernel that commits a capability snapshot",
+      "do": "Regenerate it. It gains list_signing_keys, rotate_signing_key (confirmed_by app, closed to agents, surfaces ui, rest and cli) and remove_all_access (confirmed_by app, closed to agents, surfaces ui and rest), and list_authorization and read_person_authorization each return access_version and kernel_roles on every person."
+    },
+    {
+      "when": "a composition that declares the kernel areas itself instead of calling declareKernelCapabilities",
+      "do": "Call declareSigningKeyCapabilities({ signingKeys: stores.signingKeys }, registry) from @yourfriendaaron/kernel/capabilities/signing-keys/signing-keys, right after declareFreezeCapability. Without it the snapshot never gains list_signing_keys or rotate_signing_key and the kill switch page offers no rotation."
+    },
+    {
+      "when": "a composition that wires the operator commands",
+      "do": "Add rotate-signing-key beside revoke-service-principal: its entry calls rotateSigningKeyRun({ compromised }) from @yourfriendaaron/kernel/commands/rotate-signing-key under runMain, compromised from a --compromised flag. It reads the active key and rotates it as operator:cold-start; with --compromised every previous key is revoked and leaves the JWKS at once. Run it only when no kernel administrator can reach the kill switch page."
+    },
+    {
+      "when": "code that calls AccessStore.listGrants itself",
+      "do": "It returns the kernel app's grants too. Filter by app where only the plane apps' grants are wanted."
+    },
+    {
+      "when": "every app that verifies kernel tokens",
+      "do": "Nothing to change. The verifier trusts a cached JWKS for at most five minutes and still refetches on an unknown key id, so a compromised rotation stops every app trusting the revoked keys within five minutes. Refresh tokens are untouched by a rotation."
+    }
+  ],
+  "exports": [
+    {
+      "package": "@yourfriendaaron/kernel",
+      "name": "runRotateSigningKey, rotateSigningKeyRun (./commands/rotate-signing-key)",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/kernel",
+      "name": "declareSigningKeyCapabilities (./capabilities/signing-keys/signing-keys)",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/kernel",
+      "name": "readSigningKeys, rotateSigningKey (./domain/signing-keys)",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/kernel",
+      "name": "removeAllAccess, ACCESS_REMOVED_REASON (./domain/authorization)",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/kernel",
+      "name": "RefreshTokenStore.revokeSubjectFamilies, AccessStore.lockPerson, AccessStore.lockAddress, SigningKeyStore.lockRotation, SIGNING_KEY_ROTATION_LOCK (./db/identity)",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/kernel",
+      "name": "AccessStore.listGrants (./db/identity)",
+      "change": "changed"
+    },
+    {
+      "package": "@yourfriendaaron/kernel",
+      "name": "KERNEL_SCOPES.SIGNING_KEY_READ, KERNEL_SCOPES.SIGNING_KEY_ROTATE (./identity/scopes)",
+      "change": "added"
+    }
+  ],
+  "fixtures": [
+    {
+      "what": "A test that asserts the whole person list_authorization or read_person_authorization returns now sees access_version and kernel_roles on each person. Add it to the expected object, or match with toMatchObject.",
+      "grep": "list_authorization|read_person_authorization"
+    },
+    {
+      "what": "A hand-written RefreshTokenStore, AccessStore or SigningKeyStore no longer satisfies its interface: add revokeSubjectFamilies to the refresh-token fake, lockPerson and lockAddress to the access fake, and lockRotation to the signing-key fake.",
+      "grep": "RefreshTokenStore|AccessStore|SigningKeyStore"
+    },
+    {
+      "what": "A list of tokenless audit actions gains (operator:cold-start, kernel.rotate_signing_key).",
+      "grep": "TOKENLESS|tokenless"
+    },
+    {
+      "what": "A test asserting every kernel capability is confirmed_by none now sees app on remove_all_access and rotate_signing_key, and a surface-omission table sees confirmed_by_app on their closed mcp, job and cli cells.",
+      "grep": "confirmed_by|confirmed_by_app"
+    },
+    {
+      "what": "A kill switch page harness sees a third read, list_signing_keys, and a route list sees two new form posts: /admin/authorization/remove-all-access and /admin/kill-switch/rotate-signing-key.",
+      "grep": "kill-switch|remove-all-access"
+    },
+    {
+      "what": "A pinned list or count of the kernel migrations sees 0026_signing_key_revoked.sql.",
+      "grep": "0025_|migrations"
+    },
+    {
+      "what": "A mirrored scope list, ceiling or kernel.admin scope set gains kernel:signing_key.read and kernel:signing_key.rotate, and an entry-point or issuer-check list gains the rotate-signing-key command when the composition wires it.",
+      "grep": "kernel:freeze|kernel.admin|commands/"
+    }
+  ],
+  "rule_meanings": [
+    {
+      "rule": "JWT-06",
+      "what": "a verifier caches the kernel's JWKS for at most 5 minutes instead of an hour, so a revoked signing key stops verifying within 5 minutes; it still re-fetches on an unknown key id"
+    }
+  ],
+  "migrations": [
+    {
+      "package": "@yourfriendaaron/kernel",
+      "files": [
+        "0026_signing_key_revoked.sql"
+      ],
+      "grants": "applies with the kernel's own migrations; no role grant changes"
+    }
+  ],
+  "log_events": [
+    {
+      "event": "signing_key_rotated",
+      "change": "added"
+    }
+  ]
+}

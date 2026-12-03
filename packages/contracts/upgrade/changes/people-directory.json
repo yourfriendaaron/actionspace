@@ -1,0 +1,34 @@
+{
+  "steps": [
+    {
+      "when": "every kernel",
+      "do": "Run the kernel migrations as usual: 0025_access_invite_name.sql adds a nullable display_name to kernel.access_invite, which the existing table grants already cover, so no role grant changes. declareKernelCapabilities now declares search_people_directory: regenerate the kernel's capability snapshot. invite_user takes an optional display_name and list_authorization and read_person_authorization return one on an invite that has it; an invite made without one is unchanged."
+    },
+    {
+      "when": "a kernel whose README records, under CAP-15, the surfaces each capability leaves out",
+      "do": "Record the new capability there, or source-reach's surface check fails: search_people_directory declares ui only (its rest binding GET /v1/authorization/directory is the admin route's record, not mounted), so it leaves out cli, job and mcp, as a CAP-15 (d) record such as \"- `search_people_directory` leaves out `cli`, `job`, `mcp` (CAP-15 (d) no caller on those surfaces: only the Authorization page's invite field reads it).\""
+    },
+    {
+      "when": "a kernel that wants the invite field to suggest people by name",
+      "do": "Pass configureKernelSurfaces({ peopleDirectory: { provider, search } }) with a PeopleDirectory from @yourfriendaaron/kernel/domain/people-directory: provider is a fixed name for connector_call_failed, and search(text, { limit, signal }) asks your identity provider's directory for people matching part of a name and answers { name, address } entries, through your own service integration (CONN-12) and its credential. Honour signal: the kernel stops waiting after three seconds and the field degrades to a plain address box. The kernel keeps at most ten, only on inviteEmailDomain, lowercased; the page then sends connect-src 'self' and serves its script at /admin/authorization/directory.js. Left unset, nothing changes: the field is a plain address box."
+    }
+  ],
+  "exports": [
+    { "package": "@yourfriendaaron/kernel", "name": "PeopleDirectory, PeopleDirectoryEntry, searchPeopleDirectory, directoryEntries, personName, DIRECTORY_SEARCH_LIMIT, DIRECTORY_TIMEOUT_MS, PERSON_NAME_MAX (./domain/people-directory)", "change": "added" },
+    { "package": "@yourfriendaaron/kernel", "name": "PeopleDirectory, PeopleDirectoryEntry (./identity/people-directory), the seam the domain module re-exports", "change": "added" },
+    { "package": "@yourfriendaaron/kernel", "name": "DIRECTORY_SEARCH_PATH, DIRECTORY_SCRIPT_PATH (./surfaces/authorization-page)", "change": "added" },
+    { "package": "@yourfriendaaron/kernel", "name": "mountPeopleDirectory (./surfaces/people-directory-admin)", "change": "added" },
+    { "package": "@yourfriendaaron/kernel", "name": "PEOPLE_DIRECTORY_SCRIPT (./surfaces/people-directory-script)", "change": "added" },
+    { "package": "@yourfriendaaron/kernel", "name": "KernelSurfacesConfig.peopleDirectory, KernelCapabilityOptions.peopleDirectory, AuthorizationAdminDeps.peopleDirectory, AuthorizationPageInput.peopleDirectory and inviteName, AccessInviteRow.displayName (optional)", "change": "added" }
+  ],
+  "fixtures": [
+    {
+      "what": "A fake kernel database that matches the access_invite SQL by its text now sees display_name in its INSERT, RETURNING and SELECT column lists. Answer with display_name null, or leave it out.",
+      "grep": "kernel.access_invite"
+    },
+    {
+      "what": "A test that lists the kernel's applied migrations now sees 0025_access_invite_name.sql after 0024_access_invites.sql.",
+      "grep": "0024_access_invites.sql"
+    }
+  ]
+}

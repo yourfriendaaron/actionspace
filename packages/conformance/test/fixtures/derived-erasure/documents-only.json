@@ -1,0 +1,42 @@
+[
+  {
+    "name": "draft_letter",
+    "resource_type": "learn.firm",
+    "side_effects": [
+      "write"
+    ],
+    "erases_derived": null,
+    "derived_erasure": null,
+    "derived_types": [
+      {
+        "resource_type": "learn.letter",
+        "domain": "learn",
+        "data_class": "internal",
+        "source_types": [
+          "learn.firm"
+        ],
+        "generated_document": true
+      }
+    ]
+  },
+  {
+    "name": "erase_letter",
+    "resource_type": "learn.letter",
+    "side_effects": [
+      "destructive"
+    ],
+    "erases_derived": null,
+    "derived_erasure": null,
+    "derived_types": [
+      {
+        "resource_type": "learn.letter",
+        "domain": "learn",
+        "data_class": "internal",
+        "source_types": [
+          "learn.firm"
+        ],
+        "generated_document": true
+      }
+    ]
+  }
+]

@@ -1,0 +1,29 @@
+{
+  "exports": [
+    {
+      "package": "@yourfriendaaron/design-system",
+      "name": "useHoldReload (./live)",
+      "change": "added"
+    }
+  ],
+  "steps": [
+    {
+      "when": "an app that runs an upload, an agent turn, a sign-in redirect or anything else a page reload would break",
+      "do": "Call holdReload(reason) on the live client (useHoldReload() under LiveProvider) when it starts and the release it returns when it ends, so a waiting build reload goes after it, as packages/design-system/GUIDE.md \"`./live`: the data-layer seam\" shows. A write through the client's fetch, or a TanStack Query mutation, already holds it."
+    },
+    {
+      "when": "an app mounted with mountApp that drives the live layer",
+      "do": "Pass the live client's fetch as mountApp({ fetch: live.fetch }), so browserApiClient's calls carry Actionspace-Client-Build and Actionspace-Client-Compat and the layer sees the app's writes."
+    },
+    {
+      "when": "an app whose query keys or resourceTypes name a type without its domain (\"invoices\")",
+      "do": "Name each as list_changes does, <domain>.<resource> (\"billing.invoices\"): a bare name is refused by the change read and never invalidates."
+    }
+  ],
+  "rule_meanings": [
+    {
+      "rule": "DSN-20",
+      "what": "a failed poll waits a full-jitter draw up to its capped backoff, and Retry-After is waited out only up to the same cap"
+    }
+  ]
+}

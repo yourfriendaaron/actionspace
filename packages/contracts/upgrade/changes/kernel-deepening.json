@@ -1,0 +1,38 @@
+{
+  "steps": [
+    {
+      "when": "a kernel host whose own roles or tooling write the kernel's control or notification tables outside the kernel's code",
+      "do": "The kernel's runtime role now holds UPDATE on budget_spend, budget_spend_micro, idempotency_key, notifications and preferences, and INSERT on notifications, by runtime-pg's columns alone (DATA-05); 0022 revokes the whole-table grants from every role but the tables' owner. Grant a host role of its own only the columns its writes name."
+    },
+    {
+      "when": "a kernel host whose service principal rows were written outside create_service_principal or the reconcile",
+      "do": "A machine's own token (client credentials, a cloud agent's own) now mints only scopes KernelIdentity.machineMayHold admits: in the vocabulary, not human-only, not kernel admin-only. Remove any other scope from such a row, or its mint fails closed."
+    }
+  ],
+  "migrations": [
+    {
+      "package": "@yourfriendaaron/kernel",
+      "files": [
+        "0022_control_table_grants.sql"
+      ],
+      "grants": "applies with the kernel's own migrations and role split"
+    }
+  ],
+  "exports": [
+    {
+      "package": "@yourfriendaaron/kernel",
+      "name": "callerApp, serviceApp, createServiceBindings, ServiceBindings (domain/caller-app)",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/kernel",
+      "name": "KernelIdentity.capability, KernelIdentity.machineMayHold, KernelIdentity.displayScopes (identity/policy)",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/kernel",
+      "name": "exchangeOnEnvelope, presentsRecord, EnvelopeExchange, EnvelopeExchangeDeps (protocol/envelope-exchange)",
+      "change": "added"
+    }
+  ]
+}

@@ -1,0 +1,1 @@
+{ "none": "WF_PROMOTE_ADOPTERS is read only by actionspace's own scripts/downstream and promote.yml; an adopter's workflow.conf and tiers are unchanged." }

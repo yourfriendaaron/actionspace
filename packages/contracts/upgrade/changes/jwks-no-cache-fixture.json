@@ -1,0 +1,8 @@
+{
+  "fixtures": [
+    {
+      "what": "Since 10.9.0, /jwks.json answers Cache-Control: no-cache instead of public, max-age=300. A test that still expects max-age on that response fails: expect no-cache instead.",
+      "grep": "max-age=300|[\"']max-age[\"']"
+    }
+  ]
+}

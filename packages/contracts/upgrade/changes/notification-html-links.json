@@ -1,0 +1,42 @@
+{
+  "steps": [
+    {
+      "when": "every app",
+      "do": "Nothing to change: a notification kind that declares neither routes nor render_html renders and sends exactly as before."
+    },
+    {
+      "when": "an app whose notification lists several records, such as a digest",
+      "do": "Declare routes on the kind ({ candidate: \"/candidates/{id}\", to_dos: \"/to-dos\" }), and in render return text as parts, placing { route, id } where each record's bare URL belongs, or { route } for a fixed route with no {id}; id must be an id-shaped string the parameters carry. Add render_html returning blocks (heading, paragraph, list, table, button; inline strong, em and { route, id, label } links); the package writes the HTML, escapes every value and ends it with the record link. Up to 50 route-built links and 100 KB of HTML; past either the row is quarantined with reason links_over_cap or html_over_cap. The text part with its links is held to 100 KB too, refused as text_invalid."
+    },
+    {
+      "when": "an app with its own message provider adapter",
+      "do": "Send message.html as the HTML part (text/html; charset=utf-8) when it is present, beside message.text as the plain-text part (text/plain; charset=utf-8)."
+    }
+  ],
+  "exports": [
+    { "package": "@yourfriendaaron/capability", "name": "NOTIFICATION_HTML_MAX_BYTES, NOTIFICATION_LINKS_MAX, NotificationHtmlBlock, NotificationInline, NotificationInlines, NotificationLink", "change": "added" },
+    { "package": "@yourfriendaaron/capability", "name": "NotificationKind.routes, NotificationKind.render_html, OutboundMessage.html, RenderedNotification.html, RenderedNotification.links", "change": "added" },
+    { "package": "@yourfriendaaron/capability", "name": "NotificationBody.text (now a string or parts holding route-built links), NotificationRenderRefusal (adds html_invalid, html_over_cap, links_over_cap)", "change": "changed" },
+    { "package": "@yourfriendaaron/capability", "name": "CapturedMessage.links (./testing)", "change": "added" }
+  ],
+  "fixtures": [
+    {
+      "what": "A test that asserts a capture provider call with toEqual on the whole call now sees its links field: compare call.message instead, or add links.",
+      "grep": "provider.calls"
+    }
+  ],
+  "rule_meanings": [
+    {
+      "rule": "NTF-02",
+      "what": "a kind's renderer may also return an HTML body and links built under NTF-04 and NTF-05"
+    },
+    {
+      "rule": "NTF-04",
+      "what": "a body may carry an HTML part the package builds through its element allowlist with inline styles and every value escaped, at most 100 KB, held to the plain text's checks"
+    },
+    {
+      "rule": "NTF-05",
+      "what": "a body may carry up to 50 links beside the record link, each the origin, a route template the kind declares and, where the template takes one, a record id its parameters carry, with no token"
+    }
+  ]
+}

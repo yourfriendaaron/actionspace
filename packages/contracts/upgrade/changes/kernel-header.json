@@ -1,0 +1,14 @@
+{
+  "steps": [
+    {
+      "when": "every adopter that runs the kernel or wears AppHeader",
+      "do": "Nothing is required. AppHeader's tab takes an optional countLabel, the words a screen reader hears after the count (\"waiting\"), and its logo is now also inverted under a root marked data-theme=\"system\" while the device prefers dark, so a page whose theme follows the device needs no rule of its own. Every kernel page now wears the design system's AppHeader: the admin pages show their pages as tabs with a gear and Sign out, the pages outside admin show the brand bar alone, and the theme choice moved from the header to /admin/settings. Recompile and serve admin.css from the new @yourfriendaaron/kernel/admin.scss as before. Optionally set configureKernelSurfaces' shortName (the name outside admin; default \"os\") and assets.logo (a file URL to a committed SVG with a viewBox, served before sign-in at /logo-<hash>.svg and drawn 16 px high)."
+    }
+  ],
+  "fixtures": [
+    {
+      "what": "The admin header is the design system's AppHeader with no side navigation, so a kernel admin screenshot baseline moves and is re-taken; the theme buttons (group \"Theme\") are on /admin/settings, reached by the header's gear, not in the header.",
+      "grep": "expectNoDrift\\(admin|name: \"Theme\""
+    }
+  ]
+}

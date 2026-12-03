@@ -1,0 +1,12 @@
+{
+  "steps": [
+    {
+      "when": "an app or kernel composition that renders AppHeader with its page in a main element",
+      "do": "Nothing required. A Carbon menu scrolled under the sticky header now draws below it: styles.scss makes main its own stacking context while it holds no open Carbon modal, and sets the body's Carbon menus (a MenuButton's) and flatpickr calendars (a DatePicker's) to Carbon's floating level while no modal or aria-modal dialog is open and no header control is expanded. An open Carbon modal inside main still draws above the header, its own menus above it. AppHeader's bar is Carbon's floating-menu container, so an OverflowMenu in actions opens inside the header, above its second tab row. Delete a local override that did the same."
+    },
+    {
+      "when": "an app that renders a fixed layer meant to draw over AppHeader, such as a toast region, inside main",
+      "do": "Render it outside main, beside AppHeader: inside main it now stacks below the header whatever its z-index."
+    }
+  ]
+}

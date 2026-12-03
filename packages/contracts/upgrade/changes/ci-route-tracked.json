@@ -1,0 +1,12 @@
+{
+  "workflow_tools": [
+    {
+      "path": "templates/workflow/ci-route",
+      "what": "scripts/ci-route, with its `fixtures` and `semver` modes, and scripts/test-ci-route.sh are templates in the drift manifest; a copy that lacks the modes or has diverged is brought current by the adopter's next scripts/drift --write"
+    },
+    {
+      "path": "templates/workflow/test-ci-route.sh",
+      "what": "the fixtures for scripts/ci-route, which the adopter's next scripts/drift --write installs beside it"
+    }
+  ]
+}

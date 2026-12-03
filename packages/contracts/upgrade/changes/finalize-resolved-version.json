@@ -1,0 +1,8 @@
+{
+  "steps": [
+    {
+      "when": "an adopter that pins @yourfriendaaron packages through pnpm overrides, such as vendored file: tarballs",
+      "do": "Adopt each stable through your own bump (the adopt skill): scripts/adopter-gate --finalize now refuses, naming the package and the version it resolved, when an override keeps a re-pinned package off the stable, instead of staging tiers that passed on the old release."
+    }
+  ]
+}

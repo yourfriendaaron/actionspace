@@ -1,0 +1,14 @@
+{
+  "steps": [
+    {
+      "when": "an app that copied templates/session-gate.ts at 8.9.0",
+      "do": "Copy templates/session-gate.ts again. The 8.9.0 copy gates before any answer has said when the session is due, so every own-origin call waits on whichever call went first, with no bound and without reading its own abort signal: a held or slow first call (a long poll, a stream) freezes the page. The new copy gates only once an answer said the session is due (the document load refreshes a due session itself), a waiting call goes as soon as its own signal aborts, and no call waits more than LEADER_WAIT_MS (4 s, inside the kernel's overlap window) on the one that went alone. gateSessionFetch's optional arguments are now one options object ({ now, origin, waitMs }); a call that passes only the fetch needs no change."
+    }
+  ],
+  "workflow_tools": [
+    {
+      "path": "templates/session-gate.ts",
+      "what": "changed: no gate before the first answer, a waiter honours its own signal, and a waiter holds at most LEADER_WAIT_MS; the optional arguments are one options object"
+    }
+  ]
+}

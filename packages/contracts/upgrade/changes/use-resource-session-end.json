@@ -1,0 +1,27 @@
+{
+  "exports": [
+    {
+      "package": "@yourfriendaaron/design-system",
+      "name": "ApiClient (./app)",
+      "change": "changed"
+    },
+    {
+      "package": "@yourfriendaaron/design-system",
+      "name": "AppHeader",
+      "change": "changed"
+    },
+    {
+      "package": "@yourfriendaaron/design-system",
+      "name": "LiveQueryClient (./live)",
+      "change": "changed"
+    }
+  ],
+  "traps": [
+    {
+      "what": "Keyed useResource answers never outlive the session: a 401 to the API client or the live change read, or AppHeader's Sign out submitted, drops them and aborts their loads in every tab of the origin (BroadcastChannel), and the other tabs' mounted keyed readers read again, so a read under the ended session goes to sign-in. A sign-out form of the app's own, not AppHeader's, does not tell the other tabs; those empty on their change read's 401. The live layer's query cache is emptied too, through LiveQueryClient's optional removeQueries() (TanStack Query's QueryClient has it); an app's own slice without it has every query invalidated, which shows the old answers until the reads settle, so add removeQueries to it."
+    },
+    {
+      "what": "A useResource key, prefetchResource key or invalidates prefix holding a part that is no JSON value (undefined, a function, NaN, Infinity, a Map, a Date or any object with its own toJSON, an object property set to undefined) now throws DesignSystemRefusal instead of sharing an answer with another key; a write's invalidates is refused before the request is sent."
+    }
+  ]
+}

@@ -1,0 +1,8 @@
+{
+  "rule_meanings": [
+    {
+      "rule": "WF-29",
+      "what": "the semver gate checks shipped migrations, peer majors and removed packages only; a break to a published type is caught by the canary's typecheck against the packs and by each adopter's typecheck when it adopts the pinned release, and semver-gate.json is gone"
+    }
+  ]
+}

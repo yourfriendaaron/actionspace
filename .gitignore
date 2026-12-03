@@ -1,0 +1,68 @@
+.DS_Store
+.claude/settings.local.json
+.orca
+.omo
+
+# Local credentials.
+.env
+
+# Local working notes: one machine's work, nothing an adopter inherits. No
+# trailing slash: in a worktree it is a symlink, which a slash would not match.
+.local
+
+# Agent worktrees: `.worktrees/<name>` and Claude Code's.
+.worktrees
+.claude/worktrees
+
+# pi subagent runtime state; .pi itself stays tracked and reviewed.
+.pi/subagents
+
+# Build output and resolver state. The lockfile stays tracked: a frozen install
+# needs it (contracts/guides/agent-environment.md "Installs are lockfile-frozen,
+# with hash verification").
+node_modules
+dist
+*.tsbuildinfo
+
+# Storybook static build (`pnpm run storybook:build`).
+storybook-static
+
+# Playwright output from the pixel check (`pnpm run test:visual`). The
+# baselines under `baselines/` and `test/visual/__screenshots__/` stay tracked.
+test-results
+playwright-report
+blob-report
+
+# Playwright MCP browser output: page snapshots of one machine's browsing.
+.playwright-mcp
+
+# Vitest output (attachments, default reporter output files).
+.vitest
+
+# The live tier's JSON report; kept after a refusal as the evidence, never committed.
+.live-report.json
+
+# Beads / Dolt files (added by bd init)
+.dolt/
+*.db
+.beads-credential-key
+.beads/proxieddb/
+# bd writes the clone's own remote URL here as sync.remote; tracked, it would
+# point every copy of this repository at this one's beads.
+.beads/config.yaml
+*.gate.lock*
+
+# Doctrine copied into @yourfriendaaron/contracts by the publish job; the
+# tracked doctrine is the root contracts/ and templates/.
+packages/contracts/contracts
+packages/contracts/templates
+
+# Upgrade manifests the publish job builds from upgrade/changes/
+# (`upgrade-manifest build`); the change files are tracked.
+packages/contracts/upgrade/*.json
+
+# Routing derived from the contract headers by `pnpm run routing`: the pointer
+# index AGENTS.md includes, and the id-plus-path text conformance messages cite.
+# `pnpm run build` writes the enforcement table beside the index.
+.actionspace
+packages/conformance/src/rule-cites.generated.ts

@@ -1,0 +1,8 @@
+{
+  "steps": [
+    {
+      "when": "every adopter",
+      "do": "Link the adopt skill from the installed package beside the flow- skills (templates/skills/README.md \"Install\"): for d in \"$t\"/flow-* \"$t\"/adopt; do ln -s \"../../$d\" \"<skills-dir>/${d##*/}\"; done. The next bump then runs through it."
+    }
+  ]
+}

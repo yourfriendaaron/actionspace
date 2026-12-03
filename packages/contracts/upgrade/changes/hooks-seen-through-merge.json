@@ -1,0 +1,22 @@
+{
+  "workflow_tools": [
+    {
+      "path": "templates/workflow/pre-merge-commit",
+      "what": "a new hook: a merge commit runs the pre-commit hook over the merged change, as a commit does; copy it to .githooks/pre-merge-commit (scripts/drift --write)"
+    },
+    {
+      "path": "templates/workflow/test-commit-msg.sh",
+      "what": "covers a commit whose trailer a rebase or cherry-pick left stale: a merge of it made without the hooks fails the range, and one made through them passes; re-copy it (scripts/drift --write)"
+    },
+    {
+      "path": "templates/workflow/README.md",
+      "what": "lists pre-merge-commit beside commit-msg; re-copy it (scripts/drift --write)"
+    }
+  ],
+  "steps": [
+    {
+      "when": "a pull request that pr-guards' hooks-seen refused for a commit whose Hooks-Seen trailer names another tree, because a rebase or cherry-pick rewrote it",
+      "do": "checkHooksSeen accepts a commit that a merge made through the hooks brings in: a merge whose first parent's history has the commit-msg hook and whose own Hooks-Seen trailer is its own tree. Bring the commit in with git merge --no-ff through the hooks, as scripts/land merges a task branch, or commit it again on its task branch; history needs no rewrite."
+    }
+  ]
+}

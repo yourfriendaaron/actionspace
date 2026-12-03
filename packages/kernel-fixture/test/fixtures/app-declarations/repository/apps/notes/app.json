@@ -1,0 +1,9 @@
+{
+  "name": "notes",
+  "kind": "app",
+  "label": "Notes",
+  "local": { "port": 4102, "stack": "dev/stack.js" },
+  "production": { "origin": "https://notes.acme.example", "deploy": true },
+  "agent": { "path": "/mcp", "connector": { "redirectUris": { "production": ["https://claude.ai/api/mcp/auth_callback"] } } },
+  "database": "notes"
+}

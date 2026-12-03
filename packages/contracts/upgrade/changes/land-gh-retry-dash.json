@@ -1,0 +1,8 @@
+{
+  "workflow_tools": [
+    {
+      "path": "templates/workflow/land",
+      "what": "the gh wrapper tests its call instead of reading $? after a bare one: dash (Debian and Ubuntu's sh, so every ubuntu runner) keeps set -e on inside a command substitution its caller tests, so a call the forge refused for its rate limit ended the run instead of waiting for the reset and running again. The touched-fixture selector returns 0 when the last changed path is a tool with no sibling fixture, where a staging run ended silently at check. A run that ends non-zero without a STOPPED line now says the phase it died in, so an error set -e catches is never a silent exit; re-copy land (scripts/drift --write)"
+    }
+  ]
+}

@@ -1,0 +1,13 @@
+{
+  "exports": [{ "package": "@yourfriendaaron/design-system", "name": "Toast", "change": "changed" }],
+  "steps": [
+    {
+      "when": "an app with a test that reads the announcer's text for a Toast with an action, such as the calendar's Undo toast",
+      "do": "Expect the message followed by \" Action available: <label>.\", with a full stop added to a title that has none: \"Moved Standup to Tuesday 9:45 AM. Action available: Undo.\"."
+    },
+    {
+      "when": "an app that announces a Toast's action itself through useAnnounce",
+      "do": "Delete that call: the toast now names its action in its own announcement, and a second call would be read twice."
+    }
+  ]
+}

@@ -1,0 +1,8 @@
+{
+  "workflow_tools": [
+    {
+      "path": "templates/workflow/land",
+      "what": "a task branch cut from the landing branch while it held other staged tasks, which then merged without it, now lands instead of stopping as 'landed in #<n> and has commits since': a branch landed in a pull request only when that pull request merged it by name. Re-copy land and test-land.sh (scripts/drift --write)"
+    }
+  ]
+}

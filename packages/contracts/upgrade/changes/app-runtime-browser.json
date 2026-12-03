@@ -1,0 +1,26 @@
+{
+  "exports": [
+    { "package": "@yourfriendaaron/design-system", "name": "gateSessionFetch, SESSION_DUE_HEADER, LEADER_WAIT_MS, GateOptions (./app)", "change": "added" },
+    { "package": "@yourfriendaaron/design-system", "name": "createApiClient, browserApiClient, ApiError, SignInRedirect, REQUEST_DEADLINE_MS, UPLOAD_DEADLINE_MS, SIGN_OUT_PATH, ApiClient, ApiClientDeps, ApiLocation, HttpMethod, ProblemFieldError, RequestOptions (./app)", "change": "added" },
+    { "package": "@yourfriendaaron/design-system", "name": "Router, matchPath, matchRoute, navigate, useLocation, interceptedPath, interceptLinks, MAIN_CONTENT_ID, RouteDefinition, RouteParams, RouterLocation, RouterProps (./app)", "change": "added" },
+    { "package": "@yourfriendaaron/design-system", "name": "useBelowMd, useBelowLg, BELOW_MD_QUERY, BELOW_LG_QUERY (./app)", "change": "added" },
+    { "package": "@yourfriendaaron/design-system", "name": "LoadingState, EmptyState, ForbiddenState, NotFoundState, ErrorState, AppStatesProvider, useResource, AppStatesProviderProps, AppStatesWords, Resource, ResourceState (./app)", "change": "added" },
+    { "package": "@yourfriendaaron/design-system", "name": "teamDate, startOfTeamDay, addCalendarDays, mondayOf (./app)", "change": "added" },
+    { "package": "@yourfriendaaron/design-system", "name": "mountApp, readShellRoot, MountAppOptions, ShellRoot, ShellRootElement (./app)", "change": "added" },
+    { "package": "@yourfriendaaron/design-system", "name": "buildAppUi, BuildAppUiOptions (./build)", "change": "added" }
+  ],
+  "steps": [
+    {
+      "when": "an app holding a copy of templates/session-gate.ts",
+      "do": "Import gateSessionFetch from @yourfriendaaron/design-system/app and delete the copy; templates/session-gate.ts is no longer shipped. An app whose API client is a copy of the one browserApiClient builds takes browserApiClient instead and wraps nothing itself."
+    },
+    {
+      "when": "an app holding its own copy of the client runtime under ui/ (an API client, a History-API router, screen states with useResource, breakpoint hooks, team-zone day helpers, a main.tsx that mounts into #root)",
+      "do": "Import each from @yourfriendaaron/design-system/app and delete the copy: the client's api() becomes browserApiClient(); an app's route entry extends RouteDefinition and passes through Router<R> and matchRoute<R>; the states' app words go to one AppStatesProvider (deniedDetail, home, refusalSentence over the app's own refusals); teamDate and startOfTeamDay take the app's zone as their second argument, bound in a few lines beside its TEAM_TIME_ZONE; main.tsx becomes mountApp({ productName, timeZone, render }), with theme: () => <its theme hook's answer> where the app picks its theme (a device-theme hook). A link to /auth/..., /v1/... or /assets/... and an SVG link load natively, and a 2xx answer whose body is not JSON rejects with ApiError bad_gateway_upstream. The router's navigation event is actionspace:navigate: a test or a listener naming the app's own event name changes to it."
+    },
+    {
+      "when": "an app with a tools/build-ui.ts copied from another app (esbuild plus sass into dist/ui/)",
+      "do": "Make it a call to buildAppUi from @yourfriendaaron/design-system/build, passing appDir and, where it builds elsewhere, outDir; keep its own CLI and log line. Keep esbuild installed in the app: it is an optional peer of the design system that buildAppUi loads from the app. An app that draws no MetricChart passes charts: false. outDir is replaced whole once the build succeeds, and may not be the app's directory or hold it."
+    }
+  ]
+}

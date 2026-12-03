@@ -1,0 +1,12 @@
+{
+  "workflow_tools": [
+    {
+      "path": "templates/workflow/land",
+      "what": "the run's times file (<git-common-dir>/land/<name>/times) is a history, one line a run, `<steps> <tree> <epoch>`, kept to its last 200 lines, so a ship loop's step times compare run by run; a script that read the file's one line reads its last; re-copy it (scripts/drift --write)"
+    },
+    {
+      "path": "templates/workflow/test-land.sh",
+      "what": "asserts the times file's history: a run appends its own line, keeps the earlier runs' lines and drops the oldest past 200; re-copy it"
+    }
+  ]
+}

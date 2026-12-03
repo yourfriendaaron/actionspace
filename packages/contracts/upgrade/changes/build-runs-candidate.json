@@ -1,0 +1,8 @@
+{
+  "steps": [
+    {
+      "when": "every adopter",
+      "do": "Nothing to change where the flow skills are linked from the installed package; re-copy templates/skills/flow-build/SKILL.md where it is copied. flow-build's Next now sends work that answers an adopter's ask through flow-ship's Candidate before Stage."
+    }
+  ]
+}

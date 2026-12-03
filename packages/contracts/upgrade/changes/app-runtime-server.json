@@ -1,0 +1,21 @@
+{
+  "exports": [
+    { "package": "@yourfriendaaron/capability", "name": "listen, ListenOptions, ListeningServer (./node-server)", "change": "added" },
+    { "package": "@yourfriendaaron/capability", "name": "renderShellHtml, escapeHtml, UI_ASSET_FILES, uiAssetContentType, uiDistDir, ShellOptions, UiAssetFile (./ui-shell)", "change": "added" },
+    { "package": "@yourfriendaaron/capability", "name": "isMachineCaller, requireMachineCaller, MachineCaller", "change": "added" }
+  ],
+  "steps": [
+    {
+      "when": "an app holds its own copy of the listener that carries Node requests to its Hono app (a `listen` with a body cap)",
+      "do": "Import `listen` and `ListeningServer` from `@yourfriendaaron/capability/node-server`, delete the copy, and pass `maxBodyBytes` (the host's cap), `typeBaseUri` and, for the 500's operator line, `logger`. `tls` is optional: absent, it serves plain HTTP. A body over the cap is a `payload_too_large` 413 that closes the connection, and a Host header that is not a host is a `bad_request` 400 with no operator line: a test asserting another status for either changes to these. The app receives the request alone, with no Hono env."
+    },
+    {
+      "when": "an app holds its own copy of the HTML shell renderer, `escapeHtml`, the served asset list and `uiDistDir`",
+      "do": "Import `renderShellHtml`, `escapeHtml`, `UI_ASSET_FILES`, `uiAssetContentType`, `uiDistDir` and `ShellOptions` from `@yourfriendaaron/capability/ui-shell` and delete the copy. Call `uiDistDir(new URL(\"../../\", import.meta.url))`, or whichever URL is the app's directory. Pass `scopes` and `person` to `renderShellHtml` where the client reads them from the root's `data-scopes`, `data-person-id` and `data-person-name`."
+    },
+    {
+      "when": "an app holds its own copy of `isMachineCaller` and `requireMachineCaller` (a service principal acting for itself)",
+      "do": "Import them and the `MachineCaller` type from `@yourfriendaaron/capability`, delete the copy, and keep a few lines binding the app's own service `sub`: call `requireMachineCaller(ctx, { serviceSub: ownServiceSub(), appLabel: \"<app>\" })`, and `isMachineCaller(ctx, ownServiceSub())`. An app with no own principal configured (`serviceSub` `undefined`) refuses every machine caller, so its unit tests that run a machine capability name a `sub` and pass it as `serviceSub`."
+    }
+  ]
+}

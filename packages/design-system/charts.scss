@@ -1,0 +1,62 @@
+// The charts stylesheet, shipped as source through the package's
+// `./charts.scss` export and compiled by the consuming app's bundler like
+// `styles.scss`. A screen that draws a `MetricChart` imports it after
+// `styles.scss`; an app that draws no chart never does:
+//
+//   import "@yourfriendaaron/design-system/styles.scss";
+//   import "@yourfriendaaron/design-system/charts.scss";
+//
+// An app built by `buildAppUi` (`./build`) carries it in `app.<hash>.css` by default;
+// one that draws no chart passes `charts: false`.
+//
+// Opt-in because only a chart reads it and it adds about a quarter again to
+// the CSS `styles.scss` compiles to (`GUIDE.md`'s `MetricChart` entry holds
+// the measure). Kept out of `styles.scss`, it is also a specifier an app's own
+// Sass importer never has to resolve unless the app draws a chart.
+//
+// Carbon Charts' prebuilt styles: every rule scoped under the chart holder, no
+// font face and no remote URL (`DSN-14`). The charts read the `--cds-*` theme
+// `styles.scss` emits. Without it a `MetricChart`'s chart renders unstyled.
+@use '@carbon/charts-react/styles';
+
+// The plot sits on its tile's layer: Carbon Charts' own grid-background token
+// takes the layer the tile is drawn on, so no plot box shows inside the tile.
+// Declared after the prebuilt rules, at the same specificity as their themed
+// holders, so it wins in every theme.
+.as-ds-metric-chart .cds--chart-holder {
+  --cds-grid-bg: var(--cds-layer);
+}
+
+// The left axis's title names the tooltip's value row; on the axis it would
+// repeat the tile's title, so it is not drawn. Carbon Charts still keeps 5px
+// beside the axis for a title it draws (its title's height plus 5px), so the
+// chart reaches 5px into the tile's padding to give it back: the axis and the
+// plot sit where they would with no title, at the same width.
+.as-ds-metric-chart .axis.left .axis-title {
+  display: none;
+}
+
+// The holder's own width is its container's, so it widens by the 5px it reaches out.
+.as-ds-metric-chart .cds--chart-holder {
+  margin-inline-start: -5px;
+  inline-size: calc(100% + 5px);
+}
+
+// The legend above the plot stays aligned with the tile's title.
+.as-ds-metric-chart .cds--chart-holder div.cds--cc--legend {
+  position: relative;
+  inset-inline-start: 5px;
+}
+
+// The tooltip shows and hides on the hover that asks for it: Carbon Charts'
+// own rule holds it hidden for 0.1s and fades it in over another.
+.as-ds-metric-chart .cds--cc--tooltip,
+.as-ds-metric-chart .cds--cc--tooltip.hidden {
+  transition: none;
+}
+
+// A series not cut by a dimension is one group: its tooltip's group row would
+// repeat the metric's name beside a swatch that encodes nothing.
+.as-ds-metric-chart[data-cut='false'] .cds--cc--tooltip li:has(.tooltip-color) {
+  display: none;
+}

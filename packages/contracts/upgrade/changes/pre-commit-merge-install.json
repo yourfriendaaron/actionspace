@@ -1,0 +1,25 @@
+{
+  "workflow_tools": [
+    {
+      "path": "templates/workflow/pre-commit",
+      "what": "re-sync: on a merge that changes pnpm-lock.yaml or a package.json, the hook runs wf_install (scripts/workflow.conf, default `pnpm -C <root> install --frozen-lockfile`) before its regen, so regen reads the merged dependencies; a pending mark in the worktree's git directory is written before the install and cleared after it, so a failed install refuses the commit and the next commit retries it. A clean `git merge` whose regen rewrote files stops with them staged and names `git commit --no-edit`, which concludes the merge with them, without installing again. scripts/land's commits (WF_LAND_COMMIT=1) leave install and regen to the landing"
+    },
+    {
+      "path": "templates/workflow/pre-merge-commit",
+      "what": "re-sync: exports WF_HOOK=pre-merge-commit, which tells pre-commit that git merge has already written the merge commit's tree"
+    },
+    {
+      "path": "templates/workflow/test-pre-commit.sh",
+      "what": "re-sync: covers the install before regen on a package.json merge, the stopped merge and the `git commit` that concludes it, a failed install's refusal and its retry, and a landing's merge"
+    },
+    {
+      "path": "templates/workflow/test-land.sh",
+      "what": "re-sync: covers a landing with the hooks installed: one install, then one regen"
+    }
+  ],
+  "traps": [
+    {
+      "what": "A merge that changes the lockfile installs inside the commit hook, so `git merge` of such a branch takes as long as an install. A clean `git merge` whose generated files change now stops with them staged: run `git commit --no-edit` to conclude it; a script that merges and expects the merge commit at once handles that exit or runs `scripts/regen` after its merges itself, as scripts/land does."
+    }
+  ]
+}

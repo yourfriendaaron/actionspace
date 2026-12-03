@@ -1,0 +1,8 @@
+{
+  "steps": [
+    {
+      "when": "every adopter",
+      "do": "Re-copy the flow-ship and flow-build skills and templates/beads/PRIME.md where they are copied rather than linked (the linked skills carry it with the bump). WF-13: the director's first \"ship it\" in a conversation stands for the rest of it: what is staged lands, and each task that finishes later in that conversation lands once it stages, without asking again. It never carries to another session; \"Do X and ship it\" stays the one-bead landing word, and neither is a deploy word (WF-17)."
+    }
+  ]
+}

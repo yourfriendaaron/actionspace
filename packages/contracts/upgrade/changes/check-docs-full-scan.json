@@ -1,0 +1,16 @@
+{
+  "goes_red": [
+    {
+      "id": "restates",
+      "kind": "check-docs",
+      "what": "check-docs reads every Markdown file for restatements on every run, so a branch and its landing report what the base branch's pipeline reports. A restatement in a line the change did not touch, which a branch passed and the base branch's push pipeline failed, now fails the branch too. --full-scan and --base <ref> are still accepted and change nothing.",
+      "silencer": "Reword the sentence the finding names so it points at the rule instead of repeating it: cite the ID and say what the citing file needs, in its own words. There is no exemption."
+    }
+  ],
+  "steps": [
+    {
+      "when": "every repository, before the landing that adopts this release",
+      "do": "Run pnpm exec check-docs and fix every restatement it reports, including ones in files the adoption does not touch, then land. A finding left in place fails the landing's lint tier and every pipeline after it."
+    }
+  ]
+}

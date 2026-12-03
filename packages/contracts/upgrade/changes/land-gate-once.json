@@ -1,0 +1,28 @@
+{
+  "workflow_tools": [
+    {
+      "path": "templates/workflow/land",
+      "what": "re-sync: `--local` stages on WF_STAGE_TIERS (default WF_CHECK_DEFAULT) and any --tier alone, with no interface or canary tier, no wf_land_proof, no pr-guards and no downstream, and its last line names the gate; `--local --gate`, with or without branches, runs every landing tier, the interface tier by path, the canary tier (WF_LAND_CANARY_TIER) whatever the paths so the ship and ci reuse its pass, wf_land_proof, pr-guards, live on a fresh server and downstream, once per unit of work after its last branch stages; `--gate` without `--local` is a usage error; a ship after a green gate at the same tree reuses the gate's passes and reruns no tier"
+    },
+    {
+      "path": "templates/workflow/test-land.sh",
+      "what": "re-sync: covers staging on WF_STAGE_TIERS, the gate with no branch, the gate always running the canary tier and a ship adding it by path, --gate without --local refused and a ship after a gate rerunning no tier"
+    }
+  ],
+  "rule_meanings": [
+    {
+      "rule": "WF-13",
+      "what": "a staged tree is green on WF_STAGE_TIERS; one `--local --gate` run after a unit of work's last branch stages makes it green on every landing tier, and the landing reuses those passes"
+    },
+    {
+      "rule": "PLAN-07",
+      "what": "a bead closes when its staging run exits green on WF_STAGE_TIERS, not on every landing tier"
+    }
+  ],
+  "steps": [
+    {
+      "when": "every adopter",
+      "do": "Re-copy the flow-ship skill where it is copied rather than linked (the linked skill carries it with the bump): stage each finished branch cheaply, then run one `scripts/land batch --local --gate` after a unit of work's last branch stages; a hotfix or P0 stages and gates alone, and the auto-ship of WF-13f fires only off a gate's downstream pass. Set WF_STAGE_TIERS in scripts/workflow.conf only if its default, WF_CHECK_DEFAULT, does not suit; set it to WF_LAND_TIERS to keep staging on every landing tier."
+    }
+  ]
+}

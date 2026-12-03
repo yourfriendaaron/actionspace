@@ -1,0 +1,17 @@
+{
+  "exports": [
+    { "package": "@yourfriendaaron/design-system", "name": "Resource (./app)", "change": "changed" }
+  ],
+  "steps": [
+    {
+      "when": "an app whose screen shows a different record per id through one useResource call (a detail page whose deps hold the record's id)",
+      "do": "Key the screen on the record's id (<InvoicePage key={id} ... />), so the previous record's data is not shown while the new one loads. A screen that reads the same records under a new filter, page or sort needs nothing."
+    }
+  ],
+  "fixtures": [
+    {
+      "what": "useResource is loading only until its first answer. Once ready, reload() and a change of deps keep the last data on screen with refreshing true until the new answer settles; a read that fails shows its error, and a read after an error is loading again. A test that expects state \"loading\" (or a loading indicator) after reload() or a deps change on a ready resource now sees the held data: assert the old data with refreshing true, then the new data.",
+      "grep": "useResource|reload\\(\\)"
+    }
+  ]
+}

@@ -1,0 +1,1289 @@
+// The design system's one stylesheet, shipped as source through the package's
+// `./styles.scss` export and compiled by the consuming app's bundler (Sass is
+// a peer dependency; Vite compiles it at build time). An app links it as
+// `@yourfriendaaron/design-system/styles.scss`, after the package entry.
+//
+// THIS FILE IS THE MECHANISM. It wires Carbon, emits Carbon's type utility
+// classes, emits the adopter's font faces from `_fonts.config.scss`, and paints
+// the provider's root. The two things an adopter changes — the font faces and
+// the theme pair — are configuration: the faces live in `_fonts.config.scss`
+// beside this file, and the themes in `src/config.ts`. Neither is edited here.
+//
+// `DSN-01` as the platform reads it: colour, type scale, spacing, radius and
+// elevation come from IBM Carbon USED DIRECTLY. There is no token port —
+// `@carbon/styles` emits the whole `--cds-*` set, and a regenerated subset of it
+// living beside it would be the two sources of truth that rule exists to
+// prevent. So this file declares no custom property beyond the three layer
+// tokens (Carbon's own z-index values, given the names an app's floating layers
+// stack by) and `--as-app-header-block-size` (the app header's height, for what
+// sits fixed under it), defines no class beyond those below (the provider's
+// root, the diagnostic identifier's row, the agent label and its copy link, the
+// app header's frame, the token input's suggestion list
+// (`.as-ds-token-input__suggestions`), the quiet secondary text, the layout of the page
+// template, the titled tile and the key-number strip, and the agent screens:
+// the approval card, the streaming reply and the diff view, the theme
+// control's cross-fade and the router's screen change; and in
+// `_presence.scss` what `usePresence` moves), and
+// overrides no Carbon value except to hold its motion
+// still under reduced motion, to fit the agent label's popover to a phone, to
+// lay the app header's rows out in the page's flow and fade a tab row's
+// trailing edge while tabs lie past it, to stack the page's
+// `main` and the body's menus and calendars under the app header while no
+// modal is open, to draw no focus ring
+// for a pointer act (`_pointer-focus.scss`, `DSN-29`), to uncap the inline
+// notification the approval card and the streaming reply hold, to set an
+// agent reply's lists and links in the reply's own type size, its task items
+// without the list's dash and its tables scrolling in their own group, and to
+// set the diff fold's button in the body face rather than the code face of the
+// lines around it.
+//
+// An app imports it by its package specifier, never by copying it (`DSN-03`):
+//
+//   import "@yourfriendaaron/design-system/styles.scss";
+//
+// ---------------------------------------------------------------------------
+// `$css--font-face: false` AND OUR OWN @font-face BLOCKS, WHICH IS NOT A
+// PREFERENCE. Carbon's own font-face emitter resolves `$font-path: '~@ibm/plex'`
+// — a webpack tilde specifier Vite does not resolve — and the URLs it would emit
+// point off-origin. A consuming app's CSP is `font-src 'self'` with no external
+// origin at all, so an off-origin face is not a slower page, it is no typeface
+// and no error message. The faces in `_fonts.config.scss` are self-hosted and
+// their URLs are relative to that file, so the bundler fingerprints them and
+// serves them from the app's own origin.
+//
+// That is also why this file does not import the prebuilt
+// `@carbon/styles/css/styles.css`: the prebuilt bundle carries 105 `@font-face`
+// blocks aimed at IBM's CDN, and this stack phones home to no one at runtime
+// (`STACK.md` "The UI decision", `DSN-14`). Nothing here fetches a font over the network.
+//
+// IBM Plex is licensed under the SIL Open Font License, which permits
+// redistribution — the same test `DSN-11` applies to the component code, applied
+// to the assets, which is the half that usually differs.
+// ---------------------------------------------------------------------------
+
+@use '@carbon/react/scss/config' with (
+  $css--font-face: false
+);
+@use '@carbon/react';
+@use '@carbon/react/scss/type';
+@use '@carbon/react/scss/utilities/button-reset';
+@use '@carbon/react/scss/utilities/convert';
+@use '@carbon/react/scss/utilities/z-index' as z;
+@use '@carbon/react/scss/spacing';
+@use '@carbon/react/scss/breakpoint';
+@use '@carbon/react/scss/motion';
+@use '@carbon/react/scss/utilities/layout';
+// No Carbon Charts styles here: a screen that draws a `MetricChart` imports
+// `charts.scss` beside this file, so an app without a chart carries none.
+// The adopter's font faces. ADOPTER CONFIGURATION, not mechanism — see the file.
+@use './fonts.config';
+// A pointer act draws no focus ring; the keyboard keeps Carbon's (`DSN-29`).
+@use './pointer-focus';
+// What `usePresence` mounts closed and holds while it leaves moves on Carbon's motion tokens (`DSN-22`).
+@use './presence';
+
+// Carbon's own type utility classes: `.cds--type-heading-03`,
+// `.cds--type-body-01`, `.cds--type-label-01` and the rest of the scale, one
+// class per token. Opt-in in Carbon and opted into here, because without them a
+// screen's headings and body copy have no way to name the type scale except by
+// writing a size — which is the exact thing `DSN-01` forbids and
+// `no-arbitrary-style-value` catches. A class Carbon publishes is the system
+// being named; a `font-size` in an app is an invention.
+@include type.type-classes();
+
+// The element `DesignSystemProvider` renders (`Theme` + `className`). Carbon's
+// theme class defines the `--cds-*` custom properties but paints no background,
+// so a dark theme would show white through the app root without this rule.
+.as-ds-root {
+  min-height: 100vh;
+  background-color: var(--cds-background);
+  color: var(--cds-text-primary);
+}
+
+// The row `DiagnosticIdentifier` renders (`Stack` + `className`). Carbon's
+// horizontal stack is a grid that stretches each cell to the row's height, so the
+// id's one line of code text would sit at the top of the 40px copy control; this
+// centres the id, the control and the record link on one axis. Alignment only:
+// no value, no Carbon class restyled (`DSN-14`).
+.as-ds-diagnostic-identifier {
+  align-items: center;
+}
+
+// The element `AgentLabel` and `AgentDisclosure` render (`AILabel` +
+// `className`). Carbon's inline label sizes to its text and never below its
+// longest word, so in a container narrower than the phrase's one line the chip
+// would spill over whatever sits beside it. These rules hold the label, its
+// toggletip and its button to the container's width, and let the text beside the
+// "AI" mark shrink and break a word only where the word alone is too wide, so
+// the chip wraps and grows downward with its text at every width. Sizing only:
+// no value, no colour, type or spacing of Carbon's changed (`DSN-14`).
+.as-ds-agent-label,
+.as-ds-agent-label > .cds--popover-container,
+.as-ds-agent-label .cds--ai-label__button {
+  max-inline-size: 100%;
+}
+
+.as-ds-agent-label .cds--ai-label__additional-text {
+  min-inline-size: 0;
+  overflow-wrap: break-word;
+}
+
+// The agent label's popover on a phone (`DSN-21`). Carbon reserves 80px under
+// the content for an action bar of three buttons; the package's popover has no
+// actions, so that reserve is a blank band, and its end padding takes the
+// start's instead. Carbon's 280px floor and 320px ceiling are held to the
+// viewport less a margin each side, so the popover fits 320 and 375. Its
+// height is held to the room between the badge and the viewport's edge, which
+// `Reasoning` measures into `--as-ds-agent-popover-room` while it is open, and
+// what does not fit scrolls inside the popover rather than off the screen.
+.as-ds-agent-label .cds--ai-label-content {
+  min-inline-size: min(#{convert.to-rem(280px)}, calc(100vw - 2 * #{spacing.$spacing-05}));
+}
+
+.as-ds-agent-label .cds--ai-label-content .cds--toggletip-content {
+  max-inline-size: min(#{convert.to-rem(320px)}, calc(100vw - 2 * #{spacing.$spacing-05}));
+  max-block-size: var(--as-ds-agent-popover-room, none);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.as-ds-agent-label .cds--toggletip-content:not(:has(.cds--ai-label-actions)) {
+  padding-block-end: spacing.$spacing-06;
+}
+
+// The copy link in the agent label's popover (`Link` as a `button` +
+// `className`). Carbon's link styles assume an anchor, so a `button` wearing them
+// keeps the browser's own face, padding and border. Carbon's button reset removes
+// those; `:where()` gives the reset no specificity, so every property the link
+// classes set (colour, type, display) stays Carbon's (`DSN-14`).
+:where(.as-ds-audit-copy) {
+  @include button-reset.reset($width: false);
+}
+
+// The element `AppHeader` renders around Carbon's `Header`. Layout only: no
+// colour, type or spacing of Carbon's changed (`DSN-14`).
+//
+// - Carbon's header is fixed to the viewport at one 48px row. Here it sits in
+//   the page's flow inside a sticky wrapper, so a second tab row and the
+//   phone's tab row stack under it and the page needs no offset for it.
+// - The top tabs show in the bar from Carbon's `lg`, as Carbon's header
+//   navigation does. Below `lg` they are in the side menu the menu button
+//   opens, with Sign out under them, and the bar's own Sign out is hidden.
+//   From `lg`, once the script runs, the top tabs that do not fit are in
+//   More. The second tab row shows at every width. Every other tab row
+//   scrolls sideways on its own and the brand's name truncates, so the page
+//   never scrolls sideways (`DSN-21`).
+// - The logo is a monochrome SVG drawn 16px high, inverted in the dark themes.
+.as-ds-app-header {
+  position: sticky;
+  z-index: z.z('header');
+  inset-block-start: 0;
+}
+
+.as-ds-app-header .cds--header {
+  position: relative;
+}
+
+.as-ds-app-header .cds--header__nav {
+  min-inline-size: 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+  scroll-snap-type: x proximity;
+}
+
+// A tab row wider than its room fades its trailing 48px while tabs lie past
+// that edge, so the cut tab reads as more to come, and the fade is gone at
+// the row's scroll end. The fade is the row's `::after`: a gradient into the
+// bar's background, held at the visible trailing edge by `sticky`, its
+// negative margin keeping the row's scroll width. A scroll-driven animation
+// on the row's inline scroll draws it: whole until the last 48px of scroll,
+// then gone over them, however long the row. A row that fits has no scroll,
+// so its timeline is inactive and the fade stays at opacity 0. It sits inside
+// the row's border, so the second row's foot rule stays whole, and takes no
+// pointer, so a tap under it reaches the tab. Not a mask: a mask of any width
+// re-rasterises the row's text, and Chromium paints none that only an
+// animation sets. A browser without scroll-driven animations (Firefox 157,
+// as the pinned Playwright image has it) draws no fade, which hides no tab.
+@keyframes as-ds-tab-fade {
+  from {
+    opacity: 1;
+  }
+
+  to {
+    opacity: 0;
+  }
+}
+
+@include breakpoint.breakpoint('lg') {
+  .as-ds-app-header .cds--header__nav {
+    display: flex;
+  }
+}
+
+@supports (animation-timeline: scroll(inline)) {
+  .as-ds-app-header .cds--header__nav::after {
+    position: sticky;
+    flex: none;
+    margin-inline-start: convert.to-rem(-48px);
+    animation: as-ds-tab-fade linear both;
+    animation-range: calc(100% - #{convert.to-rem(48px)}) 100%;
+    animation-timeline: scroll(nearest inline);
+    background-image: linear-gradient(to right, transparent, var(--cds-background));
+    content: '';
+    inline-size: convert.to-rem(48px);
+    inset-inline-end: 0;
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  // In right-to-left the trailing edge is the left. Carbon's own
+  // right-to-left selector: `:dir(rtl)` is lowered by the build to a list of
+  // right-to-left languages, which misses a page that only sets `dir`.
+  [dir='rtl'] .as-ds-app-header .cds--header__nav::after {
+    background-image: linear-gradient(to left, transparent, var(--cds-background));
+  }
+}
+
+.as-ds-app-header .cds--header__menu-bar > li {
+  flex-shrink: 0;
+}
+
+// The top tab row fitted to the bar once the script runs (`AppHeader`'s
+// `useTabFit`): the row takes all the room the brand and the right side
+// leave, whatever tabs it holds, so the room it reads does not follow them;
+// the tabs that do not fit are in More at its end, so the row never scrolls,
+// and Carbon's divider and padding stay at its start. It does not clip, so
+// More's menu hangs below the bar. Holding only More, the row keeps More's
+// width, and the brand gives way to it. The hidden copy of the row that the
+// widths are read from fills the row's box and clips itself.
+@include breakpoint.breakpoint('lg') {
+  .as-ds-app-header .as-ds-app-header__tabs--fitted {
+    flex: 1 1 0%;
+    overflow: visible;
+  }
+
+  .as-ds-app-header .as-ds-app-header__tabs--fitted::after {
+    display: none;
+  }
+
+  .as-ds-app-header .as-ds-app-header__tabs--fitted ~ .cds--header__global {
+    flex: none;
+  }
+
+  .as-ds-app-header .as-ds-app-header__tabs--more-only {
+    min-inline-size: min-content;
+  }
+}
+
+.as-ds-app-header__measure {
+  position: absolute;
+  overflow: hidden;
+  inset: 0;
+  pointer-events: none;
+  visibility: hidden;
+}
+
+.as-ds-app-header__measure > .cds--header__menu-bar {
+  inline-size: max-content;
+}
+
+.as-ds-app-header .cds--header__menu-item {
+  white-space: nowrap;
+}
+
+// The current tab is where its row opens: a row wider than the screen starts
+// scrolled just far enough to show it at the row's end, during layout, so
+// nothing moves after paint. A tab that already shows leaves the row at its
+// start. A browser without `scroll-initial-target` gets the same from
+// `AppHeader`'s effect once the bundle runs. The tab is the row's one snap
+// area (`proximity`, so a swipe elsewhere in the row stays where it stops):
+// when the webfont loads after first layout and widens the tabs, the row
+// re-snaps to it rather than leaving it part-way past the edge.
+.as-ds-app-header .cds--header__menu-item[aria-current='page'] {
+  scroll-initial-target: nearest;
+  scroll-snap-align: none end;
+}
+
+.as-ds-app-header__brand {
+  min-inline-size: 0;
+  flex-shrink: 1;
+  white-space: nowrap;
+}
+
+.as-ds-app-header__brand > span {
+  display: flex;
+  align-items: center;
+  gap: spacing.$spacing-03;
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+// The name is its own box: text in a flex container is an anonymous item
+// that `text-overflow` never reaches, so the ellipsis is set here.
+.as-ds-app-header__name {
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+// `compactName="hide"`: below 480px the logo stands alone, and the name is
+// hidden from sight only, so it stays the link's accessible name.
+@media (width < 30rem) {
+  .as-ds-app-header__brand--compact-hide .as-ds-app-header__name {
+    position: absolute;
+    overflow: hidden;
+    inline-size: 1px;
+    block-size: 1px;
+    margin: -1px;
+    padding: 0;
+    border: 0;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+  }
+}
+
+.as-ds-app-header__logo {
+  flex-shrink: 0;
+  block-size: convert.to-rem(16px);
+  inline-size: auto;
+}
+
+// A logo with a named descent (`logoDescent`) shares the name's text baseline.
+// A flex row aligns an image's border-box bottom on the baseline (a margin
+// does not move it), so the logo is then drawn the descent lower, which puts
+// the wordmark's glyph baseline on the name's. One class per half pixel from
+// 0 to 8 px: the pages' `style-src 'self'` refuses an inline length. The block
+// padding keeps the sunk part of the logo inside the row's clip and is even,
+// so the brand stays centred in the bar.
+.as-ds-app-header__brand--baseline > span {
+  align-items: baseline;
+  padding-block: spacing.$spacing-03;
+}
+
+@for $step from 0 through 16 {
+  .as-ds-app-header__logo--descent-#{$step} {
+    position: relative;
+    inset-block-start: convert.to-rem(0.5px * $step);
+  }
+}
+
+// The logo is inverted on a dark theme: Carbon's g90 or g100 class, or a root
+// marked `data-theme="system"` (it follows the device) while the device is dark.
+.cds--g90 .as-ds-app-header__logo,
+.cds--g100 .as-ds-app-header__logo {
+  filter: invert(1);
+}
+
+@media (prefers-color-scheme: dark) {
+  [data-theme='system'] .as-ds-app-header__logo {
+    filter: invert(1);
+  }
+}
+
+.as-ds-app-header .cds--header__global {
+  flex-shrink: 0;
+}
+
+.as-ds-app-header__marker,
+.as-ds-app-header__sign-out {
+  display: flex;
+  align-items: center;
+}
+
+.as-ds-app-header__marker {
+  padding-inline: spacing.$spacing-03;
+}
+
+// A tab's count, in AppHeader's rows and PageTemplate's tabs, sits on its
+// label's baseline and leaves the tab's line box as an uncounted tab's, so
+// every label in a row shares one baseline. Carbon's tag is `vertical-align:
+// middle`, which sets its numerals off the label's baseline; on the baseline,
+// its small box still reaches below the label's line and grows it, and the
+// label, centred in the tab, rises. The small tag has no block padding: its
+// `min-block-size: 18px` centres a 16px label-01 line, leaving 1px above and
+// below it. The block margins take off that 1px each side, so only the 16px
+// line counts in the tab's; the tag draws as before.
+.as-ds-app-header__count,
+.as-ds-page__count {
+  vertical-align: baseline;
+  margin-block: convert.to-rem(-1px);
+  margin-inline: spacing.$spacing-03 0;
+}
+
+// The Theme control's choices: an HTML popover in the top layer, so it opens
+// with no script, set under the bar's right end where the control sits, one
+// choice under another and as wide as the longest. Carbon's menu surface:
+// the layer token and its shadow.
+.as-ds-theme-menu {
+  position: fixed;
+  inset: convert.to-rem(48px) 0 auto auto;
+  margin: 0;
+  padding: spacing.$spacing-02 0;
+  border: 0;
+  background-color: var(--cds-layer-01);
+  box-shadow: 0 convert.to-rem(2px) convert.to-rem(6px) var(--cds-shadow);
+  color: var(--cds-text-primary);
+}
+
+.as-ds-theme-menu form {
+  display: contents;
+}
+
+.as-ds-theme-menu .as-ds-theme-menu__choice {
+  display: flex;
+  inline-size: 100%;
+  max-inline-size: none;
+}
+
+.as-ds-app-header__sub-tabs.cds--header__nav {
+  display: flex;
+  padding-inline-start: 0;
+  background-color: var(--cds-background);
+  block-size: convert.to-rem(48px);
+  border-block-end: 1px solid var(--cds-border-subtle);
+}
+
+.as-ds-app-header__sub-tabs.cds--header__nav::before {
+  display: none;
+}
+
+// The header's real height, for what sits fixed under it (`RecordSidePanel`):
+// one 48px row, two with the second tab row. Both rows are a fixed 48px at
+// every width, so the height follows from which rows are on the page and
+// needs no measuring. Set on the root, since what reads it is fixed and is
+// not inside the header.
+:root {
+  --as-app-header-block-size: #{convert.to-rem(48px)};
+}
+
+:root:has(.as-ds-app-header__sub-tabs) {
+  --as-app-header-block-size: #{convert.to-rem(96px)};
+}
+
+// `TokenInput`'s suggestions: Carbon's list-box menu, drawn inside Carbon's
+// field wrapper so it hangs under the input and over the helper text, as
+// Carbon's ComboBox menu does. Carbon shows the menu under
+// `cds--list-box--expanded`, which this box carries while the list is open,
+// and sizes its rows by the layout size a `cds--list-box` sets, set here at
+// the field's medium size.
+.as-ds-token-input__suggestions {
+  @include layout.use('size', $default: 'md', $min: 'xs', $max: 'lg');
+
+  position: absolute;
+  z-index: z.z('dropdown');
+  inset-block-start: 100%;
+  inset-inline: 0;
+}
+
+// The side menu below `lg`: Carbon's `SideNav`, always expanded, inside an
+// HTML popover the menu button opens, so it opens with no script. The popover
+// is a bare box in the top layer; the side nav inside it is Carbon's own,
+// fixed under the bar's 48px row. From `lg` the tabs and Sign out are in the
+// bar, so the menu never shows there, open or not.
+.as-ds-app-header__menu {
+  position: fixed;
+  inset: convert.to-rem(48px) auto 0 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  overflow: visible;
+}
+
+// Sign out in the side menu is a submit button drawn as Carbon's side-nav
+// link. Carbon's button reset, given no specificity, so the link's own classes
+// keep their display, type and colour (`DSN-14`).
+:where(.as-ds-app-header__menu-sign-out) {
+  @include button-reset.reset;
+}
+
+@include breakpoint.breakpoint-down('lg') {
+  .as-ds-app-header__sign-out {
+    display: none;
+  }
+}
+
+@include breakpoint.breakpoint('lg') {
+  .as-ds-app-header__menu {
+    display: none;
+  }
+}
+
+// Secondary text: a unit, a comparison or a summary, quieter than the value
+// or the title it qualifies. Carbon's own token; colour only.
+.as-ds-quiet {
+  color: var(--cds-text-secondary);
+}
+
+// A number in a table column: set at the column's end, in figures of one
+// width, so the digits of a column line up. On a header cell, a sortable
+// header's label and arrow sit at that end too.
+.as-ds-numeric,
+.cds--data-table td.as-ds-numeric,
+.cds--data-table th.as-ds-numeric {
+  text-align: end;
+  font-variant-numeric: tabular-nums;
+}
+th.as-ds-numeric .cds--table-sort__flex,
+th.as-ds-numeric .cds--table-header-label {
+  justify-content: flex-end;
+  text-align: end;
+}
+
+// The element `PageTemplate` renders. Layout only, on Carbon's spacing scale:
+// the identity row holds the title and its status mark at the left and the
+// page actions at the right, wrapping under the title on a narrow screen
+// (`DSN-21`); the tabs' own line is the only line under the header.
+.as-ds-page__header {
+  padding-block-start: spacing.$spacing-06;
+}
+.as-ds-page__identity-row {
+  display: grid;
+  grid-template-areas: 'identity' 'summary' 'actions';
+  gap: spacing.$spacing-05;
+  @include breakpoint.breakpoint(md) {
+    grid-template-areas: 'identity actions' 'summary summary';
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+  }
+}
+.as-ds-page__identity-row > .as-ds-page__summary {
+  grid-area: summary;
+}
+.as-ds-page__identity-row > .as-ds-page__actions {
+  grid-area: actions;
+}
+.as-ds-page__identity {
+  grid-area: identity;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: spacing.$spacing-04;
+  min-inline-size: 0;
+}
+// The actions share one width, the widest label's: stacked on a phone, side
+// by side from `md`, where a flexible track in an auto-sized grid resolves to
+// its widest item.
+.as-ds-page__actions {
+  display: grid;
+  justify-content: start;
+  gap: spacing.$spacing-03;
+  @include breakpoint.breakpoint(md) {
+    grid-auto-columns: 1fr;
+    grid-auto-flow: column;
+  }
+}
+.as-ds-page__actions > .cds--btn {
+  inline-size: 100%;
+  max-inline-size: none;
+}
+// Carbon's tab panel pads its content by the layout density token
+// (`spacing-05` at normal density). The content's own `Grid` carries the page's margins, so the
+// panel's wrapper steps back over that inline padding and a grid inside lines
+// up with the header's at every breakpoint.
+.as-ds-page__panel {
+  margin-inline: calc(-1 * var(--cds-layout-density-padding-inline-local, #{spacing.$spacing-05}));
+  // With the panel's own top padding, the content sits the grid's gutter
+  // below the tabs, the same gap the tiles keep between them.
+  padding-block-start: spacing.$spacing-05;
+}
+// A column of a page's grid, or an item of a vertical stack, never grows
+// past its track to fit what is in it: a wide table scrolls inside its own container, so the page never
+// scrolls sideways (`DSN-21`).
+.as-ds-page .cds--css-grid > .cds--css-grid-column,
+.as-ds-page .cds--stack-vertical > * {
+  min-inline-size: 0;
+}
+// A condensed grid in a page keeps the page's outer edges: its blocks start
+// and end where the title and the actions do (the grid margin plus half the
+// wide gutter), and only the gutter between them is condensed. Carbon's
+// smallest grid margin is a unitless 0, which `calc` refuses, so the padding
+// is set per breakpoint from Carbon's margins (0, 1rem from `md`, 1.5rem at
+// `max`).
+.as-ds-page .cds--css-grid--condensed:not(.cds--subgrid) {
+  padding-inline: calc(#{convert.to-rem(16px)} - 0.5px);
+  @include breakpoint.breakpoint(md) {
+    padding-inline: calc(#{convert.to-rem(32px)} - 0.5px);
+  }
+  @include breakpoint.breakpoint(max) {
+    padding-inline: calc(#{convert.to-rem(40px)} - 0.5px);
+  }
+}
+// A table's batch action bar wider than a phone scrolls inside the bar while
+// it is shown; hidden, it is clipped to the toolbar, so it neither widens the
+// page nor becomes a scroll container a keyboard can reach, and it is not
+// drawn.
+.as-ds-page .cds--batch-actions {
+  overflow: hidden;
+  visibility: hidden;
+}
+.as-ds-page .cds--batch-actions.cds--batch-actions--active {
+  visibility: visible;
+  overflow-x: auto;
+}
+
+// The element `TitledTile` renders: a block on the contextual layer token,
+// its header parted from its body by a hairline, never a border or shadow.
+// The aside keeps its own width, so a content switcher there is compact. The
+// tile fills its grid cell, so tiles side by side end level.
+.as-ds-tile {
+  display: flex;
+  flex-direction: column;
+  block-size: 100%;
+  min-inline-size: 0;
+  background-color: var(--cds-layer);
+}
+.as-ds-tile__header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: spacing.$spacing-03 spacing.$spacing-05;
+  min-block-size: convert.to-rem(48px);
+  padding-block: spacing.$spacing-03;
+  padding-inline: spacing.$spacing-05;
+  border-block-end: 1px solid var(--cds-border-subtle);
+}
+.as-ds-tile__title {
+  min-inline-size: 0;
+}
+.as-ds-tile__aside {
+  flex: 0 0 auto;
+}
+// A switch in the aside is as wide as its labels, each segment its own
+// label's width, so no label is cut short.
+.as-ds-tile__aside .cds--content-switcher {
+  inline-size: max-content;
+}
+.as-ds-tile__aside .cds--content-switcher:not(.cds--content-switcher--icon-only) .cds--content-switcher-btn {
+  flex: 0 0 auto;
+  inline-size: auto;
+}
+// `MetricChart`'s root holds its tile, so it fills the grid cell too.
+.as-ds-metric-chart {
+  block-size: 100%;
+}
+// The low-contrast switch sizes its segments from the regular-weight labels,
+// so the semibold selected one would truncate by a pixel; its aside is given
+// room for both labels at either weight.
+.as-ds-metric-chart .as-ds-tile__aside {
+  min-inline-size: convert.to-rem(160px);
+}
+.as-ds-tile__body {
+  flex: 1 1 auto;
+  min-inline-size: 0;
+  padding: spacing.$spacing-05;
+}
+
+// The element `KeyNumberStrip` renders: one layer across the grid's width,
+// its cells sharing it evenly and wrapping once a cell would fall under
+// 15rem, one to a row on a phone (`DSN-21`). Flex, not grid: the cells of a
+// wrapped last row grow to fill it, so no row stops short of the end.
+.as-ds-key-numbers {
+  display: flex;
+  flex-wrap: wrap;
+  background-color: var(--cds-layer);
+}
+.as-ds-key-numbers > * {
+  flex: 1 1 #{convert.to-rem(240px)};
+  min-inline-size: 0;
+  padding: spacing.$spacing-05;
+}
+// Six or more numbers share the row at the strip's density: a cell needs
+// only its number's width, so the row holds them all at 1280 px.
+.as-ds-key-numbers:has(> :nth-child(6)) > * {
+  flex-basis: convert.to-rem(176px);
+}
+// A key number's trend: the sparkline's own height, at the foot of its
+// cell, so the trends of a row line up whatever the change line's length.
+.as-ds-sparkline {
+  min-inline-size: 0;
+}
+.as-ds-key-numbers > [data-cf='stat-tile'] {
+  display: flex;
+  flex-direction: column;
+}
+.as-ds-key-numbers > [data-cf='stat-tile'] > .cds--stack-vertical {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+}
+.as-ds-key-numbers .as-ds-sparkline {
+  margin-block-start: auto;
+}
+
+// The element `FilterBar` renders: the controls in one row at one height,
+// the count at its right end, and the applied filters as tags in a row
+// under it. Both rows wrap on a narrow screen (`DSN-21`).
+.as-ds-filter-bar {
+  display: flex;
+  flex-direction: column;
+  gap: spacing.$spacing-03;
+}
+.as-ds-filter-bar__controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: spacing.$spacing-03 spacing.$spacing-05;
+}
+// Each control keeps its own width, packed from the left: Carbon's form item
+// would otherwise grow into the row and part the controls into two clusters.
+.as-ds-filter-bar__controls > *,
+.as-ds-filter-bar__fields .as-ds-collapse__content > * {
+  flex: 0 0 auto;
+}
+// The fields lay out in the controls row as if they were its own children,
+// through the `Collapse` that holds them; the "Filters" button that folds
+// them shows only below `md`.
+.as-ds-filter-bar__fields,
+.as-ds-filter-bar__fields > .as-ds-collapse,
+.as-ds-filter-bar__fields .as-ds-collapse__content {
+  display: contents;
+}
+// Carbon lays an inline list box out on two grid rows, the second for helper
+// or invalid text; empty, its row gap still adds 4px under an inline
+// MultiSelect, lifting it above an inline Dropdown in a bottom-aligned row.
+.as-ds-filter-bar__controls .cds--list-box__wrapper--inline {
+  row-gap: 0;
+}
+// A line of text among the controls (a preset period's dates) sits on the
+// controls' own height, centred like their values.
+.as-ds-filter-bar__fields .as-ds-collapse__content > p {
+  display: flex;
+  align-items: center;
+  min-block-size: convert.to-rem(32px);
+  margin: 0;
+}
+.as-ds-filter-bar__toggle {
+  display: none;
+}
+@include breakpoint.breakpoint-down('md') {
+  .as-ds-filter-bar__toggle {
+    display: block;
+  }
+  // The controls fold into a row of their own after the button and the
+  // count, which `Collapse` opens and closes. The row's gap is inside it, as
+  // each control's top margin, so a folded row adds no height.
+  .as-ds-filter-bar__fields {
+    display: block;
+    flex: 1 0 100%;
+    order: 1;
+    margin-block-start: calc(-1 * #{spacing.$spacing-03});
+  }
+  .as-ds-filter-bar__fields > .as-ds-collapse {
+    display: grid;
+  }
+  .as-ds-filter-bar__fields .as-ds-collapse__content {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    column-gap: spacing.$spacing-05;
+  }
+  .as-ds-filter-bar__fields .as-ds-collapse__content > * {
+    margin-block-start: spacing.$spacing-03;
+  }
+}
+.as-ds-filter-bar__summary {
+  display: flex;
+  align-items: center;
+  align-self: flex-end;
+  min-block-size: convert.to-rem(32px);
+  margin-inline-start: auto;
+}
+.as-ds-filter-bar__applied {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: spacing.$spacing-02;
+}
+.as-ds-filter-bar__applied .cds--tag {
+  margin: 0;
+}
+
+// The element `BarList` renders: one row per item, label and value on a
+// line, the bar under them; the bar's track on the layer's own accent and
+// its fill one hue, or a support colour where it carries a status.
+.as-ds-bar-list {
+  display: flex;
+  flex-direction: column;
+  gap: spacing.$spacing-04;
+}
+.as-ds-bar-list__item {
+  display: flex;
+  flex-direction: column;
+  gap: spacing.$spacing-02;
+}
+.as-ds-bar-list__row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: spacing.$spacing-04;
+}
+.as-ds-bar-list__label {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 spacing.$spacing-03;
+  min-inline-size: 0;
+}
+.as-ds-bar-list__value {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.as-ds-bar-list__bar {
+  display: block;
+  overflow: visible;
+}
+// The target tick is drawn in the primary icon colour, so it reads on every
+// fill and on the track alike; a tick at the full length steps back its own
+// width so it stays inside the bar.
+.as-ds-bar-list__target {
+  fill: var(--cds-icon-primary);
+  transform: translateX(-1px);
+}
+.as-ds-bar-list__track {
+  fill: var(--cds-layer-accent);
+}
+.as-ds-bar-list__fill--hue {
+  fill: var(--cds-icon-secondary);
+}
+.as-ds-bar-list__fill--success {
+  fill: var(--cds-support-success);
+}
+.as-ds-bar-list__fill--caution {
+  fill: var(--cds-support-caution-major);
+}
+.as-ds-bar-list__fill--error {
+  fill: var(--cds-support-error);
+}
+.as-ds-bar-list__fill--neutral {
+  fill: var(--cds-border-strong);
+}
+
+// The agent screens (GUIDE "Agent screens"). `ApprovalCard` is a block on the
+// layer token, its title, consequence, preview and footer stacked; the footer
+// reserves `InlineLoading`'s height, so pending, working and failed hold one
+// height (`DSN-22`), and its buttons wrap under the status line on a phone.
+.as-ds-approval-card {
+  display: flex;
+  flex-direction: column;
+  gap: spacing.$spacing-03;
+  min-inline-size: 0;
+  padding: spacing.$spacing-05;
+  background-color: var(--cds-layer);
+}
+.as-ds-approval-card p {
+  margin: 0;
+}
+.as-ds-approval-card__title {
+  @include type.type-style('heading-compact-02');
+  overflow-wrap: anywhere;
+}
+.as-ds-approval-card__consequence,
+.as-ds-approval-card__outcome {
+  @include type.type-style('body-01');
+  overflow-wrap: anywhere;
+}
+.as-ds-approval-card__preview {
+  min-inline-size: 0;
+  margin-block: spacing.$spacing-03;
+}
+.as-ds-approval-card .cds--inline-notification {
+  max-inline-size: none;
+  margin: 0;
+}
+.as-ds-approval-card__footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: spacing.$spacing-03 spacing.$spacing-05;
+  margin-block-start: spacing.$spacing-03;
+}
+.as-ds-approval-card__status {
+  display: flex;
+  align-items: center;
+  min-block-size: convert.to-rem(32px);
+  min-inline-size: 0;
+}
+.as-ds-approval-card__waiting {
+  @include type.type-style('helper-text-01');
+  color: var(--cds-text-secondary);
+}
+.as-ds-approval-card__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: spacing.$spacing-03;
+  margin-inline-start: auto;
+}
+// An irreversible approve holds both its labels in one cell, the hidden one
+// keeping the width, so arming changes the text and never the button's size.
+.as-ds-approval-card__labels {
+  display: inline-grid;
+}
+.as-ds-approval-card__labels > * {
+  grid-area: 1 / 1;
+}
+.as-ds-approval-card__labels > [aria-hidden='true'] {
+  visibility: hidden;
+}
+.as-ds-approval-card__resolved {
+  display: flex;
+  flex-direction: column;
+  gap: spacing.$spacing-02;
+}
+
+// `AgentSurface`: an interaction surface the server composed. The card is a
+// tile on the layer token with its parts stacked; a row of buttons wraps on a
+// phone rather than scrolling (`DSN-21`); every text node wraps anywhere, so
+// a long record label never widens the page.
+.as-ds-agent-surface {
+  min-inline-size: 0;
+  max-inline-size: 40rem;
+}
+.as-ds-agent-surface__card {
+  min-inline-size: 0;
+}
+.as-ds-agent-surface__heading {
+  @include type.type-style('heading-compact-02');
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.as-ds-agent-surface__text {
+  @include type.type-style('body-01');
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.as-ds-agent-surface__text[data-variant='helper'] {
+  @include type.type-style('helper-text-01');
+  color: var(--cds-text-secondary);
+}
+.as-ds-agent-surface__row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: spacing.$spacing-03;
+}
+.as-ds-agent-surface .cds--inline-notification {
+  max-inline-size: none;
+  margin: 0;
+}
+.as-ds-agent-surface .cds--radio-button__label-text,
+.as-ds-agent-surface .cds--checkbox-label-text {
+  overflow-wrap: anywhere;
+}
+
+// `StreamingReply`: the reply's prose, then its error or its Stop button. The
+// caret is the last block's `::after`, a decoration with no text; its width
+// is taken back by its margin, so it never moves a line and its going shifts
+// nothing (`DSN-22`). It blinks, and holds still under reduced motion.
+.as-ds-streaming-reply {
+  display: flex;
+  flex-direction: column;
+  gap: spacing.$spacing-03;
+  min-inline-size: 0;
+}
+.as-ds-streaming-reply__body {
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+.as-ds-streaming-reply__body[aria-busy='true'] [data-cf='agent-prose']:empty::after,
+.as-ds-streaming-reply__body[aria-busy='true'] [data-cf='agent-prose'] > :last-child:not(ul, ol)::after,
+.as-ds-streaming-reply__body[aria-busy='true'] [data-cf='agent-prose'] > :is(ul, ol):last-child > li:last-child::after {
+  display: inline-block;
+  inline-size: convert.to-rem(8px);
+  block-size: 1em;
+  margin-inline: spacing.$spacing-01 calc(-1 * (#{convert.to-rem(8px)} + #{spacing.$spacing-01}));
+  vertical-align: text-bottom;
+  background-color: var(--cds-icon-primary);
+  content: '' / '';
+  animation: as-ds-caret 1s steps(1, end) infinite;
+}
+@keyframes as-ds-caret {
+  50% {
+    opacity: 0;
+  }
+}
+.as-ds-streaming-reply .cds--inline-notification {
+  max-inline-size: none;
+  margin: 0;
+}
+.as-ds-streaming-reply__actions {
+  display: flex;
+}
+
+// `AgentProse`: a reply reads in its container's type size, so Carbon's list
+// and link, which set their own size, take the container's as a paragraph
+// does. Blocks part by Carbon's spacing; a heading is the reply's text in
+// semibold, whatever its level. Code wraps rather than scrolling, and a table
+// scrolls sideways inside its own focusable group, never the page (`DSN-21`),
+// with Carbon's data table inside it showing its full width. A task item's
+// checkbox stands where the item's dash would, and a numbered list keeps the
+// browser's markers, so no item draws two.
+[data-cf='agent-prose'] :is(ul, ol, li, .cds--link) {
+  font-size: inherit;
+  line-height: inherit;
+  letter-spacing: inherit;
+}
+[data-cf='agent-prose'] > * + *,
+[data-cf='agent-prose'] :is(blockquote, li, section) > * + * {
+  margin-block-start: spacing.$spacing-03;
+}
+[data-cf='agent-prose'] :is(h1, h2, h3, h4, h5, h6, [data-cf='agent-heading']) {
+  @include type.font-weight('semibold');
+}
+[data-cf='agent-prose'] > :is(h1, h2, h3, h4, h5, h6, [data-cf='agent-heading']):not(:first-child) {
+  margin-block-start: spacing.$spacing-05;
+}
+[data-cf='agent-prose'] :is(code, pre) {
+  @include type.font-family('mono');
+}
+[data-cf='agent-prose'] pre {
+  padding: spacing.$spacing-03;
+  background-color: var(--cds-layer);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+// The part of a reply past its parse or paragraph budget: one text node, its line breaks kept.
+[data-cf='agent-prose-rest'] {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+[data-cf='agent-prose'] blockquote {
+  padding-inline-start: spacing.$spacing-04;
+  border-inline-start: convert.to-rem(4px) solid var(--cds-border-strong);
+  color: var(--cds-text-secondary);
+}
+[data-cf='agent-prose'] del {
+  text-decoration: line-through;
+}
+[data-cf='agent-prose'] [data-cf='agent-tasks'] {
+  margin-inline-start: 0;
+}
+[data-cf='agent-prose'] [data-cf='agent-tasks'] > [data-cf='agent-task']::before {
+  content: none;
+}
+[data-cf='agent-prose'] [data-cf='agent-task'] input {
+  margin-inline-end: spacing.$spacing-03;
+  vertical-align: middle;
+}
+[data-cf='agent-table'] {
+  max-inline-size: 100%;
+  overflow-x: auto;
+}
+[data-cf='agent-table']:focus-visible {
+  outline: 2px solid var(--cds-focus);
+  outline-offset: -2px;
+}
+[data-cf='agent-table'] .cds--data-table-content {
+  overflow: visible;
+}
+[data-cf='agent-table'] :is([data-align='right'], [data-align='right'] .cds--table-header-label) {
+  text-align: end;
+}
+[data-cf='agent-table'] :is([data-align='center'], [data-align='center'] .cds--table-header-label) {
+  text-align: center;
+}
+[data-cf='agent-prose'] section[data-footnotes] {
+  @include type.type-style('helper-text-01');
+  padding-block-start: spacing.$spacing-03;
+  border-block-start: 1px solid var(--cds-border-subtle);
+  color: var(--cds-text-secondary);
+}
+
+// `DiffView`: a label and summary over the lines, each a sign column and its
+// text. A changed line is tinted from the support colour and edged in it, and
+// its sign says the same, so colour is never the only signal. Lines wrap,
+// anywhere if they must, so the view never scrolls sideways (`DSN-21`).
+.as-ds-diff {
+  display: flex;
+  flex-direction: column;
+  gap: spacing.$spacing-03;
+  min-inline-size: 0;
+}
+.as-ds-diff__header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: spacing.$spacing-02 spacing.$spacing-05;
+}
+.as-ds-diff__header p {
+  margin: 0;
+}
+.as-ds-diff__label {
+  @include type.type-style('heading-compact-01');
+}
+.as-ds-diff__summary {
+  @include type.type-style('helper-text-01');
+  color: var(--cds-text-secondary);
+}
+.as-ds-diff__lines {
+  @include type.type-style('code-02');
+  display: flex;
+  flex-direction: column;
+  min-inline-size: 0;
+  border: 1px solid var(--cds-border-subtle);
+}
+.as-ds-diff__line {
+  position: relative;
+  display: grid;
+  grid-template-columns: convert.to-rem(24px) minmax(0, 1fr);
+  min-block-size: 1lh;
+  border-inline-start: convert.to-rem(4px) solid transparent;
+}
+.as-ds-diff__line:focus {
+  outline: 2px solid var(--cds-focus);
+  outline-offset: -2px;
+}
+.as-ds-diff__line--added {
+  border-inline-start-color: var(--cds-support-success);
+  background-color: color-mix(in srgb, var(--cds-support-success) 16%, transparent);
+}
+.as-ds-diff__line--removed {
+  border-inline-start-color: var(--cds-support-error);
+  background-color: color-mix(in srgb, var(--cds-support-error) 16%, transparent);
+}
+.as-ds-diff__sign {
+  text-align: center;
+  white-space: pre;
+}
+.as-ds-diff__text {
+  min-inline-size: 0;
+  padding-inline-end: spacing.$spacing-03;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.as-ds-diff__fold {
+  border-block: 1px dashed var(--cds-border-subtle);
+}
+// The fold's button is a control, not a line of the text: it takes the body
+// face, not the code face of the lines around it.
+.as-ds-diff__fold .cds--btn {
+  @include type.font-family('sans');
+  @include type.type-style('body-compact-01');
+}
+
+
+// The layer tokens (`DSN-21`): an app's floating layers stack dock, then
+// drawer, then toast, so a toast is never under the drawer it reports on and
+// a drawer always covers the dock. The values are Carbon's own z-index map:
+// a dock sits with Carbon's footer, a drawer with its overlay (the side nav's
+// level, under the header), and a toast with its dropdown, above a modal. A
+// floating layer sets `z-index: var(--as-layer-drawer)`, never a number.
+:root {
+  --as-layer-dock: #{z.z('footer')};
+  --as-layer-drawer: #{z.z('overlay')};
+  --as-layer-toast: #{z.z('dropdown')};
+}
+
+// The page under the sticky `AppHeader` (`DSN-21`). Carbon stacks its menus
+// above its header: a Dropdown's or ComboBox's list at `dropdown`, a
+// MenuButton's menu on the body at `modal`, a DatePicker's calendar on the
+// body above both, so each would draw over the header when the page scrolls
+// it under. `main` is its own stacking context, so every layer inside it
+// stacks below the header; while it holds an open Carbon modal it is not, so
+// the modal and the modal's menus draw above the header. A layer meant to draw
+// over the header, a toast, renders outside `main`. The body's menus and
+// calendars take Carbon's `floating` level, under the header and over the
+// page, except while a modal is open (they open from it, above it) or a
+// control in the header is expanded (the menu is the header's own).
+main:not(:has(.cds--modal.is-visible)) {
+  isolation: isolate;
+}
+
+body:not(:has(.cds--modal.is-visible, [aria-modal='true']:not(.cds--modal *), .as-ds-app-header [aria-expanded='true'])) > :is(.cds--menu, .flatpickr-calendar) {
+  z-index: z.z('floating');
+}
+
+// `ScreenState`'s loading container (`src/states.tsx`) takes the indicator's
+// height, Carbon's `InlineLoading` `min-block-size`, before the indicator
+// shows, so nothing moves when it does (`DSN-22`). It holds unseen for the
+// component's `INDICATOR_DELAY_MS` (200 ms), so a quick load flashes nothing.
+// The hold is a step, not motion: it runs under reduced motion too, a capture
+// that waits on running animations waits for it, and its end shows the indicator.
+[data-cf='screen-state'][data-state='loading'] {
+  min-block-size: 2rem;
+  animation: as-ds-screen-state-hold 0s linear 200ms both;
+}
+
+@keyframes as-ds-screen-state-hold {
+  from {
+    visibility: hidden;
+  }
+}
+
+// Reduced motion (`DSN-22`). Carbon holds its plain skeleton still under
+// `prefers-reduced-motion: reduce`, but its AI skeleton's shimmer is declared
+// after that rule at the same specificity and keeps running. This holds every
+// Carbon skeleton, AI or not, still: the loading state keeps its shape and
+// loses only the sweep. The streaming reply's caret stays, unblinking.
+@media (prefers-reduced-motion: reduce) {
+  [class*='cds--skeleton']::before,
+  [class*='cds--skeleton']::after {
+    animation: none;
+  }
+  .as-ds-streaming-reply__body[aria-busy='true'] [data-cf='agent-prose']:empty::after,
+  .as-ds-streaming-reply__body[aria-busy='true'] [data-cf='agent-prose'] > :last-child:not(ul, ol)::after,
+  .as-ds-streaming-reply__body[aria-busy='true'] [data-cf='agent-prose'] > :is(ul, ol):last-child > li:last-child::after {
+    animation: none;
+  }
+}
+
+// The theme control's cross-fade (`theme-choice.tsx`): while `<html>` carries
+// `as-ds-theme-fade`, the root's view transition, old theme to new, takes
+// Carbon's `$duration-moderate-01` on the productive standard curve. Under
+// reduced motion the control applies a choice at once, and this holds the
+// fade still besides, should one start (`DSN-22`).
+.as-ds-theme-fade::view-transition-old(root),
+.as-ds-theme-fade::view-transition-new(root) {
+  animation-duration: motion.$duration-moderate-01;
+  animation-timing-function: motion.motion(standard, productive);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .as-ds-theme-fade::view-transition-group(root),
+  .as-ds-theme-fade::view-transition-old(root),
+  .as-ds-theme-fade::view-transition-new(root) {
+    animation: none;
+  }
+}
+
+// The router's screen change (`router.tsx`, under `RouteTransitions`): a
+// navigation that changes the path gives the screen the View Transition Class
+// `as-ds-route-change`, and its old and new screens cross-fade at Carbon's
+// `$duration-fast-02` on the productive standard curve. What sits outside the
+// screen, such as the app header and its tabs, changes in the root's
+// cross-fade, which a transition of that type times the same. The old and
+// new screens are drawn at their own size from the top left, so while the
+// group grows or shrinks between a tall screen and a short one neither image
+// stretches to its box. Under reduced motion neither animates (`DSN-22`); the
+// sizing holds either way.
+::view-transition-group(.as-ds-route-change),
+::view-transition-old(.as-ds-route-change),
+::view-transition-new(.as-ds-route-change),
+:root:active-view-transition-type(as-ds-route-change)::view-transition-group(root),
+:root:active-view-transition-type(as-ds-route-change)::view-transition-old(root),
+:root:active-view-transition-type(as-ds-route-change)::view-transition-new(root) {
+  animation-duration: motion.$duration-fast-02;
+  animation-timing-function: motion.motion(standard, productive);
+}
+
+::view-transition-old(.as-ds-route-change),
+::view-transition-new(.as-ds-route-change) {
+  block-size: auto;
+  object-fit: none;
+  object-position: top left;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-group(.as-ds-route-change),
+  ::view-transition-old(.as-ds-route-change),
+  ::view-transition-new(.as-ds-route-change),
+  :root:active-view-transition-type(as-ds-route-change)::view-transition-group(root),
+  :root:active-view-transition-type(as-ds-route-change)::view-transition-old(root),
+  :root:active-view-transition-type(as-ds-route-change)::view-transition-new(root) {
+    animation: none;
+  }
+}

@@ -1,0 +1,18 @@
+{
+  "exports": [
+    { "package": "@yourfriendaaron/design-system", "name": "AppHeaderTab.countLabel", "change": "added" },
+    { "package": "@yourfriendaaron/kernel/surfaces/admin-shell", "name": "ADMIN_SETTINGS_PATH", "change": "added" },
+    { "package": "@yourfriendaaron/kernel/surfaces/admin-shell", "name": "ADMIN_RETURN_PATHS, AdminPage", "change": "changed" },
+    { "package": "@yourfriendaaron/kernel/surfaces/config", "name": "KernelLogo", "change": "added" },
+    { "package": "@yourfriendaaron/kernel/surfaces/config", "name": "KernelPageAssets.logo, KernelSurfacesConfig.shortName", "change": "added" },
+    { "package": "@yourfriendaaron/kernel/surfaces/config", "name": "KernelSurfaces.logo, KernelSurfaces.shortName", "change": "added" },
+    { "package": "@yourfriendaaron/kernel/surfaces/home-page", "name": "AdminPageRefusal", "change": "added" },
+    { "package": "@yourfriendaaron/kernel", "name": "./surfaces/kernel-header, ./surfaces/settings-admin, ./surfaces/settings-page", "change": "added" }
+  ],
+  "steps": [
+    {
+      "when": "an adopter whose code maps every AdminPage, such as a Record<AdminPage, …>",
+      "do": "Add the \"settings\" page: AdminPage gains it, and ADMIN_RETURN_PATHS gains /admin/settings."
+    }
+  ]
+}

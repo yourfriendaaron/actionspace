@@ -1,0 +1,34 @@
+{
+  "steps": [
+    {
+      "when": "a repository whose tiers other than lint read what lint builds through another tier's build (a tier that runs tsc --build or a bundler into shared outputs)",
+      "do": "scripts/check now runs WF_CHECK_FIRST (default lint) first, then each WF_CHECK_HEAVY tier alone, then every other named tier at once. Two tiers whose commands each build into the same outputs would race there: define wf_check_prepare to run that build once before the first tier, or name the tier that builds in WF_CHECK_FIRST."
+    },
+    {
+      "when": "a repository with a tier that loads the whole machine on its own (every fixture script at once, say)",
+      "do": "Give it `<tier>=<ask>:<least>` in WF_CHECK_SLOTS, such as `fixtures=2:2` of the three slots, so a second lane's run of it waits for the first rather than both running three times slower. A tier that holds slots and whose command calls `scripts/check --heavy` also goes in WF_CHECK_HEAVY_SHARED, so the nested call runs under its hold."
+    },
+    {
+      "when": "every adopter",
+      "do": "After its first landing gate on this version, set WF_CHECK_BUDGET in scripts/workflow.conf from that gate's `check: tier times:` line: `<tier>=<seconds>` for each tier, its cpu seconds rounded up; a tier whose work runs in a container (a visual tier in Docker) takes its wall seconds with a `w` (`visual=150w`), since CPU in a container is not counted, compared only on a run where it waited 0s. A tier whose CPU seconds then pass more than 25% over its budget is named and logged in <git-common-dir>/check/.over-budget; it never fails the run. Running tiers at once needs no other setting: the defaults run lint first and each WF_CHECK_HEAVY tier alone, and only a repository whose tiers build into shared outputs takes the wf_check_prepare step above."
+    },
+    {
+      "when": "a repository that sets WF_MAX_LOAD, or whose exclusive heavy tier waited for the load average on a busy machine",
+      "do": "The load wait now reads CPU pressure (/proc/pressure/cpu `some avg10`, a percent of time) where the kernel reports it, and the load average only where it does not. WF_MAX_LOAD is that percent on both: review a value tuned against the load average."
+    }
+  ],
+  "workflow_tools": [
+    {
+      "path": "templates/workflow/check",
+      "what": "runs a run's tiers lint first, each exclusive heavy tier alone, then the rest at once, each in a run of its own with its own locks, slots and pass record, its output printed whole when it ends and every failed tier named; WF_CHECK_SLOTS takes `<tier>=<ask>:<least>`; WF_CHECK_BUDGET warns on a tier whose CPU seconds are over its budget, or a `<n>w` tier's wall time when it waited 0s, and a run of several tiers ends with each tier's wall, CPU and waiting seconds; the load wait reads CPU pressure before the load average; it re-runs itself under nice through `sh`, as its parts start, so it stays under the shell PATH names; re-copy it"
+    },
+    {
+      "path": "templates/workflow/test-check.sh",
+      "what": "asserts the tiers run at once, a failure among them fails the run and is named, the exclusive heavy tier runs alone, a tier run at once waits for its own locks, and two tiers that each need two of three slots never overlap, a tier over its CPU budget warns while the run passes, wall time alone never warns against a CPU budget, a `w` budget warns on a zero-wait over-run and not after a wait, TEST_CHECK_SH runs every case under another shell (dash), a tier with no slots runs beside one holding them all, and the load wait reads CPU pressure before the load average; re-copy it"
+    },
+    {
+      "path": "templates/workflow/test-land.sh",
+      "what": "asserts a landing's tiers by lint first, live last and the set between, since the tiers between run at once; re-copy it"
+    }
+  ]
+}

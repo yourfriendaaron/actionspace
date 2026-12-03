@@ -1,0 +1,22 @@
+{
+  "exports": [
+    { "package": "@yourfriendaaron/capability", "name": "uiAsset, UiAssetResponse, acceptedCoding, ContentCoding (./ui-shell)", "change": "added" },
+    { "package": "@yourfriendaaron/capability", "name": "renderShellHtml, ShellOptions (./ui-shell)", "change": "changed" },
+    { "package": "@yourfriendaaron/capability", "name": "UI_ASSET_FILES, UiAssetFile (./ui-shell)", "change": "changed" },
+    { "package": "@yourfriendaaron/design-system", "name": "buildAppUi (./build)", "change": "changed" }
+  ],
+  "steps": [
+    {
+      "when": "an app calls `renderShellHtml`",
+      "do": "Pass `distDir: uiDistDir(<the app's directory URL>)`, the directory `buildAppUi` writes. The page links the build's `app.<hash>.js` and `app.<hash>.css`, read from that directory on each render, and throws naming `buildAppUi` when the build is missing; a test that renders the page builds first or writes a directory holding one `app.<12 hex>.js` and one `app.<12 hex>.css`, and an assertion on `/assets/app.js` or `/assets/app.css` changes to the hashed name."
+    },
+    {
+      "when": "an app answers `GET /assets/*` itself (reading `uiAssetContentType` and the file under `uiDistDir`)",
+      "do": "Replace the handler with `uiAsset(uiDistDir(<the app's directory URL>), <the path after /assets/>, <the Accept-Encoding header>)`: `undefined` is the route's 404, and anything else is `200` with its `body` and `headers` (content type, `content-encoding` when coded, `Vary: Accept-Encoding`, and `Cache-Control` `private, max-age=31536000, immutable` for a hashed file, `private, max-age=86400` for a font). Keep the route where it is in the middleware order. A test that fetched `/assets/app.js` fetches the hashed name the page links."
+    },
+    {
+      "when": "a deploy, script or test names `dist/ui/app.js` or `dist/ui/app.css`",
+      "do": "Name the hashed file instead (`dist/ui/app.<12 hex>.js`, `.css`), or read the page `renderShellHtml` renders for it."
+    }
+  ]
+}

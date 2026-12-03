@@ -1,0 +1,8 @@
+{
+  "workflow_tools": [
+    {
+      "path": "templates/workflow/land",
+      "what": "a pull request the forge merges between land's view and the update-branch or auto-merge request that view called for now lands instead of stopping on the forge's deleted head (GraphQL: Head ref does not exist). Re-copy land and test-land.sh (scripts/drift --write)"
+    }
+  ]
+}

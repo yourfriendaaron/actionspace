@@ -1,0 +1,25 @@
+[
+  {
+    "capability": "check_availability",
+    "cli": {
+      "fact": "declared",
+      "offered": false
+    },
+    "job": {
+      "fact": "default",
+      "offered": true
+    },
+    "mcp": {
+      "fact": "default",
+      "offered": true
+    },
+    "rest": {
+      "fact": "rest_binding",
+      "offered": true
+    },
+    "ui": {
+      "fact": "no_ui",
+      "offered": false
+    }
+  }
+]

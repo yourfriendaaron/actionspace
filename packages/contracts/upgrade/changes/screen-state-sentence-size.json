@@ -1,0 +1,8 @@
+{
+  "fixtures": [
+    {
+      "what": "A ScreenState notice sets its sentence (the detail a screen passes, or its code's sentence) at Carbon's subtitle size, body-compact-01, the title's size in regular weight, so the bold title leads; it rendered at 16px under the 14px title. A visual baseline of an error, denied, frozen, over-limit or conflict notice with a sentence moves once: copy the shipped baselines from baselinesDirectory, review the diff and re-approve with --update-snapshots.",
+      "grep": "rg -n 'ErrorState|ScreenState|ForbiddenState' --glob '**/*.stories.tsx'"
+    }
+  ]
+}

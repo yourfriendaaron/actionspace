@@ -1,0 +1,12 @@
+{
+  "workflow_tools": [
+    {
+      "path": "templates/workflow/check",
+      "what": "the budget uses /var/lib/wf-check-budget when it is a directory, one pool for every user of the machine (a CI runner's included), else /tmp/wf-check-budget-<uid>; a budget directory must be owned by this user or root and writable by its owner only, and its lock files (queue, slot1 to slot3) regular files this user can read, opened read-only; any other shape, a group-writable directory or a symlinked lock file among them, ends the run (exit 1). To share the budget, create the directory as root: owner root, a group holding every user that checks, mode 2750, with queue, slot1, slot2 and slot3 created mode 0640; re-copy it (scripts/drift --write)"
+    },
+    {
+      "path": "templates/workflow/adopter-gate",
+      "what": "gate.log has a line of each tier run's 1-minute load average at start and end and the hardware threads, and a failed tier's verdict entry carries \"load\": {\"start\", \"end\", \"threads\"} (left out where neither /proc/loadavg nor sysctl vm.loadavg gives it); re-copy it (scripts/drift --write)"
+    }
+  ]
+}

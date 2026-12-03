@@ -1,0 +1,16 @@
+{
+  "steps": [
+    {
+      "when": "every app",
+      "do": "After each bump, run `pnpm exec upgrade-manifest apply --from <old version> --root .` from the repository root before the manifest's other steps: it runs every step's `apply` script (a mechanical step's own node script in the contracts package) in version order and stops naming the step that failed; `--dry-run` lists them first. Then work through the steps it did not apply."
+    }
+  ],
+  "traps": [
+    {
+      "what": "Every merge to actionspace's main now publishes a release candidate, `<major>.<n>.0-rc.<k>`, under the npm tag `rc`; a stable `<major>.<n>.0` reaches `latest` only once every downstream adopter ran it green. Pin stables: an rc is for the downstream gate. In an rc's contracts package, `upgrade-manifest show` lists the open minor's manifest only with `--pre`, and `--from` takes an rc or a candidate version."
+    },
+    {
+      "what": "A `goes_red` entry of kind `lint-rule` or `conformance` that names no `error` now errors at the next major, not the next minor (WF-19a); other kinds keep the next minor, and an explicit `error` is honoured as written."
+    }
+  ]
+}

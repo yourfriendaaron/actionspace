@@ -1,0 +1,3 @@
+{
+  "none": "The kernel sends its reads on one unit's client in turn instead of together, so pg no longer logs its deprecation warning on the Authorization pages and display list, and the kernel runs under pg 9. Responses, routes and exports are unchanged; nothing in an adopter's code or tests changes."
+}

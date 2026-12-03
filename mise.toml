@@ -1,0 +1,7 @@
+# Development tools this repository pins (machine-local values live in the
+# git-ignored mise.local.toml). The temporal CLI runs the local agent-task
+# engine: `temporal server start-dev`, which dev-stack's
+# `temporalDevServerCommand` starts. Its version matches the dev server the
+# Temporal SDK's test environment downloads.
+[tools]
+"aqua:temporalio/cli" = "1.10.0"

@@ -1,0 +1,8 @@
+{
+  "steps": [
+    {
+      "when": "an adopter that links the flow- skills and places work requests before a bead opens",
+      "do": "Nothing required: flow-build's step 4 now places a bead that is no child of placed work and carries no placement note, such as one another session filed, before claiming it or telling its asker it is taken on. A local instruction that places only beads the session itself opens can say the same."
+    }
+  ]
+}

@@ -1,0 +1,3 @@
+{
+  "none": "two shipped story fixes that stop an adopter's visual gate flaking, with baselines unchanged and nothing to do: Shell/AppHeader WithAnAddMenu renders only once its IBM Plex Sans webfonts have loaded, so Carbon places its open menu in their metrics; Data/Calendar CategoriesMoreOpen and MoreOpen open \"+N more\" only once FullCalendar has sized every week, so the popover is placed against the sized rows"
+}

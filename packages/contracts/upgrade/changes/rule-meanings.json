@@ -1,0 +1,12 @@
+{
+  "workflow_tools": [
+    {
+      "path": "templates/workflow/drift",
+      "what": "A departure whose cited rule was only reworded is no longer stale: the contracts' rewordings file leads from the text doctrine-local/departures.read records to the new one. Only a meaning change, listed under rule_meanings in a release's manifest, asks for the departure to be re-read. Copy it with scripts/drift --write; departures.read stays as it is."
+    },
+    {
+      "path": "templates/workflow/test-drift.sh",
+      "what": "Covers a declared rewording passing and a meaning change failing; copied by scripts/drift --write."
+    }
+  ]
+}

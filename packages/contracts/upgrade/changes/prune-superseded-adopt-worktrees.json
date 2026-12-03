@@ -1,0 +1,8 @@
+{
+  "workflow_tools": [
+    {
+      "path": "templates/workflow/worktree.sh",
+      "what": "re-sync: prune removes a superseded adopt-<8 hex> worktree (another one was cut after it) whose only difference from its commit is the downstream gate's candidate install (pnpm-lock.yaml and the marked pnpm-workspace.yaml lines) and whose branch holds nothing but the gate's own commits, instead of listing it as unfinished. Re-copy worktree.sh and test-worktree-prune.sh (scripts/drift --write)"
+    }
+  ]
+}

@@ -1,0 +1,7 @@
+{
+  "traps": [
+    {
+      "what": "The adopt skill shipped in 7.2.0 says the bump's install is frozen and takes NODE_AUTH_TOKEN. A bump rewrites pnpm-lock.yaml, so its install is a plain pnpm install, and a host install takes the token only as pnpm's setting: env \"PNPM_CONFIG_//npm.pkg.github.com/:_authToken=$(gh auth token)\" pnpm install. The skill says so from this release."
+    }
+  ]
+}

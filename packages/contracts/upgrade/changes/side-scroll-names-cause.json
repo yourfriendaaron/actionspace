@@ -1,0 +1,8 @@
+{
+  "steps": [
+    {
+      "when": "a page spec that calls expectNoSideScroll from @yourfriendaaron/design-system/layout",
+      "do": "Nothing required. A failure now names the element that makes the page scroll: the deepest element that still scrolls the page with its siblings taken out of the layout, and whose own children do not scroll it alone. It no longer names a section the wide element stretched, a sibling stretched with it, or a row that scrolls inside its own box. To find that element the check briefly hides siblings through their style attribute and puts each attribute back as it found it. It passes and fails the same pages as before."
+    }
+  ]
+}

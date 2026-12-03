@@ -1,0 +1,8 @@
+{
+  "workflow_tools": [
+    {
+      "path": "templates/workflow/visual-docker.sh",
+      "what": "re-sync: WF_VISUAL_HOLD (default exclusive, as before) names the heavy-lock mode the image run takes; shared lets it run under a tier's shared hold, for a repository whose visual run asserts no timing load can break and keeps a second run off the machine with a lock of its own. No setting keeps today's behaviour"
+    }
+  ]
+}

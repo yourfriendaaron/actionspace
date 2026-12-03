@@ -1,0 +1,7 @@
+{
+  "traps": [
+    {
+      "what": "checkSourceReach reads erase_derived, which defineEraseDerived builds inside @yourfriendaaron/capability, as the package's own declaration: an app that runs agents no longer fails checkRepository with 'erase_derived: the snapshot carries it and the source walk found no define block', and an adopter holding that finding open drops it."
+    }
+  ]
+}

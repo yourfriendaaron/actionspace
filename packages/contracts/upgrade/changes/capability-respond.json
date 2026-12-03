@@ -1,0 +1,81 @@
+{
+  "steps": [
+    {
+      "when": "an app whose capability needs to hand its caller what a vendor answered (a message id, a booking reference) and today reads it in a second call",
+      "do": "Nothing required. Declare respond(output, results) with effect_results, one schema per provider, on the writing capability; keep the vendor call in ctx.dispatch. Step 7c hands respond each sent effect's parsed result and staged payload raw, as results[provider] = { result, payload }; respond wraps every vendor string it returns with wrapExternal(EFFECT_RESULT_TAG, ...) (SEC-08a). With idempotency: \"key\", wire EffectsPort.read so a same-key replay answers from the intent row: createInvoker refuses the registry at boot without it (CAP-35)."
+    },
+    {
+      "when": "an app with its own EffectsPort intent table, under a capability declaring respond",
+      "do": "Have stage return \"foreign\" when its args carry exclusive: true and the row for that provider and key was staged by another capability or actor (compare args.capability and args.actor's sub and type with the row's), and keep the first row otherwise; have read return the row's capability beside its actor. The pipeline refuses a foreign stage as 409 conflict and rolls the unit back, and a replay of a row naming another capability or principal answers 504 indeterminate (CAP-35, CAP-35b). An app that never declares respond does nothing."
+    },
+    {
+      "when": "an app that stages effects through runtime-pg's createPgEffectIntents, or wants to instead of its own table",
+      "do": "Apply RUNTIME_PG_MIGRATIONS (it adds 0007_effect_intent.sql), spread createPgEffectIntents({ client, handleOf }) into the effects port beside the app's send and reconcile, hand runtime.effect_intent to the migration owner in role-split.sql and paste effectIntentGrants({ invocation, domains, prune, erasure }): each domain role reads a row's key, capability and actor, never its payload or result. Schedule pruneEffectIntents at a retention no shorter than the idempotency store's, the reconcile window and the longest an agent's envelope runs: it also removes rows staged that long ago whose record never landed."
+    },
+    {
+      "when": "an app with an erasure path (DATA-20) whose erased record or actor staged effects",
+      "do": "In the erasure capability's handler, hard-delete the record's effect intents on its unit: with runtime-pg, call eraseEffectIntents({ handleOf }, ctx.unit, { actor_sub, effects }) with the erased actor's sub and each of the record's effects by provider and the key derived from the record, and name that domain role in effectIntentGrants' erasure; with an app's own intent table, delete the same rows in the same unit. The held-effect drain then abandons, unsent, any of the record's held effects whose intent row is gone, logging held_effect_intent_missing."
+    },
+    {
+      "when": "an app whose EffectsPort.send refuses a call the vendor rejected, under a capability declaring respond",
+      "do": "Nothing required. Throw a DomainError whose code the capability declares in failure_states with the same 400, 404, 409 or 422 status: the caller gets that refusal on the first call and a same-key replay; any other failure is 502 (CAP-35c). Read ctx.principal for whom the effect is sent and effect.idempotency_key to send under."
+    },
+    {
+      "when": "an app whose held-effect drain sends through an effects port without read",
+      "do": "Wire EffectsPort.read where the port keeps payloads: without it the drain sends a held effect with its identifiers alone and logs held_effect_sent_unread with the held id and provider."
+    },
+    {
+      "when": "an app whose provider answers an indeterminate send through the reconciliation drain's steps alone",
+      "do": "Implement reconcile on the effects port for that provider when a respond capability's caller waits on it: step 7b keeps an intent only for a port-level reconcile, so with steps alone a same-key replay stays 504 indeterminate (CAP-35d)."
+    }
+  ],
+  "migrations": [
+    {
+      "package": "@yourfriendaaron/runtime-pg",
+      "files": ["0007_effect_intent.sql"],
+      "grants": "role-split.sql hands runtime.effect_intent to the migration owner; an app that stages effects through createPgEffectIntents pastes effectIntentGrants, naming its erasure domain roles in erasure"
+    }
+  ],
+  "exports": [
+    { "package": "@yourfriendaaron/capability", "name": "EFFECT_RESULT_TAG", "change": "added" },
+    { "package": "@yourfriendaaron/capability", "name": "EffectResults", "change": "added" },
+    { "package": "@yourfriendaaron/capability", "name": "EffectPayload", "change": "added" },
+    { "package": "@yourfriendaaron/capability", "name": "EffectPrincipal", "change": "added" },
+    { "package": "@yourfriendaaron/capability", "name": "EffectIntent", "change": "added" },
+    { "package": "@yourfriendaaron/capability", "name": "EffectRefusal", "change": "added" },
+    { "package": "@yourfriendaaron/capability", "name": "KeptIntent", "change": "added" },
+    { "package": "@yourfriendaaron/capability", "name": "ReconciledSent", "change": "added" },
+    { "package": "@yourfriendaaron/capability", "name": "Capability", "change": "changed" },
+    { "package": "@yourfriendaaron/capability", "name": "EffectsPort", "change": "changed" },
+    { "package": "@yourfriendaaron/capability", "name": "EffectContext", "change": "changed" },
+    { "package": "@yourfriendaaron/capability", "name": "ExternalEffect", "change": "changed" },
+    { "package": "@yourfriendaaron/capability", "name": "ReconciliationDrainDeps", "change": "changed" },
+    { "package": "@yourfriendaaron/capability", "name": "DispatchEffectResult", "change": "changed" },
+    { "package": "@yourfriendaaron/capability", "name": "KeepIndeterminate", "change": "changed" },
+    { "package": "@yourfriendaaron/capability", "name": "createReconciliationDrain", "change": "changed" },
+    { "package": "@yourfriendaaron/capability/testing", "name": "createMemoryEffects", "change": "changed" },
+    { "package": "@yourfriendaaron/capability/testing", "name": "MemoryEffects", "change": "changed" },
+    { "package": "@yourfriendaaron/runtime-pg", "name": "createPgEffectIntents", "change": "added" },
+    { "package": "@yourfriendaaron/runtime-pg", "name": "effectIntentGrants", "change": "added" },
+    { "package": "@yourfriendaaron/runtime-pg", "name": "eraseEffectIntents", "change": "added" },
+    { "package": "@yourfriendaaron/runtime-pg", "name": "pruneEffectIntents", "change": "added" },
+    { "package": "@yourfriendaaron/runtime-pg", "name": "EffectIntentErasureTarget", "change": "added" },
+    { "package": "@yourfriendaaron/runtime-pg", "name": "EffectIntentRoles", "change": "added" },
+    { "package": "@yourfriendaaron/runtime-pg", "name": "PgEffectIntents", "change": "added" },
+    { "package": "@yourfriendaaron/runtime-pg", "name": "PgEffectIntentsConfig", "change": "added" },
+    { "package": "@yourfriendaaron/runtime-pg", "name": "RUNTIME_PG_TABLES", "change": "changed" }
+  ],
+  "log_events": [
+    { "event": "effect_response_failed", "change": "added", "what": "a sent effect's result, respond or its answer failed step 7c (CAP-35a)" },
+    { "event": "idempotent_replay_effect_unsent", "change": "added", "what": "a respond capability's replay found an effect not sent, or staged by another capability or principal (CAP-35b)" },
+    { "event": "respond_declared_without_effects_read", "change": "added", "what": "a keyed respond capability ran with no EffectsPort.read wired" },
+    { "event": "effect_reconcile_unresolved", "change": "added", "what": "a kept intent's provider could not say within its window whether the effect was sent (CAP-35d)" },
+    { "event": "effect_intent_foreign", "change": "added", "what": "a respond capability staged onto an intent row another capability or principal staged, refused 409 (CAP-35)" },
+    { "event": "held_effect_sent_unread", "change": "added", "what": "the held-effect drain sent through an effects port with no read, with identifiers alone" },
+    { "event": "held_effect_intent_missing", "change": "added", "what": "the held-effect drain found no intent row of the held effect's capability through a reading port (erased, pruned, or staged by another capability) and abandoned it unsent (DATA-20)" }
+  ],
+  "rule_meanings": [
+    { "rule": "DATA-14", "what": "An effect's payload and result live on the intent row, runtime-pg's effect_intent table or the app's own; respond gets the result raw after commit and wraps what it returns, and a replay reads it from the intent row (CAP-35)." },
+    { "rule": "DATA-20", "what": "An erasure path hard-deletes the erased record's and actor's effect intents in the record's transaction." }
+  ]
+}

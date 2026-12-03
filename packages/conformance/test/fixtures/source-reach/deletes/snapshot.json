@@ -1,0 +1,4 @@
+[
+  { "name": "erase_spend_policy", "surfaces": ["rest"], "side_effects": ["write"] },
+  { "name": "rename_spend_policy", "surfaces": ["rest"], "side_effects": ["write"] }
+]

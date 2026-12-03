@@ -1,0 +1,106 @@
+{
+  "name": "@yourfriendaaron/capability",
+  "version": "0.0.0",
+  "description": "The capability runtime: descriptor, registry, invocation pipeline, and the generic surface adapters.",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/yourfriendaaron/actionspace.git",
+    "directory": "packages/capability"
+  },
+  "publishConfig": {
+    "registry": "https://npm.pkg.github.com"
+  },
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./rest": {
+      "types": "./dist/surfaces/rest.d.ts",
+      "default": "./dist/surfaces/rest.js"
+    },
+    "./mcp": {
+      "types": "./dist/surfaces/mcp.d.ts",
+      "default": "./dist/surfaces/mcp.js"
+    },
+    "./jwt": {
+      "types": "./dist/jwt.d.ts",
+      "default": "./dist/jwt.js"
+    },
+    "./testing": {
+      "types": "./dist/testing.d.ts",
+      "default": "./dist/testing.js"
+    },
+    "./operator": {
+      "types": "./dist/operator.d.ts",
+      "default": "./dist/operator.js"
+    },
+    "./web-session": {
+      "types": "./dist/surfaces/web-session/index.d.ts",
+      "default": "./dist/surfaces/web-session/index.js"
+    },
+    "./node-server": {
+      "types": "./dist/surfaces/node-server.d.ts",
+      "default": "./dist/surfaces/node-server.js"
+    },
+    "./ui-shell": {
+      "types": "./dist/surfaces/ui-shell.d.ts",
+      "default": "./dist/surfaces/ui-shell.js"
+    },
+    "./app-declarations": {
+      "types": "./dist/app-declarations.d.ts",
+      "default": "./dist/app-declarations.js"
+    },
+    "./interaction-catalog": {
+      "types": "./dist/interaction/catalog.d.ts",
+      "default": "./dist/interaction/catalog.js"
+    },
+    "./automatic-grant": {
+      "types": "./dist/automatic-grant.d.ts",
+      "default": "./dist/automatic-grant.js"
+    },
+    "./remote-mcp": {
+      "types": "./dist/remote-mcp/index.d.ts",
+      "default": "./dist/remote-mcp/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "src"
+  ],
+  "engines": {
+    "node": ">=24.12"
+  },
+  "scripts": {
+    "build": "tsc --build",
+    "generate:reference-db": "drizzle-kit generate --dialect=postgresql --schema=src/examples/postgresql-app/db/*/schema.ts --out=src/examples/postgresql-app/migrations --name=initial --prefix=index",
+    "typecheck": "tsc --build"
+  },
+  "peerDependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "hono": "^4.13.17",
+    "jose": "^6.2.15",
+    "zod": "^4.6.7"
+  },
+  "peerDependenciesMeta": {
+    "hono": {
+      "optional": true
+    },
+    "jose": {
+      "optional": true
+    },
+    "@modelcontextprotocol/sdk": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@modelcontextprotocol/sdk": "1.32.2",
+    "drizzle-kit": "^0.31.10",
+    "drizzle-orm": "^0.45.2",
+    "hono": "4.13.17",
+    "jose": "6.2.15",
+    "zod": "4.6.7"
+  }
+}

@@ -1,0 +1,12 @@
+{
+  "fixtures": [
+    {
+      "what": "The kernel admin pages' selects render through appearance: base-select where the browser has it (Chromium), so a closed select sizes to its chosen option and its list opens in the page on Carbon's light layer. An admin page baseline that shows a select moves once: review it and re-approve with Playwright's --update-snapshots.",
+      "grep": "expectNoDrift\\(admin"
+    },
+    {
+      "what": "expectNoDrift fails softly: a drifted screen marks its test failed and the test goes on, so one run names every screen that drifted. A test that relied on a drift stopping it before a later step now runs that step; one that asserts the drift itself passes { soft: false }, which throws as before.",
+      "grep": "expectNoDrift\\("
+    }
+  ]
+}

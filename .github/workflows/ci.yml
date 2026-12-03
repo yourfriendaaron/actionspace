@@ -1,0 +1,283 @@
+# Pull-request checks into `main` (`WF-18`). Each step runs the command a
+# developer runs locally.
+#
+# Every job runs on a self-hosted runner, `[self-hosted, local-ci]`: one-job
+# containers from GitHub's runner image with a container socket, two at once,
+# so `verify` and `live` run side by side. The image carries docker compose and gitleaks,
+# pinned by sha256, so no job downloads them. A run waits for a free slot; nothing falls
+# back to a hosted runner. The runner's reach is in
+# contracts/guides/security.md (threat model).
+#
+# The live tier's servers come from compose.yaml, under a project named for
+# the run, on free loopback ports, and are removed when the job ends.
+# `services:` is not used: a runner inside a container refuses it.
+#
+# `ci` IS THE ONLY REQUIRED CHECK. GitHub counts a skipped job as passing, so
+# the aggregate runs `if: always()` and fails unless every needed job's result
+# is `success`.
+name: ci
+
+on:
+  pull_request:
+    branches: [main]
+  # 09:00 UTC: 04:00 on the machine (US Eastern standard time), when no
+  # session lands. The nightly run reviews the last landing on `main`.
+  schedule:
+    - cron: "0 9 * * *"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # Carbon telemetry opt-out (`DSN-14`).
+  IBM_TELEMETRY_DISABLED: "true"
+  COREPACK_ENABLE_DOWNLOAD_PROMPT: "0"
+
+jobs:
+  verify:
+    runs-on: [self-hosted, local-ci]
+    timeout-minutes: 40
+    steps:
+      # Actions are pinned to commits, never moving tags (`SEC-19`). Full
+      # history so the secret scan and the semver gate reach the base.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+      # Node 25 and later bundle no corepack: the exact-version bootstrap (SEC-28d).
+      - run: |
+          command -v corepack >/dev/null 2>&1 || npm install -g --no-audit --no-fund --silent corepack@0.36.0
+          corepack enable && corepack install
+      - run: pnpm install --frozen-lockfile
+      # The commits under review: a pull request's base and head, or, on the
+      # nightly run, the parents of the merge commit at the tip of `main` (the
+      # tip and its parent when the tip is no merge).
+      - name: Name the commits under review
+        id: range
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -eu
+          if [ -z "$BASE_SHA" ]; then
+            BASE_SHA="$(git rev-parse HEAD^1)"
+            HEAD_SHA="$(git rev-parse -q --verify HEAD^2 || git rev-parse HEAD)"
+          fi
+          echo "base=$BASE_SHA" >>"$GITHUB_OUTPUT"
+          echo "head=$HEAD_SHA" >>"$GITHUB_OUTPUT"
+          echo "under review: $BASE_SHA..$HEAD_SHA"
+      # Typecheck, eslint, dependency-cruiser boundaries, check-docs, the
+      # upgrade-manifest check, the semver gate (a shipped migration, a peer
+      # major or a package removed without a major) and the secret scan's
+      # dated suppressions. Renovate's pin bumps owe no change file.
+      - name: Lint
+        env:
+          SEMVER_BASE: ${{ steps.range.outputs.base }}
+          UPGRADE_MANIFEST_EXEMPT: ${{ github.event.pull_request.user.login == 'renovate[bot]' && '1' || '' }}
+        run: pnpm run lint
+      # An added eslint-disable with no reason, a lint-config edit that exempts
+      # a file, an auto-confirm in a tracked shell script, a missing
+      # release-age floor, a destructive script outside the safety wrapper, an
+      # edited migration, and a breach of the agent baseline the harness
+      # settings or a tracked shell script states. No guard reads a CI file.
+      - name: Pull-request guards
+        env:
+          BASE_SHA: ${{ steps.range.outputs.base }}
+          HEAD_SHA: ${{ steps.range.outputs.head }}
+        run: node packages/conformance/bin/pr-guards.mjs --base "$BASE_SHA" --head "$HEAD_SHA"
+      # The unit tier, and beside it the canary adopter: the packs, installed
+      # from their tarballs into the reference adopter (test/canary/), pass its
+      # lint, checkRepository, capability snapshot and unit tests. The canary
+      # packs the build Lint made and writes only under RUNNER_TEMP, and it runs
+      # mostly on one core while the unit tier is CPU-bound, so side by side
+      # they take the unit tier's time. Its log prints whole after the unit
+      # tier's, and the step fails when either fails.
+      - name: Unit tests and canary adopter
+        run: |
+          set -u
+          canary_log="$RUNNER_TEMP/canary.log"
+          node scripts/canary.mjs --no-build >"$canary_log" 2>&1 &
+          canary_pid=$!
+          unit=0
+          pnpm run -s test:unit || unit=$?
+          canary=0
+          wait "$canary_pid" || canary=$?
+          echo "── Canary adopter, run beside the unit tier ──"
+          cat "$canary_log"
+          if [ "$unit" -ne 0 ] || [ "$canary" -ne 0 ]; then
+            echo "unit tests exited $unit; canary adopter exited $canary" >&2
+            exit 1
+          fi
+      # .gitleaks.toml is the only suppression surface: inline
+      # `gitleaks:allow` is ignored and the ignore file points at an empty dir.
+      - name: Scan the review's commits
+        env:
+          BASE_SHA: ${{ steps.range.outputs.base }}
+          HEAD_SHA: ${{ steps.range.outputs.head }}
+        run: |
+          set -eu
+          mkdir -p "$RUNNER_TEMP/no-ignores"
+          gitleaks git . \
+            --config .gitleaks.toml \
+            --log-opts="$BASE_SHA..$HEAD_SHA" \
+            --ignore-gitleaks-allow \
+            --gitleaks-ignore-path "$RUNNER_TEMP/no-ignores" \
+            --redact=100 \
+            --no-banner \
+            --exit-code 1
+
+  live:
+    runs-on: [self-hosted, local-ci]
+    timeout-minutes: 30
+    env:
+      COMPOSE_PROJECT_NAME: ci-${{ github.run_id }}
+      LIVE_PG_PUBLISH: "0"
+      LIVE_S3_PUBLISH: "0"
+    steps:
+      # Depth 2, so the visual step below can diff the merge against its base.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+      - run: |
+          command -v corepack >/dev/null 2>&1 || npm install -g --no-audit --no-fund --silent corepack@0.36.0
+          corepack enable && corepack install
+      - name: Start the live tier's servers
+        run: docker compose up -d --wait
+      - run: pnpm install --frozen-lockfile
+      # compose.yaml's test-only credentials, for servers that live for one job.
+      - name: Point the live tier at them
+        run: |
+          set -eu
+          pg="$(docker compose port postgres 5432)"
+          s3="$(docker compose port s3 8333)"
+          {
+            echo "LIVE_DB_HOST=127.0.0.1"
+            echo "LIVE_DB_PORT=${pg##*:}"
+            echo "LIVE_DB_USER=app_live_test"
+            echo "LIVE_DB_NAME=app_live_test"
+            echo "LIVE_DB_PASSWORD=live-db-ci-ephemeral"
+            echo "LIVE_DB_SSLMODE=disable"
+            echo "LIVE_S3_ENDPOINT=http://127.0.0.1:${s3##*:}"
+            echo "LIVE_S3_REGION=us-east-1"
+            echo "LIVE_S3_BUCKET=app-files"
+            echo "LIVE_S3_OTHER_BUCKET=other-files"
+            echo "LIVE_S3_ACCESS_KEY_ID=live-app"
+            echo "LIVE_S3_SECRET_ACCESS_KEY=live-s3-test-only"
+          } >>"$GITHUB_ENV"
+      # The live tier starts here and runs beside the visual steps below: it
+      # waits on the database, the visual tier holds the cores, so the two
+      # overlap. "Live PostgreSQL and object store tier" waits for it, prints
+      # its log and answers its result. The packages build first, since
+      # Storybook resolves them through their `dist/`, and the tier's own
+      # `tsc --build` is then a no-op. The background shell holds none of the
+      # step's output, so the step ends at once.
+      - name: Start the live PostgreSQL and object store tier
+        id: live_start
+        run: |
+          set -eu
+          pnpm run -s routing
+          pnpm exec tsc --build
+          (
+            status=0
+            pnpm run test:live >"$RUNNER_TEMP/live.log" 2>&1 || status=$?
+            echo "$status" >"$RUNNER_TEMP/live.status"
+          ) </dev/null >/dev/null 2>&1 &
+          echo "$!" >"$RUNNER_TEMP/live.pid"
+      # The design system's visual tier, in this job because the runner has two
+      # slots and this one finishes first. It runs every story on every nightly
+      # run. Otherwise, when the change touches a package, a script or the
+      # toolchain, this step builds Storybook with `--stats-json`, which names
+      # every file the preview read and which file read it, and
+      # `scripts/visual-stories.mjs` answers which stories a changed file can
+      # move: all of them for a file the frame or the specs read or one outside
+      # the graph the tier runs on, else the stories whose files reach it. The
+      # tier runs those and its other cases with them, and is skipped when no
+      # story can move. The graph is the build's own, so the map never goes
+      # stale, and the tier reuses this step's build of this checkout, so no
+      # stale `storybook-static` is served. A failed build fails the step. A
+      # skipped step leaves the job's result success, so `ci` needs no exception.
+      - name: Whether the change can move a picture
+        id: visual
+        env:
+          EVENT: ${{ github.event_name }}
+          TZ: UTC
+          LC_ALL: C.UTF-8
+        run: |
+          set -eu
+          changed=$(git diff --name-only HEAD^1 HEAD)
+          if [ "$EVENT" = schedule ]; then
+            echo "run=true" >>"$GITHUB_OUTPUT"
+          elif printf '%s\n' "$changed" | grep -qE '^(packages|scripts)/|^pnpm-|package\.json$|^\.nvmrc$|^\.github/workflows/ci\.yml$'; then
+            mkdir -p "$RUNNER_TEMP/stats"
+            log=$(pnpm run -s storybook:build --stats-json "$RUNNER_TEMP/stats" 2>&1) || { printf '%s\n' "$log"; exit 1; }
+            echo "built=true" >>"$GITHUB_OUTPUT"
+            stories=$(printf '%s\n' "$changed" | node scripts/visual-stories.mjs "$RUNNER_TEMP/stats/preview-stats.json" packages/design-system/storybook-static/index.json)
+            if [ "$stories" = all ]; then
+              echo "run=true" >>"$GITHUB_OUTPUT"
+            elif [ -n "$stories" ]; then
+              printf '%s\n' "$stories" >"$RUNNER_TEMP/visual-stories.txt"
+              printf 'The stories this change can move:\n%s\n' "$stories"
+              echo "run=true" >>"$GITHUB_OUTPUT"
+              echo "stories=$RUNNER_TEMP/visual-stories.txt" >>"$GITHUB_OUTPUT"
+            fi
+          fi
+      - name: Visual tier
+        if: ${{ steps.visual.outputs.run == 'true' }}
+        env:
+          BUILT: ${{ steps.visual.outputs.built }}
+          WF_VISUAL_STORIES: ${{ steps.visual.outputs.stories }}
+        run: |
+          if [ "$BUILT" = true ]; then pnpm run test:visual:built; else pnpm run test:visual; fi
+      # Runs after a red visual step too, so the live tier's log and result are
+      # always read. Fails closed: a required live file that did not run is
+      # red, and so is a tier that ended without writing its result.
+      - name: Live PostgreSQL and object store tier
+        if: ${{ !cancelled() && steps.live_start.outcome == 'success' }}
+        run: |
+          set -eu
+          pid=$(cat "$RUNNER_TEMP/live.pid")
+          tail --pid="$pid" -f /dev/null
+          cat "$RUNNER_TEMP/live.log"
+          status=$(cat "$RUNNER_TEMP/live.status")
+          exit "$status"
+      # The kernel fixture's browser journeys, on the nightly run only: both
+      # slots are full on a pull request, so a step there adds its two minutes
+      # to every run. They use this job's database and the pinned renderer the
+      # visual tier uses, and a red nightly run is a broken kernel page on `main`.
+      - name: Kernel fixture journeys
+        if: ${{ github.event_name == 'schedule' }}
+        run: pnpm run test:journeys
+      - name: Remove the live tier's servers
+        if: ${{ always() }}
+        run: docker compose down -v --remove-orphans
+
+  ci:
+    if: ${{ always() }}
+    needs: [verify, live]
+    runs-on: [self-hosted, local-ci]
+    timeout-minutes: 5
+    steps:
+      - name: Assert every job succeeded
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+        run: |
+          set -eu
+          echo "$RESULTS" | jq -r 'to_entries[] | "\(.key)=\(.value.result)"'
+          failed="$(echo "$RESULTS" | jq -r '[to_entries[] | select(.value.result != "success") | .key] | join(" ")')"
+          if [ -n "$failed" ]; then
+            echo "ci: not every job succeeded: $failed" >&2
+            exit 1
+          fi

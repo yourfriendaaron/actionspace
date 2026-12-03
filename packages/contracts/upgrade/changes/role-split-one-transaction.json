@@ -1,0 +1,23 @@
+{
+  "steps": [
+    {
+      "when": "an app whose role-split.sql contains BEGIN, COMMIT or a statement that cannot run in a transaction (CREATE INDEX CONCURRENTLY, VACUUM, ALTER SYSTEM)",
+      "do": "Remove BEGIN and COMMIT: the runner opens and commits the one transaction. Move a statement that cannot run in a transaction to a no-transaction migration file. Every other split needs no change; write each owner statement as ALTER TABLE <schema>.<table> OWNER TO <role> with plain lowercase names, so it is skipped when the owner stands."
+    },
+    {
+      "when": "a caller that passes applyRoleSplit a pool, or a session already in a transaction",
+      "do": "Pass one session outside any transaction: the split opens and commits its own."
+    }
+  ],
+  "traps": [
+    {
+      "what": "The split's statements reach the session as one call without values that holds several commands. A Queryable adapter over an in-process database (PGlite) that prepares every call refuses it: run a call without values through exec, as pg's simple protocol does."
+    },
+    {
+      "what": "A COMMIT left in role-split.sql is not refused: it ends the transaction there, so a later failure leaves the statements before it applied, and the rest run without the 200 ms lock wait."
+    },
+    {
+      "what": "A role split that cannot get a lock now fails with 55P03 after twelve times lockTimeoutMs (one minute by default), where it waited without end. It changed nothing; run it again when the holder is gone."
+    }
+  ]
+}

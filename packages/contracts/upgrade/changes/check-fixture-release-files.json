@@ -1,0 +1,12 @@
+{
+  "workflow_tools": [
+    {
+      "path": "templates/workflow/test-check.sh",
+      "what": "the overlap and leftover-child cases hold their holder or leftover until the case releases it, and give the run under test up to 60 s, instead of racing a 2 s timeout against a 3 s sleep, so a loaded machine no longer fails them; the leftovers close their output, so the run reading it no longer waits on them. The budget cases' stub tier burns 3 s of its own CPU, not 2 s of wall time, which a loaded machine fills with too little CPU to pass a budget. Re-copy test-check.sh (scripts/drift --write)"
+    },
+    {
+      "path": "templates/workflow/check",
+      "what": "a wall budget (`<n>w`, or a bare budget where CPU cannot be read) is compared when the tier waited at most 1 s for its locks and slots, not only at 0 s: the wait is read in whole seconds, so a loaded machine showed 1 s when nothing held the tier and the budget went unread. Re-copy check (scripts/drift --write)"
+    }
+  ]
+}

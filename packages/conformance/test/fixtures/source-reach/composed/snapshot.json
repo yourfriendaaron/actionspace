@@ -1,0 +1,4 @@
+[
+  { "name": "check_availability", "surfaces": ["mcp", "rest"], "side_effects": ["read", "external"] },
+  { "name": "propose_meeting_times", "surfaces": ["mcp", "rest"], "side_effects": ["read"] }
+]

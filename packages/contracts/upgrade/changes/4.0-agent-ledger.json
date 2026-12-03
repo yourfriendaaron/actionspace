@@ -1,0 +1,35 @@
+{
+  "release": "4.0.0",
+  "steps": [
+    {
+      "when": "an app that runs agents",
+      "do": "Authority deps take one required ledger: AgentLedger; model_spend is gone, so pass the same client as ledger. createMemoryAgentAuthority() returns ledger where it returned model_spend. MemoryAgentTask.execution_profile is required."
+    },
+    {
+      "when": "an app whose agent-tasks migration came from the earlier template",
+      "do": "Add a migration for the NOT NULL execution_profile column, the read set, the transcript table and the contact_message trigger kind, dropping and re-adding ck_agent_triggers_kind with the template's list. The held-effects and notifications templates changed too."
+    }
+  ],
+  "migrations": [
+    {
+      "package": "@yourfriendaaron/kernel",
+      "files": [
+        "0012 to 0020"
+      ],
+      "grants": "run them before deploying apps built on 4.0"
+    },
+    {
+      "package": "@yourfriendaaron/runtime-pg",
+      "files": [
+        "migration-templates: contacts, contact messages, payments, lineage, derived erasure, agent leases"
+      ]
+    }
+  ],
+  "exports": [
+    {
+      "package": "@yourfriendaaron/agent-runtime",
+      "name": "model_spend (authority deps)",
+      "change": "removed"
+    }
+  ]
+}

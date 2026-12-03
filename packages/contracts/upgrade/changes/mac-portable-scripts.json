@@ -1,0 +1,22 @@
+{
+  "steps": [
+    {
+      "when": "an adopter who runs the template script tests on macOS",
+      "do": "Re-copy the template scripts (`sh scripts/drift --write`); `sh scripts/test-check.sh`, `sh scripts/test-prime.sh` and `sh scripts/test-deploy-guards.sh` then pass on BSD userland, and start under bash even when run with sh."
+    }
+  ],
+  "workflow_tools": [
+    {
+      "path": "templates/workflow/test-check.sh",
+      "what": "reads the niceness with ps -o nice= (BSD nice prints usage), resolves its temp directory with pwd -P (macOS /var is a symlink), and re-execs under bash when started by sh in POSIX mode; re-copy it"
+    },
+    {
+      "path": "templates/workflow/test-prime.sh",
+      "what": "edits its fixture without sed -i (BSD sed reads the script as the backup suffix), re-execs under bash when started by sh, and fails a shipped script that uses a bare sed -i or a bare nice; re-copy it"
+    },
+    {
+      "path": "templates/workflow/test-deploy-guards.sh",
+      "what": "drops the first line of its state file without sed -i, which BSD sed reads differently; re-copy it"
+    }
+  ]
+}

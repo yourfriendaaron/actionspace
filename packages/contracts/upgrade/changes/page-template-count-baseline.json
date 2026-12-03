@@ -1,0 +1,8 @@
+{
+  "fixtures": [
+    {
+      "what": "A pixel baseline of a page whose PageTemplate has a tab with a count (a tab given count): the counted tab's label now sits on the same baseline as every other tab's, under a pixel lower than before, and its count tag sits with its numerals on that baseline, also lower. Re-approve that baseline; a page with no counted tab does not move.",
+      "grep": "toHaveScreenshot\\(|expectNoDrift\\("
+    }
+  ]
+}

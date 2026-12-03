@@ -1,0 +1,14 @@
+{
+  "steps": [
+    {
+      "when": "an app that copied templates/ui-render-cost.test.tsx",
+      "do": "Add happy-dom as a dev dependency at design-system's optional peer range (^21.0.4), and add \"test/**/*.test.tsx\" to the include of the vitest project that runs the app's tests (DSN-19)."
+    }
+  ],
+  "workflow_tools": [
+    {
+      "path": "templates/ui-render-cost.test.tsx",
+      "what": "its header names happy-dom and the vitest include it needs; re-copy the header"
+    }
+  ]
+}

@@ -1,0 +1,46 @@
+{
+  "steps": [
+    {
+      "when": "every app that imports @yourfriendaaron/design-system/styles.scss",
+      "do": "A pointer act now draws no focus ring and the keyboard keeps Carbon's (DSN-29): styles.scss uses the design system's _pointer-focus.scss, so there is nothing to import. Delete any local copy of the rule (a stylesheet of :focus:not(:focus-visible) resets over cds-- classes) and the departure or deviation entry that records it in doctrine-local/ (a departure such as DP-55). Move any ring the app paints itself from :focus to :focus-visible."
+    },
+    {
+      "when": "every app on React whose UI runs view transitions (document.startViewTransition, React's <ViewTransition>)",
+      "do": "Call guardFocusAcrossViewTransitions(document) from @yourfriendaaron/design-system/live once at startup, before the first render, so a Tab or click that lands between React's commit and its update callback keeps its focus instead of being pulled back to the element React recorded. Delete any local copy of the guard."
+    },
+    {
+      "when": "every app with a Playwright page suite",
+      "do": "Copy templates/pointer-focus.spec.ts beside the app's Playwright page specs, wherever they live (apps/<app>/test/ or a shared visual package), fill in SCREENS (each screen's path, its ready wait, and the panels an act opens: menus, drawers, modals, tab sections, each with its scope selector), WIDTHS and SWEEP (roving: the app's own tabindex=-1 roving controls), and name it in apps.<app>.pageSpecAxe.notOwed with the reason that each screen's own spec runs axe. A failure names the control whose pointer focus draws a ring or whose keyboard focus draws none."
+    }
+  ],
+  "exports": [
+    { "package": "@yourfriendaaron/design-system", "name": "guardFocusAcrossViewTransitions (./live)", "change": "added" },
+    { "package": "@yourfriendaaron/design-system", "name": "GuardedDocument (./live)", "change": "added" },
+    { "package": "@yourfriendaaron/design-system", "name": "GuardedElement (./live)", "change": "added" },
+    { "package": "@yourfriendaaron/design-system", "name": "ViewTransitionArgument (./live)", "change": "added" },
+    { "package": "@yourfriendaaron/design-system", "name": "expectPointerFocusRings (./layout)", "change": "added" },
+    { "package": "@yourfriendaaron/design-system", "name": "sweepFocusRings (./layout)", "change": "added" },
+    { "package": "@yourfriendaaron/design-system", "name": "FocusRingSweepOptions (./layout)", "change": "added" },
+    { "package": "@yourfriendaaron/design-system", "name": "FocusRingReport (./layout)", "change": "added" }
+  ],
+  "fixtures": [
+    {
+      "what": "A local copy of the pointer-focus rule, now in the design system's stylesheet: delete it with its departure entry.",
+      "grep": ":focus:not\\(:focus-visible\\)"
+    },
+    {
+      "what": "A local copy of the view-transition focus guard, now guardFocusAcrossViewTransitions in ./live: import it in its place.",
+      "grep": "startViewTransition"
+    },
+    {
+      "what": "A pixel baseline or a test that captured or asserted a Carbon control's focus ring after a click, a tap or a focus() with no keyboard act before it: the ring is gone, so the baseline is re-approved and the assertion moves to a keyboard focus.",
+      "grep": "toBeFocused\\(|\\.focus\\(|toHaveScreenshot\\("
+    }
+  ],
+  "workflow_tools": [
+    {
+      "path": "templates/pointer-focus.spec.ts",
+      "what": "new: the page spec that sweeps each screen and panel for a pointer focus with a ring and a keyboard focus without one (DSN-29); the copy keeps the app's SCREENS, WIDTHS and SWEEP"
+    }
+  ]
+}

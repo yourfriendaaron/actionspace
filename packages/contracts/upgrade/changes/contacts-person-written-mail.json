@@ -1,0 +1,18 @@
+{
+  "rule_meanings": [
+    {
+      "rule": "CNT-01",
+      "what": "binds a contact the app messages through the contact dispatch path or hears from through a channel provider; a contact the app records but never messages that way, and mail a person writes and sends from their own mailbox to addresses they enter and confirm, are outside it"
+    },
+    {
+      "rule": "CNT-03",
+      "what": "binds a contact message's recipient; mail a person writes and sends from their own mailbox, to addresses they enter and confirm, is outside it"
+    }
+  ],
+  "steps": [
+    {
+      "when": "a repository that sends only mail a person writes and sends from their own mailbox, to addresses they enter and confirm, and records a departure against CNT-01 or CNT-03 for it (such as one headed 'Contact addresses in person-sent mail')",
+      "do": "Delete that departure and its manifest row: contacts.md \"Scope\" puts that mail and its addresses outside CNT-01 and CNT-03. Keep its controls: the person's submit confirms it, it is audited under them (CONN-07), its addresses are confidential and kept with the mail, and no agent takes a recipient from ingested text (SEC-21a)."
+    }
+  ]
+}

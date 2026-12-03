@@ -1,0 +1,40 @@
+{
+  "workflow_tools": [
+    {
+      "path": "templates/workflow/land",
+      "what": "a second run of a landing name waits for the first and goes on as a re-run; a task tip lacking a pass of a default tier the landing does not run adds that tier to the landing's tiers instead of stopping; a --local branch with no --bead takes the one open bead it claims, or one bd create opens for it, and only a branch claiming several is refused; a clean primary checkout on another branch is switched to the standing branch; a branch that landed and grew lands its new commits in the next landing of the name; a bead bd will not close for an open blocker is closed with --force, the blockers named and the edge kept; after the merge the base's push runs at the merge sha are waited on (gh run list --event push, or wf_land_main_runs for another forge) and a red one stops the run at main before promote; the ci timeout names the checks still running; the promote step counts every downstream verdict neither pass nor pending as red, carry-conflict included; re-copy it (scripts/drift --write)"
+    },
+    {
+      "path": "templates/workflow/test-land.sh",
+      "what": "covers the queued second run, the main watch, the forced close of a blocked bead, the bead taken or opened for a bare branch, the checkout switch and the grown branch; its gh stub answers run list and its bd stub create and a blocked close; re-copy it (scripts/drift --write)"
+    },
+    {
+      "path": "templates/workflow/README.md",
+      "what": "the land row and the wf_land_main_runs hook, with a GitLab example; re-copy it (scripts/drift --write)"
+    },
+    {
+      "path": "templates/workflow/test-prime.sh",
+      "what": "refuses a test script that names a fixed HC_SESSION outside a comment, since runs in parallel lanes would share one hc core and one run's server stop ends the other's terminals; derive the name per run, as HC_SESSION=\"gate-test-$(basename \"$tmp\")\"; re-copy it (scripts/drift --write)"
+    }
+  ],
+  "rule_meanings": [
+    {
+      "rule": "PLAN-07",
+      "what": "a --local branch with no named bead takes the one bead it claims, or one opened for it, and a bead bd will not close for an open blocker is closed with --force, its blockers named and the edge kept"
+    },
+    {
+      "rule": "WF-13",
+      "what": "the downstream pass runs per adopter committed in WF_ADOPTERS and placed on the machine by WF_ADOPTER_LOCATIONS, skipping one a committed WF_ADOPTERS_SKIP line names with its reason, until a change removes the line; a verdict result is pass, fail, infra or carry-conflict, the last an adopt branch whose own commits do not apply to the adopter landing branch, a red verdict at tier carry naming the commit and its paths"
+    }
+  ],
+  "steps": [
+    {
+      "when": "a forge other than GitHub, or a base branch whose push runs land should not wait on",
+      "do": "Define wf_land_main_runs in scripts/workflow.conf: given the merge sha as $1 it prints one '<state>\\t<name>\\t<url>' line per push run, the state pending, success or anything else for red; the README row has a GitLab version. Printing nothing makes the landing say no push run is watched."
+    },
+    {
+      "when": "a caller or script that relied on a second scripts/land run of a busy name exiting 1 with 'is already running'",
+      "do": "The second run now waits for the lock and then runs as a re-run; run it in the background, or not at all, where waiting is unwanted."
+    }
+  ]
+}

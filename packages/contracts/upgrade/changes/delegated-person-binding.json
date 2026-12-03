@@ -1,0 +1,46 @@
+{
+  "steps": [
+    {
+      "when": "an app that binds a kernel subject to its own record of a person at browser sign-in and is reached through an MCP client",
+      "do": "Call bindPerson(ctx, { people, addresses, logger, correlation_id }) from @yourfriendaaron/capability where the app binds a caller today, with ctx the verified AuthzContext and people.bind the one rule its browser sign-in binds by, idempotent per subject. A user token binds from its email claim on every call with no lookup, so an address the kernel took at sign-in reaches the app; a delegated token's person (act.sub) is looked up through the kernel's read_user_addresses under the app's own service principal, once, and never again once bound. A failed lookup logs person_lookup_failed with its reason and the call goes on unbound. Drop any copy of the address a delegated path kept elsewhere."
+    },
+    {
+      "when": "an app that calls bindPerson",
+      "do": "Add kernel:user_address.read to the committed scope list of the service principal that calls read_user_addresses for it, bound to the app, then deploy so reconcile applies it. The kernel answers only people who hold a role on that app."
+    },
+    {
+      "when": "a kernel that commits a capability snapshot",
+      "do": "Regenerate it. read_user_addresses' summary names the binding of a delegated caller's person beside the notification drain."
+    }
+  ],
+  "exports": [
+    {
+      "package": "@yourfriendaaron/capability",
+      "name": "bindPerson",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/capability",
+      "name": "PersonBinding",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/capability",
+      "name": "PersonBindingOutcome",
+      "change": "added"
+    }
+  ],
+  "log_events": [
+    {
+      "event": "person_lookup_failed",
+      "change": "added",
+      "what": "bindPerson left a caller's person unbound; reason is lookup_failed or no_address, and no address or error text is logged"
+    }
+  ],
+  "rule_meanings": [
+    {
+      "rule": "IDN-12",
+      "what": "the address lookup also serves binding the person a delegated token acts for to the app's record of them, by the browser sign-in's rule, storing the address only where that sign-in stores it (12b); a send's use is 12a"
+    }
+  ]
+}

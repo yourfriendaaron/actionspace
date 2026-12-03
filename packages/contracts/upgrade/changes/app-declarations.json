@@ -1,0 +1,45 @@
+{
+  "goes_red": [
+    {
+      "id": "checkAppsDeclared",
+      "kind": "conformance",
+      "what": "checkRepository reports every directory under apps/ with no apps/<app>/app.json while the repository declares no app (ARCH-26). Once any app.json exists, checkAppDeclarations refuses a missing or invalid declaration, a duplicate port, origin or database, a dependsOn naming no app, a cycle and a kernel count other than one, and checkSharedFilesNameNoApp refuses a shared file that names a declared app, every file in the kernel's directory counted as shared, both at error.",
+      "silencer": "Write apps/<app>/app.json for every app, the kernel's included, from templates/app.template.json; until the first one exists the finding is a warning."
+    }
+  ],
+  "steps": [
+    {
+      "when": "every repository with apps under apps/",
+      "do": "Write apps/<app>/app.json for each app, the kernel's at apps/kernel/ with name and kind \"kernel\" (templates/app.template.json; the fields are contracts/guides/new-app-runsheet.md \"The declaration\"). Take name, local.port, production.origin and database from what the app runs on now. production.deploy is required: true for an app in production, the kernel's always, false for one not yet deployed. Writing the first declaration turns on checkAppDeclarations and checkSharedFilesNameNoApp at error, so write them all in one commit. An Expo or React Native app already has an app.json of its own at its root: its directory under apps/ holds the declaration, so move Expo's config to app.config.js or app.config.ts first."
+    },
+    {
+      "when": "a repository whose shared files name an app: the kernel's composition, infrastructure, deploy scripts, CI, dev-stack.config.js, the root tsconfig.json references or the root conformance test",
+      "do": "Make each read the declarations instead (ARCH-26): discoverApps from @yourfriendaaron/conformance/app-declarations, which loads only zod, so a runtime may import it; every production consumer (infrastructure, the production manifest, the migrate, the deploy plan) filters with declaredIn(app, \"production\") from @yourfriendaaron/kernel/declared-apps, so an app with production.deploy false is never provisioned, migrated or deployed; the kernel's app definitions, machine grants, manifest entries and cold start from @yourfriendaaron/kernel/declared-apps (declaredKernelApps, declaredManifestEntries, declaredColdStart), each app's kernel parts kept in its own directory; the local stack's app commands from appStackCommands of @yourfriendaaron/dev-stack and each app's local.stack module; the root typecheck through pnpm --filter \"./apps/*\" run typecheck instead of root references; the conformance test re-copied from templates/conformance.test.ts, with each app's options moved to apps/<app>/test/conformance-options.ts. A shared file that must still name an app takes an appNames.allowed entry { path, reason } in RepositoryOptions."
+    },
+    {
+      "when": "a kernel directory (the app declared kind \"kernel\") whose files list the other apps: its composition, environment manifests, cold start, seed, migrate or README",
+      "do": "Move each list onto the declarations (ARCH-26): the app definitions and machine grants onto declaredKernelApps, each manifest's apps, resources, clients and hostnames onto declaredManifestEntries, the cold start onto declaredColdStart with the app named at run time, the declaredKernelApps result and the environment, its service principal holding that app's machine grant, and each app's scopes, ceiling, roles and machine scopes into a file in that app's own directory, its machine scopes its own or one the composition allows (kernelMachineScopes, kernel:audit.write by default) and its action labels its own actions only. The deployed kernel reads these when it runs, so its artifact carries apps/*/app.json with each app's kernel parts and capability snapshot. checkSharedFilesNameNoApp reads the kernel's directory as shared code, its docs/, dist and dot directories aside; the kernel's own identifier stays free to use."
+    },
+    {
+      "when": "a composition whose app definitions word an action outside their own <app>.* actions in actionLabels, a kernel.* one included",
+      "do": "Those words no longer show: the admin pages read an app definition's actionLabels only for its own <app>.* actions, and a kernel.* action keeps the kernel's words. Move each such entry to the app that owns the action, or drop it."
+    }
+  ],
+  "exports": [
+    {
+      "package": "@yourfriendaaron/conformance",
+      "name": "APP_DATABASE_PATTERN, APP_DECLARATION_FILE, APP_DECLARATION_JSON_SCHEMA, APP_NAME_MAX_LENGTH, APP_NAME_PATTERN, APP_ORIGIN_PATTERN, AppDeclaration, AppDeclarationError, AppDeclarationFailure, AppDeclarationSchema, AppDeclarationSource, AppNameAllowance, AppNamesOptions, DiscoveredApp, SHARED_FILE_MAX_BYTES, checkAppDeclarations, checkAppsDeclared, checkSharedFilesNameNoApp, declaredAppKinds, discoverApps, isAppDirectory, readAppDeclarations, readSharedFiles, sharedNameExempt, RepositoryOptions.appNames, RepositoryTree.shared; and the ./app-declarations entry (APP_DATABASE_PATTERN, APP_DECLARATION_FILE, APP_DECLARATION_JSON_SCHEMA, APP_NAME_MAX_LENGTH, APP_NAME_PATTERN, APP_ORIGIN_PATTERN, AppDeclaration, AppDeclarationError, AppDeclarationSchema, DiscoveredApp, declaredAppKinds, discoverApps, isAppDirectory, isAppOutputEntry, readAppDeclarations)",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/kernel",
+      "name": "DEFAULT_KERNEL_MACHINE_SCOPES, DeclaredEnvironment, DeclaredManifestEntries, KernelAppParts, KernelDeclaredApp, declaredColdStart, declaredIn, declaredKernelApps, declaredManifestEntries (./declared-apps)",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/dev-stack",
+      "name": "AppStack, DevStackApp, appStackCommands",
+      "change": "added"
+    }
+  ]
+}

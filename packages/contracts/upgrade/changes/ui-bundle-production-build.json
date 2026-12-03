@@ -1,0 +1,14 @@
+{
+  "steps": [
+    {
+      "when": "an app that copied templates/ui-bundle.test.ts",
+      "do": "Re-copy its build step (DSN-28): under vitest NODE_ENV is \"test\", so a vite build without the template's mode, defines and oxc jsx shipped React's development runtime and every import.meta.env.DEV branch, and measured the first load several times over what production loads. On esbuild, add the example's process.env.NODE_ENV define. Expect eager_js_gzip_bytes to drop; lower the ceiling in scripts/thresholds to match."
+    }
+  ],
+  "workflow_tools": [
+    {
+      "path": "templates/ui-bundle.test.ts",
+      "what": "re-copy: the build step builds for production whatever NODE_ENV the test runner set"
+    }
+  ]
+}

@@ -1,0 +1,3 @@
+{
+  "none": "corrects a doc comment and adds the Cache-Control fixture to 8.9.0's own change file, where an adopter moving onto 8.9.0 reads it; nothing changes in code"
+}

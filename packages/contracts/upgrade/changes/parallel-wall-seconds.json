@@ -1,0 +1,8 @@
+{
+  "workflow_tools": [
+    {
+      "path": "templates/workflow/parallel.mjs",
+      "what": "re-sync: each command's line names its wall seconds, `$ <command>  (12s)` or `$ <command>  (exit 1, 12s)`, so every run records each command's time"
+    }
+  ]
+}

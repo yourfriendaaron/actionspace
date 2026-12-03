@@ -1,0 +1,13 @@
+{
+  "name": "desk",
+  "kind": "app",
+  "label": "Desk",
+  "local": {
+    "port": 4411
+  },
+  "production": {
+    "origin": "https://desk.canary.example.com",
+    "deploy": true
+  },
+  "database": "desk"
+}

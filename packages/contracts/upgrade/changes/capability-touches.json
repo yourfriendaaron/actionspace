@@ -1,0 +1,12 @@
+{
+  "rule_meanings": [
+    { "rule": "CAP-29", "what": "A write leaves one change mark for its resource_type and one for each further type of its own domain it declares in touches; a capability without touches leaves one mark." },
+    { "rule": "DATA-24", "what": "A change mark is one row per type a write changes: a write declaring touches leaves more than one." }
+  ],
+  "steps": [
+    {
+      "when": "a write capability whose handler also changes rows of another resource type of its own domain, so a page listing that type misses the write until a reload",
+      "do": "Declare touches: [\"<domain>.<resource>\", ...] on its descriptor, each a type of the capability's own domain other than its resource_type. define() refuses a malformed, foreign, repeated or own type, and touches on a read. A type of another domain is written by invoking that domain's capability, which marks its own write."
+    }
+  ]
+}

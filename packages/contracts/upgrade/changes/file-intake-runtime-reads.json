@@ -1,0 +1,8 @@
+{
+  "steps": [
+    {
+      "when": "an app whose file intake runs on handles that map a read-only unit to the domain's read-only role (roleFor), with uploadTicketsTableGrants for the runtime role alone",
+      "do": "Nothing to grant: createFileIntake now reads the upload ticket on a unit of its own as the domain's runtime role, in the upload route's receive and in a consuming capability's resolve, read or write, so an upload no longer answers 500 with 'permission denied for table upload_tickets'. Remove any local DomainHandles wrapper that forced read_only: false for the intake."
+    }
+  ]
+}

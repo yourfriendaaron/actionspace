@@ -1,0 +1,6 @@
+{
+  "scopes": ["notes:read", "notes:write"],
+  "roles": [{ "name": "notes.member", "label": "notes access" }],
+  "machineScopes": ["notes:read"],
+  "connectorScopes": ["notes:read"]
+}

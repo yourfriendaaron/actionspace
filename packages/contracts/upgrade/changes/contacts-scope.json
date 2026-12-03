@@ -1,0 +1,8 @@
+{
+  "steps": [
+    {
+      "when": "an app that records contacts and lets a person send mail from their own mailbox through a delegated connector",
+      "do": "The contacts rules (CNT-01 to CNT-10) bind only what the app dispatches through a channel provider (contacts.md \"Scope\"); a person's own mail is their confirmed act under CONN-07, its addresses confidential, and no agent takes its recipient from ingested text (SEC-21a). Drop any departure recorded against CNT-01 or CNT-03 for that mail."
+    }
+  ]
+}

@@ -1,0 +1,19 @@
+{
+  "exports": [
+    {
+      "package": "@yourfriendaaron/capability",
+      "name": "createRemoteMcpConnector, RemoteMcpError, RemoteMcpConfig, RemoteMcpDeps, RemoteMcpConnector, RemoteMcpTool, RemoteMcpTools, RemoteMcpToolResult, RemoteMcpConnectionStatus, RemoteMcpErrorCode, RemoteMcpTokenRow, RemoteMcpTokenStore, RemoteMcpAttemptStore, TokenCipher, EncryptedSecret, runRemoteMcpConnectorKit, REMOTE_MCP_KIT_CHECKS, RemoteMcpKitOptions, RemoteMcpKitDeps, RemoteMcpKitAnswer, RemoteMcpKitCheck, RemoteMcpKitCheckName, RemoteMcpKitReport (./remote-mcp)",
+      "change": "added"
+    }
+  ],
+  "steps": [
+    {
+      "when": "an app whose connector reaches a vendor's remote MCP server on a user's grant",
+      "do": "Write apps/<app>/src/connectors/<domain>/<service>.ts calling createRemoteMcpConnector from @yourfriendaaron/capability/remote-mcp with the vendor's MCP URL as resource, the public client id of the app's registration, the redirect URIs, the scopes and the allowlisted tools (an input and an output Zod schema each), over the domain's token store (a row per user and provider, replace compare-and-set on updated_at), its OAuth attempt store, the token cipher, fetch, the logger and now. Run runRemoteMcpConnectorKit against it in the connector's test, building it from the kit's deps."
+    },
+    {
+      "when": "an app that imports @modelcontextprotocol/sdk/client/** or @yourfriendaaron/capability/remote-mcp outside src/connectors/",
+      "do": "no-vendor-call-outside-connector (ARCH-18) now refuses that value import as a vendor SDK: move the code that calls the vendor's MCP server into the domain's connector module and call its operations from the capability. A type-only import, and the SDK's server/** and types.js, still pass."
+    }
+  ]
+}

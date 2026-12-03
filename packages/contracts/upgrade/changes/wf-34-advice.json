@@ -1,0 +1,8 @@
+{
+  "steps": [
+    {
+      "when": "an adopter repository that installed WF-34's file-ceiling check (the vitest duration reporter from packages/conformance/repo/file-ceiling.ts) or keeps an allowlist of per-file test ceilings",
+      "do": "Remove the file-ceiling reporter from the vitest config and delete the per-file ceiling allowlist. WF-34 and the file-ceiling check are gone: no rule or check measures a test file's wall time. The Check speed section advises keeping each test file fast and using fake timers or an injected clock (WF-35) for a test that waits on time."
+    }
+  ]
+}

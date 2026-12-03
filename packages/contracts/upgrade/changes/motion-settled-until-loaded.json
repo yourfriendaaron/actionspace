@@ -1,0 +1,12 @@
+{
+  "exports": [
+    { "package": "@yourfriendaaron/design-system", "name": "MotionSettledOptions (./layout)", "change": "added" },
+    { "package": "@yourfriendaaron/design-system", "name": "motionSettled (./layout)", "change": "changed" }
+  ],
+  "steps": [
+    {
+      "when": "an app whose page spec or sweep captures a screen while it loads",
+      "do": "Call motionSettled(page, { untilLoaded: true }) before the capture: it also waits until no visible Carbon skeleton remains, so a screen still loading never reads as settled. A spec of a loading state leaves it off."
+    }
+  ]
+}

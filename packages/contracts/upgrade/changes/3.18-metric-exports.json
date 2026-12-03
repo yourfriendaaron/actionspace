@@ -1,0 +1,31 @@
+{
+  "release": "3.18.0",
+  "exports": [
+    {
+      "package": "@yourfriendaaron/design-system",
+      "name": "MetricChart",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/design-system",
+      "name": "StatTile",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/design-system",
+      "name": "METRIC_CHART_KINDS",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/design-system",
+      "name": "METRIC_VIEWS",
+      "change": "added"
+    }
+  ],
+  "steps": [
+    {
+      "when": "an app with an exact-export battery or a story gate over the design system",
+      "do": "The battery takes the four new values; the story gate takes a story for MetricChart and for StatTile."
+    }
+  ]
+}

@@ -1,0 +1,97 @@
+// The `editing` feature's styles (lane A, `research/calendar/FEATURES.md`
+// "editing"), `@use`d by `calendar.scss`. Its classes are
+// `as-ds-calendar-editing__*` and `as-ds-calendar__event-box--busy`.
+
+@use '@carbon/react/scss/type';
+@use '@carbon/react/scss/spacing' as *;
+@use '@carbon/react/scss/utilities/z-index' as z;
+@use '@carbon/react/scss/motion' as *;
+
+// An event whose change the app is still deciding on: drawn at its new place,
+// dimmed, and not to be picked up again until the app answers.
+.as-ds-calendar__event-box--busy {
+  cursor: progress;
+  opacity: 0.6;
+}
+
+// The toast and the keyboard handle sit at the foot of the window, where they
+// stay in sight however far the calendar runs; on a phone they span it.
+.as-ds-calendar-editing__dock {
+  position: fixed;
+  z-index: z.z('floating');
+  inset-block-end: $spacing-05;
+  inset-inline-start: $spacing-05;
+  display: flex;
+  flex-direction: column;
+  gap: $spacing-03;
+  max-inline-size: min(24rem, calc(100vw - #{$spacing-07}));
+}
+
+.as-ds-calendar-editing__toast .cds--actionable-notification {
+  inline-size: 100%;
+  max-inline-size: none;
+}
+
+.as-ds-calendar-editing__handle {
+  display: grid;
+  gap: $spacing-03;
+  padding: $spacing-05;
+  background: var(--cds-layer-01);
+  border: 1px solid var(--cds-border-subtle-01);
+  border-inline-start: 3px solid var(--cds-interactive);
+  box-shadow: 0 2px 6px var(--cds-shadow);
+}
+
+.as-ds-calendar-editing__handle-grip {
+  display: grid;
+  gap: $spacing-01;
+  padding: $spacing-03;
+  cursor: move;
+  background: var(--cds-layer-accent-01);
+}
+
+.as-ds-calendar-editing__handle-grip:focus {
+  outline: 2px solid var(--cds-focus);
+  outline-offset: -2px;
+}
+
+.as-ds-calendar-editing__handle-title {
+  @include type.type-style('heading-compact-01');
+
+  overflow-wrap: anywhere;
+}
+
+.as-ds-calendar-editing__handle-place {
+  @include type.type-style('body-compact-01');
+}
+
+.as-ds-calendar-editing__handle-hint {
+  @include type.type-style('helper-text-01');
+
+  color: var(--cds-text-secondary);
+}
+
+.as-ds-calendar-editing__handle-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: $spacing-03;
+}
+
+// The handle comes up from the foot of the window, as the toast (`Toast`'s
+// own motion) does, only where the reader has not asked for less motion.
+@media (prefers-reduced-motion: no-preference) {
+  .as-ds-calendar-editing__handle {
+    animation: as-ds-calendar-editing-enter $duration-moderate-01 motion(entrance, productive);
+  }
+
+  .as-ds-calendar__event-box--busy {
+    transition: opacity $duration-fast-02 motion(standard, productive);
+  }
+
+  @keyframes as-ds-calendar-editing-enter {
+    from {
+      opacity: 0;
+      transform: translateY($spacing-05);
+    }
+  }
+}

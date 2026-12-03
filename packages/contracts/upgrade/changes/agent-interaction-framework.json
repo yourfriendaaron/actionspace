@@ -1,0 +1,55 @@
+{
+  "exports": [
+    { "package": "@yourfriendaaron/capability", "name": "APP_ACTION_PATTERN", "change": "added" },
+    { "package": "@yourfriendaaron/capability", "name": "isAppActionName", "change": "added" },
+    { "package": "@yourfriendaaron/capability", "name": "BuiltinActionName", "change": "added" },
+    { "package": "@yourfriendaaron/capability", "name": "ActionName", "change": "changed" },
+    { "package": "@yourfriendaaron/capability", "name": "TEXT_CEILING", "change": "added" },
+    { "package": "@yourfriendaaron/capability", "name": "LIST_CEILING", "change": "added" },
+    { "package": "@yourfriendaaron/capability", "name": "ITEM_CEILING", "change": "added" },
+    { "package": "@yourfriendaaron/capability", "name": "DEPTH_CEILING", "change": "added" },
+    { "package": "@yourfriendaaron/capability", "name": "VALUE_CEILING", "change": "added" },
+    { "package": "@yourfriendaaron/capability", "name": "answerValueRefusal", "change": "added" },
+    { "package": "@yourfriendaaron/capability", "name": "AnswerValueRefusal", "change": "added" },
+    { "package": "@yourfriendaaron/capability", "name": "AnswerValue", "change": "changed" },
+    { "package": "@yourfriendaaron/capability", "name": "reviseStagedAct", "change": "changed" },
+    { "package": "@yourfriendaaron/capability", "name": "SurfacePair", "change": "added" },
+    { "package": "@yourfriendaaron/capability", "name": "prop", "change": "changed" },
+    { "package": "@yourfriendaaron/capability", "name": "isAnswerValue", "change": "changed" },
+    { "package": "@yourfriendaaron/capability", "name": "AnswerValueSchema", "change": "changed" },
+    { "package": "@yourfriendaaron/capability", "name": "A2uiActionMessage", "change": "changed" },
+    { "package": "@yourfriendaaron/capability", "name": "StagedActCard", "change": "added" },
+    { "package": "@yourfriendaaron/capability", "name": "StagedActCardSchema", "change": "added" },
+    { "package": "@yourfriendaaron/capability", "name": "checkStagedActCard", "change": "added" },
+    { "package": "@yourfriendaaron/capability", "name": "composeStagedAct", "change": "changed" },
+    { "package": "@yourfriendaaron/capability", "name": "stagedActComponents", "change": "changed" },
+    { "package": "@yourfriendaaron/capability", "name": "issueStagedActEdit", "change": "changed" },
+    { "package": "@yourfriendaaron/capability", "name": "readStagedActDecision", "change": "changed" },
+    { "package": "@yourfriendaaron/capability", "name": "actField", "change": "changed" },
+    { "package": "@yourfriendaaron/capability", "name": "ActField", "change": "changed" },
+    { "package": "@yourfriendaaron/capability", "name": "Gone", "change": "changed" },
+    { "package": "@yourfriendaaron/capability", "name": "STATUS_BY_CODE", "change": "changed" },
+    { "package": "@yourfriendaaron/design-system", "name": "errorCodes", "change": "changed" },
+    { "package": "@yourfriendaaron/design-system", "name": "SurfaceRenderKit", "change": "changed" }
+  ],
+  "steps": [
+    {
+      "when": "an app or client that reads the code of a 410 from the interaction, staged-act edit or staged-act decision path",
+      "do": "A superseded surface now answers 410 with code superseded, and an expired one 410 with code expired, where both were 410 gone. Match on superseded and expired there (or on the 410 status alone); gone stays the code of every other 410, such as an app's own lapsed confirmation. Both codes are in the standard set, with a screen sentence in errorCodes. On the edit and decision paths a superseded surface names the edit surface that replaced it in its context as extensions.surface_id, and an edit that loses a race to another on the same surface is 410 superseded with it, where it was 409 conflict: retry against that surface. MCP-37c and MCP-36b are the rules."
+    },
+    {
+      "when": "an app that wants its own approval card, an action beyond approve and deny, a long body or list, or a field the base inputs cannot draw",
+      "do": "Nothing required; today's staged-act surface is unchanged. Build it in your own repository (MCP-37): a component that declares every StagedAct prop and its own (prop.lines and prop.pairs for long lists and facts, prop.text up to TEXT_CEILING), passed as card { component, props, actions } to issueStagedActEdit or composeStagedAct; readStagedActDecision returns a declared app action as the decision, checked against the surface alone, and on a plain sta_ surface takes the card's actions as its actions argument. An app field is actField.custom(path, label, { component, value }) with your zod schema as value; its value is any JSON that schema takes (a list of { name, address } objects included) within the ceilings: each list or object at most LIST_CEILING items, each string inside at most ITEM_CEILING, DEPTH_CEILING deep and VALUE_CEILING characters serialized, a value sent past one refused 422 with issue code too_big. AnswerValue is now any such JSON value, so a renderer that narrowed it to string or string[] reads its own field's shape. contracts/guides/agent.md \"An app's own staged-act card\" has the shape."
+    },
+    {
+      "when": "an app that keeps a staged act's card answerable after its turn",
+      "do": "Issue it with issueStagedActEdit in a context of its own (one per staging) and your own ttl_seconds, so a later ask in the conversation does not supersede it; your confirm path keeps the SEC-21d lapse for an act staged on ingested content."
+    }
+  ],
+  "rule_meanings": [
+    { "rule": "ERR-03", "what": "the standard code set gains superseded and expired, both 410, for an interaction surface a newer one replaced or whose time ran out" },
+    { "rule": "MCP-35", "what": "35a: a superseded surface is 410 superseded and an expired one 410 expired, not 410 gone" },
+    { "rule": "MCP-36", "what": "a field may be of the app's own kind (actField.custom) and the surface the app's own card; 36b: a decision or edit on the superseded surface, a losing racing edit included, is 410 superseded naming the replacing surface as surface_id" },
+    { "rule": "SCOPE-01", "what": "1e: an ask for an agent-interaction card, field, action, state or presentation is answered with a pointer to the framework (MCP-37); only a missing extension point is the core's" }
+  ]
+}

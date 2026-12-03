@@ -1,0 +1,27 @@
+{
+  "steps": [
+    {
+      "when": "a tier of yours writes the tree it checks",
+      "do": "Make the tier write a scratch copy instead (a mirror under its TMPDIR, as the semver gate does): scripts/check fails a tier whose run leaves the working tree other than it found it, in `check: the tree changed during <tier>: <paths>`, the paths untracked files included, and records no pass."
+    }
+  ],
+  "workflow_tools": [
+    {
+      "path": "templates/workflow/check",
+      "what": "a tier whose run changed the working tree fails, naming the changed paths, untracked files included, and records no pass; re-copy it"
+    },
+    {
+      "path": "templates/workflow/land",
+      "what": "drops its note on a tier that passed with the tree changed during its run, since check fails that run; re-copy it"
+    },
+    {
+      "path": "templates/workflow/test-check.sh",
+      "what": "asserts a tier that edits a tracked file or writes an untracked one fails the run, naming the file; re-copy it"
+    }
+  ],
+  "traps": [
+    {
+      "what": "Editing a file in the checkout while a tier runs fails that tier, naming the file; run it again once the edit is done."
+    }
+  ]
+}

@@ -1,0 +1,18 @@
+{
+  "steps": [
+    {
+      "when": "an app or kernel composition that renders AppHeader",
+      "do": "Nothing required. Below Carbon's lg (1056 px) AppHeader puts its top tabs and Sign out in a side menu, Carbon's responsive UI Shell pattern: a HeaderMenuButton labelled Menu first in the bar opens a SideNav listing the tabs (the current one marked) and then Sign out, which posts to signOutAction as the bar's Sign out does; the bar's own Sign out is hidden there. The side nav is an HTML popover, so it opens with no script on a server-rendered page, and a link followed in it closes it in a client bundle. The tabs no longer show in the bar between 672 px and 1056 px, nor in a scrolling row of their own below 672 px. subTabs stay a row under the bar at every width. From lg up the header does not change."
+    },
+    {
+      "when": "an app that switched to its own menu header below lg (Carbon's Header with HeaderMenuButton, SideNav and SideNavHeaderItems in place of AppHeader) because the tabs were cut",
+      "do": "Drop the workaround and render AppHeader at every width: it now holds that menu itself. Delete the local breakpoint switch (a useBelowLg branch or a media query that swapped headers) and the second header it rendered."
+    }
+  ],
+  "fixtures": [
+    {
+      "what": "A pixel baseline or layout test of a page with AppHeader below 1056 px: the bar now shows the menu button and no tab row, the second tab row sits directly under the bar, and Sign out is not in the bar, so the baseline is re-approved and a test that read the top tab row or the bar's Sign out below lg reads the side menu instead. A baseline at 1056 px or wider does not move.",
+      "grep": "toHaveScreenshot\\(|expectNoDrift\\(|nav\\[aria-label=\\\"Sections\\\"\\]|as-ds-app-header__sign-out"
+    }
+  ]
+}

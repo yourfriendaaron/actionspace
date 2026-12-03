@@ -1,0 +1,13 @@
+{
+  "steps": [
+    {
+      "when": "every adopter",
+      "do": "Re-copy the adopt skill where it is copied rather than linked (templates/skills/adopt/SKILL.md): a stable release normally arrives as the adopt branch actionspace's downstream gate staged green on your landing branch, which lands without a word (WF-13g); when actionspace's session sends you a stable and an adopt branch, finalize it with scripts/adopter-gate --finalize <version>, else the adopt skill on that branch; a manual bump is the fallback, and its Apply step runs `pnpm exec upgrade-manifest apply --from <old> --root .` for steps that carry an apply script (WF-29a). The linked flow-ship and flow-close skills change with the package: a staged tree that passed the downstream tier lands without \"ship it\" (WF-13f), and flow-close reads a final acceptance task's close reason against its acceptance. Every merge to actionspace's main publishes a release candidate under npm tag rc; pin only stable versions (tag latest) (WF-29)."
+    }
+  ],
+  "traps": [
+    {
+      "what": "A goes_red entry of kind lint-rule or conformance may ship a new rule at warn until your installed major reaches the entry's error, default the next major (WF-19a); fix it before then. A widening of an existing rule ships under a new id at warn while the old id stays at error, and every other rule still fails below error."
+    }
+  ]
+}

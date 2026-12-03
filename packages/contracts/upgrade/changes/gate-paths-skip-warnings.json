@@ -1,0 +1,8 @@
+{
+  "workflow_tools": [
+    {
+      "path": "templates/workflow/adopter-gate",
+      "what": "a failure's paths in the verdict leave out the pack files named only by build warnings (a bundler's \"points to missing source files\" lines and Sass DEPRECATION WARNING blocks), so a timeout or other failure that names no package carries no paths; re-copy it (scripts/drift --write)"
+    }
+  ]
+}

@@ -1,0 +1,9 @@
+{
+  "log_events": [
+    {
+      "event": "effect_send_failed",
+      "change": "added",
+      "what": "error, with provider, capability, correlation_id, error_name and error_message (redacted, capped): an effect whose send threw neither a declared refusal nor indeterminate, which the caller reads only as bad_gateway_upstream. A declared refusal and an indeterminate outcome write none."
+    }
+  ]
+}

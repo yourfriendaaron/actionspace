@@ -1,0 +1,8 @@
+{
+  "workflow_tools": [
+    {
+      "path": "templates/workflow/manifest",
+      "what": "ci-route and test-ci-route.sh leave the manifest: they route and test actionspace's own CI (its semver tier and workflow steps), so drift no longer copies them; an adopter whose 9.25.0 drift --write replaced its own scripts/ci-route restores it from git (git checkout <the commit before> -- scripts/ci-route) and removes the copied scripts/test-ci-route.sh"
+    }
+  ]
+}

@@ -1,0 +1,38 @@
+{
+  "steps": [
+    {
+      "when": "an adopter who uses scripts/check, scripts/land or scripts/pass-hold",
+      "do": "Re-copy the template scripts (`sh scripts/drift --write`). Every tier runs once more at each tree after the copy: a pass the earlier check recorded is keyed by the toolchain and is no pass now, and a landing's fresh-server live mark is read no longer. A script that read `scripts/check --status` text asks `scripts/check --has <tier> [<commit>]` instead, which answers by exit status."
+    }
+  ],
+  "workflow_tools": [
+    {
+      "path": "templates/workflow/check",
+      "what": "writes the toolchain that ran a pass into its record, compared with this checkout's at the working tree and checked against what the commit pins when read at a commit, so another checkout's node or pr-guards install neither hides nor fakes a pass; keys a live pass on a fresh server (LIVE_DB_FRESH) by `fresh`, not its port; adds `--has <tier> [<commit>]`; its mkdir lock where flock is missing reclaims a lock left with no pid; re-copy it"
+    },
+    {
+      "path": "templates/workflow/land",
+      "what": "asks `scripts/check --has` whether a task branch's tip passed and which tier stopped a failed check, reads no check output, and takes its fresh-server live pass from check's record; its run lock where flock is missing is check's mkdir lock; re-copy it"
+    },
+    {
+      "path": "templates/workflow/pass-hold",
+      "what": "takes check's mkdir lock where flock is missing, `lock.d` holding a `pid` file; re-copy it"
+    },
+    {
+      "path": "templates/workflow/test-check.sh",
+      "what": "covers --has, the record's toolchain, the fresh-server key, the mkdir lock's reclaims, and that land and pass-hold carry check's lock; re-copy it"
+    },
+    {
+      "path": "templates/workflow/test-check-guards.sh",
+      "what": "covers a pass read at a commit from a checkout without pr-guards; re-copy it"
+    },
+    {
+      "path": "templates/workflow/test-land.sh",
+      "what": "covers a pass made under another node and the run lock without flock; re-copy it"
+    },
+    {
+      "path": "templates/workflow/test-pass-hold.sh",
+      "what": "covers the mkdir lock's `pid` file; re-copy it"
+    }
+  ]
+}

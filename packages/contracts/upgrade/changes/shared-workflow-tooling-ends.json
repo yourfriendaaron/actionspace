@@ -1,0 +1,49 @@
+{
+  "steps": [
+    {
+      "when": "an adopter that copied templates/workflow (scripts/check, land, regen, drift, pass-*, worktree.sh, the .githooks, workflow.conf)",
+      "do": "Keep the copies you still use as your own, or replace them with your own CI: the package no longer ships templates/workflow, and no later release changes them. Your CI runs lint, the tests, check-docs, `upgrade-manifest check` and a secret scan over the pull request's commits (WF-18)."
+    },
+    {
+      "when": "an adopter whose scripts call actionspace-candidate",
+      "do": "Remove the call: @yourfriendaaron/contracts no longer ships the actionspace-candidate bin. Test a release the way you take any other: bump the packages on a branch and let your CI run."
+    },
+    {
+      "when": "an adopter that runs `base-snapshot` with WF_BASE in scripts/workflow.conf",
+      "do": "Pass `--base <branch>` instead: base-snapshot defaults to main and reads no workflow.conf."
+    }
+  ],
+  "exports": [
+    { "package": "@yourfriendaaron/conformance", "name": "checkHooksSeen", "change": "removed" },
+    { "package": "@yourfriendaaron/conformance", "name": "hooksSeenTrailer", "change": "removed" },
+    { "package": "@yourfriendaaron/conformance", "name": "HooksSeenOptions", "change": "removed" },
+    { "package": "@yourfriendaaron/conformance", "name": "PullCommit", "change": "removed" },
+    { "package": "@yourfriendaaron/conformance", "name": "checkLandingShape", "change": "removed" },
+    { "package": "@yourfriendaaron/conformance", "name": "LandingCommit", "change": "removed" },
+    { "package": "@yourfriendaaron/conformance", "name": "LandingShapeInput", "change": "removed" },
+    { "package": "@yourfriendaaron/conformance", "name": "SupplyChainOptions.candidate", "change": "removed" },
+    { "package": "@yourfriendaaron/conformance", "name": "HooksSeenOptions.exemptAuthors, LandingCommit.authorEmail, LandingCommit.parents, LandingCommit.takesBase, LandingShapeInput.updateAuthors, PullCommit.authorEmail, PullCommit.message, PullCommit.parentHasHook, PullCommit.parents", "change": "removed" },
+    { "package": "@yourfriendaaron/conformance", "name": "BypassGuard, WorkflowGuard", "change": "changed" }
+  ],
+  "fixtures": [
+    {
+      "what": "templates/ui-bundle.test.ts holds its size thresholds inline and reads no scripts/threshold; a copy that keeps the old call fails when scripts/threshold is gone. Re-copy it.",
+      "grep": "scripts/threshold"
+    }
+  ],
+  "traps": [
+    {
+      "what": "pr-guards no longer runs the hooks-seen or landing-shape guards, and checkSupplyChainConfig takes no `candidate` option: a CI step that names those guards finds nothing to run, and code that passes the option fails to type-check."
+    }
+  ],
+  "rule_meanings": [
+    { "rule": "WF-08", "what": "the ask list names the acts that wait for the director (push, pull request, merge, deploy, outward messages, spending, destruction); no staging or landing tool is part of it" },
+    { "rule": "WF-10", "what": "main changes only by a merged pull request under branch protection that requires the server-side check; how a branch is cut, staged or landed is the adopter's own" },
+    { "rule": "WF-17", "what": "nothing deploys on a merge or push; the agent starts a deploy on the director's ask, with no shared deploy script" },
+    { "rule": "WF-18", "what": "the required check is the adopter's own CI: lint, tests, check-docs, the upgrade-manifest check where packages publish, and a secret scan over the pull request's commits, green only when every job succeeded; no hooks-seen proof" },
+    { "rule": "WF-23", "what": "a production pass is the flow-verify stage on the director's word, with readback and smoke after every deploy; no pass-hold or pass-record tool" },
+    { "rule": "WF-25", "what": "a model probe's key reaches its one test process from the secret store and is redacted from its output, read by the probe runner, never by the agent" },
+    { "rule": "WF-29", "what": "every merge to main publishes every package as a stable release under latest; no release candidate, promotion or adopter proof" },
+    { "rule": "PLAN-07", "what": "a bead whose work changes the tree closes when its branch is finished: committed, green on the required check's tiers and with its review answered; the merge notes the sha" }
+  ]
+}

@@ -1,0 +1,10 @@
+# actionlint's view of this repository's workflows.
+self-hosted-runner:
+  # The owner's machine registers its runners with this label (ci.yml).
+  labels:
+    - local-ci
+paths:
+  .github/workflows/publish.yml:
+    ignore:
+      # `concurrency.queue` is a GitHub Actions key actionlint 1.7.12 predates.
+      - 'unexpected key "queue" for "concurrency" section'

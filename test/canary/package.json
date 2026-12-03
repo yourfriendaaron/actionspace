@@ -1,0 +1,10 @@
+{
+  "name": "canary-adopter",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "pnpm --filter \"./apps/*\" run build",
+    "lint": "pnpm -s run build && pnpm --filter \"./apps/*\" --if-present run typecheck && tsc -p tsconfig.test.json && eslint . && depcruise --config .dependency-cruiser.js apps"
+  }
+}

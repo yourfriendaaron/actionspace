@@ -1,0 +1,245 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Architecture review: actionspace</title>
+<style>
+:root {
+  --bg: #f7f5f1; --fg: #1d232b; --muted: #5d6670; --card: #ffffff; --line: #d9d4cc;
+  --deep: #1f2a37; --deep-fg: #f2f4f7; --shallow: #eef0f3; --leak: #c2410c;
+  --strong: #047857; --explore: #b45309; --spec: #64748b; --callout: #fdf3e1;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #15181d; --fg: #e6e8eb; --muted: #9aa3ad; --card: #1d2128; --line: #343a44;
+    --deep: #d6dde6; --deep-fg: #15181d; --shallow: #262b33; --leak: #fb923c;
+    --strong: #34d399; --explore: #fbbf24; --spec: #94a3b8; --callout: #2c2416;
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--fg); font: 15px/1.5 system-ui, sans-serif; }
+main { max-width: 980px; margin: 0 auto; padding: 32px 16px 64px; }
+h1 { font-family: Georgia, serif; font-weight: 600; margin: 0 0 4px; }
+h2 { font-family: Georgia, serif; font-weight: 600; margin: 40px 0 12px; }
+.sub { color: var(--muted); margin: 0 0 16px; }
+.legend { display: flex; flex-wrap: wrap; gap: 16px; font-size: 13px; color: var(--muted); }
+.legend span { display: inline-flex; align-items: center; gap: 6px; }
+.sw { display: inline-block; width: 18px; height: 12px; border: 1px solid var(--line); background: var(--shallow); }
+.sw.deep { background: var(--deep); border-color: var(--deep); }
+.sw.leak { background: none; border: 0; border-top: 2px solid var(--leak); height: 0; }
+.sw.copy { background: repeating-linear-gradient(45deg, var(--shallow), var(--shallow) 3px, var(--leak) 3px, var(--leak) 4px); }
+article { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 20px; margin: 18px 0; }
+article h3 { margin: 0 0 8px; font-size: 18px; }
+.badges { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; }
+.badge { font-size: 12px; padding: 2px 8px; border-radius: 99px; border: 1px solid currentColor; }
+.Strong { color: var(--strong); } .Worth { color: var(--explore); } .Speculative { color: var(--spec); }
+.tag { color: var(--muted); }
+.files { font: 12.5px/1.6 ui-monospace, monospace; color: var(--muted); overflow-x: auto; white-space: nowrap; margin-bottom: 12px; }
+.ba { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 12px 0; }
+@media (max-width: 640px) { .ba { grid-template-columns: 1fr; } }
+.pane { border: 1px dashed var(--line); border-radius: 8px; padding: 12px; min-height: 150px; }
+.pane .lbl { font-size: 11px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); margin-bottom: 8px; }
+.mods { display: flex; flex-wrap: wrap; gap: 6px; }
+.mod { font-size: 11px; text-transform: uppercase; letter-spacing: .05em; padding: 6px 8px; border: 1px solid var(--line); background: var(--shallow); border-radius: 4px; }
+.mod.copy { background: repeating-linear-gradient(45deg, var(--shallow), var(--shallow) 6px, transparent 6px, transparent 9px); border-color: var(--leak); }
+.mod.leak { border-color: var(--leak); color: var(--leak); }
+.deepbox { background: var(--deep); color: var(--deep-fg); border-radius: 6px; padding: 10px 12px; }
+.deepbox .iface { font-size: 11px; text-transform: uppercase; letter-spacing: .08em; border-bottom: 1px solid currentColor; padding-bottom: 6px; margin-bottom: 8px; opacity: .9; }
+.deepbox .inner { display: flex; flex-wrap: wrap; gap: 5px; opacity: .55; }
+.deepbox .inner span { font-size: 10.5px; border: 1px solid currentColor; border-radius: 3px; padding: 2px 6px; }
+.callers { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.callers span { font-size: 10.5px; color: var(--muted); border: 1px solid var(--line); border-radius: 3px; padding: 2px 6px; }
+.callers::before { content: "callers:"; font-size: 10.5px; color: var(--muted); }
+.note { font-size: 12px; color: var(--leak); margin-top: 8px; }
+dl { margin: 0; display: grid; grid-template-columns: 110px 1fr; gap: 6px 12px; }
+dt { color: var(--muted); font-size: 13px; }
+dd { margin: 0; }
+ul.wins { margin: 0; padding-left: 18px; }
+.callout { background: var(--callout); border-left: 3px solid var(--explore); padding: 8px 12px; margin-top: 12px; font-size: 14px; border-radius: 4px; }
+.top { border: 2px solid var(--strong); }
+.deep-list li { margin: 4px 0; }
+code { font: 13px ui-monospace, monospace; }
+a { color: var(--strong); }
+</style>
+</head>
+<body>
+<main>
+<header>
+  <h1>Architecture review: actionspace</h1>
+  <p class="sub">2026-10-17 · scope: <code>packages/capability</code> and <code>packages/conformance</code>, picked by 60-day churn · not scanned: <code>runtime-pg</code>, <code>dev-stack</code>, <code>design-system</code></p>
+  <div class="legend">
+    <span><i class="sw"></i>shallow module</span>
+    <span><i class="sw copy"></i>copied logic</span>
+    <span><i class="sw leak"></i>leak / gap</span>
+    <span><i class="sw deep"></i>deep module (interface on top)</span>
+  </div>
+</header>
+
+<section id="cands"></section>
+
+<h2 id="top">Top recommendation</h2>
+<article class="top">
+  <h3><a href="#c1">C1. One AST-facts module for the lint rules</a></h3>
+  <p>The method's own rule (deepen where change keeps landing) picks this. <code>src/eslint</code> is the hottest path in the repo by a wide margin. The work is in-process, and the copies have already drifted into a real gap. Runner-up: <a href="#c3">C3</a>, whose spread-out failure translation already costs MCP and CLI callers their retry hint.</p>
+</article>
+
+<h2>Judged deep, left alone</h2>
+<ul class="deep-list">
+  <li><code>Registry.define</code> + <code>assertDescriptorComplete</code>: small interface, a large body of validation behind it.</li>
+  <li><code>definePlaybooks</code>, <code>defineSearch</code>, <code>defineBriefing</code>: giant files, but each sits behind one builder, so any split would be internal.</li>
+  <li><code>errors.problemDetails</code>, <code>surfaces/coerce.ts</code>, <code>correlation.ts</code>, <code>security-headers.ts</code>, <code>runSteps</code> in <code>job.ts</code>, <code>createKernelVerifier</code>.</li>
+  <li>Conformance: <code>paths.ts</code> (<code>matchesAny</code>), <code>imports.ts:importVisitor</code>, <code>persistence.ts</code>, <code>registry-delta</code> (one interface over ~30 compares), <code>role-split.ts:readSql</code>, <code>verifier-only.ts</code>.</li>
+  <li>The <code>bypass.ts</code> / <code>workflow-guards.ts</code> / <code>bin/pr-guards.mjs</code> split: pure guards over data the bin gathers. Already a real ports-and-adapters seam.</li>
+  <li>Conformance imports nothing from <code>packages/capability</code>: the right seam. Its weak point is the untyped snapshot rows (C8).</li>
+</ul>
+<p class="sub">Verification: claims marked ✓ were re-read in source by the reviewing session. Everything else is an explorer's count, attributed as such.</p>
+</main>
+
+<script>
+const C = [
+ { id: "c1", title: "One AST-facts module for the lint rules", strength: "Strong", dep: "in-process", pkg: "conformance",
+   files: "src/eslint/member.ts · app-code.ts:18-31 · descriptor.ts:23-51 · rules/{cookie-carries-flags,audit-through-library,no-hand-built-envelope,no-invoker-in-capability,page-pagination,require-log-in-fallback-catch,no-hand-mounted-surface,no-auth-mock-in-test}.ts",
+   before: ["keyName", "keyName", "keyOf", "propertyOf", "nameOf", "memberName ×2", "calleeName ×3", "staticString", "stringOf"], beforeCopy: true,
+   beforeNote: "propertyOf ignores computed keys; the others refuse them ✓",
+   after: { iface: "ast.ts: keyOf · memberOf · textOf · calleeOf · objectFacts", inner: ["computed keys", "template literals", "spread", "literal checks"] },
+   callers: ["~40 rules"],
+   problem: "Each rule re-derives the same AST facts (static key, member name, static text, callee), and the copies disagree. `member.ts` is too thin to pass the deletion test, so copies grew around it.",
+   solution: "Merge the helpers into one module that owns every edge case (computed keys, templates, spread). Rules ask it questions instead of walking nodes.",
+   wins: ["Locality: one place fixes the edge cases", "Leverage: one interface, ~40 rules", "One table test covers edge cases", "Ends computed-key drift"],
+   tests: "One table test on the module; rule tests unchanged; a regression test for the computed-key case.",
+   callout: "Verified gap ✓: `{[data_class]: x}` satisfies `capability-descriptor-complete` in lint. `registry.define` re-checks at runtime, so this is a lint-only gap, not a data defect." },
+ { id: "c2", title: "One layout model in place of per-rule glob defaults", strength: "Strong", dep: "in-process", pkg: "conformance",
+   files: "src/eslint/paths.ts:51 · app-code.ts:12 · verifier-only.ts:92-109,190 · source-reach.ts:169 · ~40 rules' defaultOptions",
+   before: ["src/surfaces/** ×6", "src/connectors/** ×5", "apps/kernel ×8", "**/ui/** ×5", "test globs ×3 variants", "APP regex"], beforeCopy: true,
+   beforeNote: "readSourceTree skips .test. but not .spec. (explorer)",
+   after: { iface: "layout.ts: classify(file) → {app, layer, isTest}", inner: ["surface", "capability", "domain", "connector", "job", "db", "ui", "kernel"] },
+   callers: ["lint rules", "source-reach", "repository checks"],
+   problem: "The repository layout lives as glob literals copied into each rule (explorer count), and there are three different ideas of what a test file is.",
+   solution: "One overridable layout option, classified once per file. Rules ask \"is this a surface?\" instead of matching globs.",
+   wins: ["Locality: STACK.md layout changes in one place", "Adopters move directories once", "Test-file meaning stops diverging"],
+   tests: "A table test on classify; rule tests stop listing path options.",
+   callout: "Open question: whether per-rule path overrides in eslint.config.js (lines 45-115) stay as escape hatches." },
+ { id: "c3", title: "One failure answer for every surface", strength: "Strong", dep: "in-process", pkg: "capability",
+   files: "src/surfaces/rest.ts:102-128,358-388 · mcp.ts:102,158,232-238 · mcp-http.ts:402-441 · cli.ts:79-90 · errors.ts:320-362",
+   before: ["rest: problem + log + retry", "mcp: problem + log", "mcp-http: problem + log + RateLimited only", "cli: problem + log", "body read ×2", "idempotency key ×2"], beforeCopy: true,
+   beforeNote: "Only rest maps all three retryable errors to Retry-After ✓",
+   after: { iface: "surfaces/edge.ts: failureAnswer · readBoundedText · idempotencyKeyFrom", inner: ["problem details", "retry_after", "logging", "header constants"] },
+   callers: ["rest", "mcp", "mcp-http", "cli"],
+   problem: "Each surface translates failures itself. `ProblemDetails` carries no retry field, so MCP tool results and CLI output drop `retry_after_seconds`, the spend-window reset included.",
+   solution: "One module turns an error into an answer (envelope, status, retry-after, log line). Each surface maps that answer onto its transport and nothing more.",
+   wins: ["Leverage: four surfaces, one translation", "Retry hint reaches MCP and CLI", "One table test replaces three"],
+   tests: "surface-logging, rest-edge and mcp-protocol tests collapse to one table; cross-surface test gains retry parity.",
+   callout: "API-17 is advice and REST-scoped, so the dropped retry hint is a parity gap, not a binding violation." },
+ { id: "c4", title: "One source of port needs, shared by boot and call", strength: "Strong", dep: "in-process", pkg: "capability",
+   files: "src/pipeline.ts:258-288,302,826-836,967-974,1088-1118 · registry.ts:492 · surfaces/mcp.ts:61 · descriptor.ts:391",
+   before: ["assertPortsFor (boot)", "runOnce refusals (call)", "writes predicate ×5", "declaresVisibility ×2"], beforeCopy: true,
+   beforeNote: "The boot check runs only when options.registry is passed ✓",
+   after: { iface: "descriptor.ts: portNeeds(cap) · writes(cap) · declaresVisibility(cap)", inner: ["handles", "outbox", "visibility session", "relations", "idempotency", "limiter", "budget"] },
+   callers: ["boot check", "runOnce", "mcp annotations", "registry"],
+   problem: "The boot check and the per-call refusals each work out what ports a capability needs, from copied predicates (verified at pipeline.ts 267 and 1088). They can drift, and the boot check is optional.",
+   solution: "Compute a capability's port needs once, from the descriptor. Boot and call both read it. Consider making the registry required, so boot always refuses an unwired port.",
+   wins: ["Locality: one needs table", "Boot and call cannot drift", "Tests assert the table directly"],
+   tests: "ports-wiring and visibility-wiring tests assert portNeeds instead of going through invoke.", callout: "" },
+ { id: "c5", title: "Offered surfaces enforced in the pipeline, not per surface", strength: "Strong", dep: "in-process", pkg: "capability",
+   files: "src/surfaces/{cli.ts:55, mcp.ts:72,253, job.ts:50, rest.ts:141,228,294} · pipeline.ts · registry.ts:1134-1147 · rest.ts:147-151",
+   before: ["cli filter", "mcp filter ×2", "job filter", "rest filter ×3", "rest route check (dead)"], beforeCopy: true,
+   beforeNote: "pipeline never reads cap.surfaces ✓; exported invoke reaches any capability",
+   after: { iface: "Registry.offeredOn(surface) · pipeline refuses undeclared surface", inner: ["surface filter", "route collision (registry only)"] },
+   callers: ["every surface", "hand-written ui adapter"],
+   problem: "Which surfaces may reach a capability is enforced only by each surface's own filter (7 sites). The rest route-collision check is dead code: the registry already refuses a duplicate across every rest binding ✓.",
+   solution: "The registry answers which capabilities a surface offers; the pipeline refuses a surface-origin call that names an undeclared surface. Delete the duplicate route check.",
+   wins: ["Locality: one gate, not seven", "Hand-written adapters inherit the gate", "Delete a dead check"],
+   tests: "One pipeline test replaces the per-surface checks in surfaces.test.ts.",
+   callout: "The director's call: enforcing this in the pipeline changes the contract for `ui` callers under CAP-13." },
+ { id: "c6", title: "An invocation record inside runOnce", strength: "Worth", dep: "in-process", pkg: "capability",
+   files: "src/pipeline.ts:381-1524 (row 407-473, annotations 728-751,1159-1184,1234-1265, replay 1024-1081, freeze cache 304-363) · surfaces/rest.ts:169 · audit.ts:241",
+   before: ["extras", "unobserved", "handlerRunning", "envelope()", "errorRow", "addExtra", "refuseAnnotation", "annotationClosed"],
+   beforeNote: "envelope() copies meta.ip / user_agent unbounded; only rest bounds them ✓",
+   after: { iface: "InvocationRecord: annotate · open/close · row(result)", inner: ["fitting (meta included)", "annotation window", "replay resource id"] },
+   callers: ["runOnce"],
+   problem: "`runOnce` is one ~1,140-line closure. The audit row's state is spread through it as hoisted lets, and request-meta bounding happens in the rest surface, not where the row is built.",
+   solution: "One record module owns the row and does all fitting itself. Lift the freeze cache into its own gate. Step order stays in runOnce.",
+   wins: ["Locality: fitting happens where rows form", "Any adapter gets bounded meta", "Annotation tests target one module"],
+   tests: "audit-annotations (826 lines) and freeze-policy tests target the modules directly.",
+   callout: "Hard part: how far to split without blurring the single readable step order that pipeline-order.test.ts holds." },
+ { id: "c7", title: "Ship the in-memory adapters; make single-adapter seams real", strength: "Worth", dep: "ports & adapters", pkg: "capability",
+   files: "src/ports.ts:604-627 · test/helpers.ts:91-200 (testPorts, 47 importers) · src/testing.ts · audit-client.ts · runtime-pg/src",
+   before: ["FreezeStore: no prod adapter", "RelationStore: example only", "EffectsPort: fakes only", "testPorts (private)"],
+   beforeNote: "One adapter means a hypothetical seam (explorer)",
+   after: { iface: "testing.ts: memoryRuntimePorts() · kernel freeze client", inner: ["8 in-memory ports", "freeze stub", "effects fake"] },
+   callers: ["adopters", "examples", "47 test files"],
+   problem: "Several seams have only a private test fake as their second adapter. Adopters and examples must build all eight required ports by hand.",
+   solution: "Ship the in-memory adapter set from the public test kit, add a kernel freeze client beside the audit emitter, and treat EffectsPort as hypothetical until a real adapter exists.",
+   wins: ["Seams become real: two adapters", "Adopters test in one line", "Delete 6 duplicated freeze stubs"],
+   tests: "Example tests reuse the shipped adapters.", callout: "" },
+ { id: "c8", title: "Read the repository once; check a pure tree", strength: "Strong", dep: "local-substitutable", pkg: "conformance",
+   files: "src/repository.ts:264-584 · checks.ts:16-230 · index.ts · checks.ts:226 (rulesNamed)",
+   before: ["readSourceTree ×3 per app", "migrations read ×2", "registryEntries ×13", "row[\"…\"] ×39", "rulesNamed regex"], beforeCopy: true,
+   beforeNote: "checks.ts: 40 changes in 60 days, 26 with repository.ts ✓",
+   after: { iface: "readRepository(root) → tree · checkRepository(tree)", inner: ["typed SnapshotRow[]", "source files", "SQL", "module graph (C10)"] },
+   callers: ["pnpm lint", "pr guards"],
+   problem: "Every check re-reads and re-parses the filesystem, reads snapshot rows untyped, and is wired into checkRepository by hand. The test needs dozens of temp-dir writes.",
+   solution: "A filesystem adapter builds one typed tree; checks become pure functions over it, each returning findings with rule ids instead of messages parsed by regex.",
+   wins: ["Shotgun change collapses", "Tests run on in-memory trees", "Rule ids stop being regexed"],
+   tests: "Most of repository.test.ts becomes in-memory trees; one fixture test keeps the adapter honest." , callout: "" },
+ { id: "c9", title: "One SQL reader for migrations, role split and the lint rule", strength: "Worth", dep: "in-process", pkg: "conformance",
+   files: "src/migrations.ts:155-260,306-540,612-790 · role-split.ts:161-580 · rules/migrations-through-runner.ts:65-120",
+   before: ["stripSql", "dropComments", "IDENT/QNAME", "NAME/QUALIFIED", "Table model", "ShapeTable model"], beforeCopy: true,
+   beforeNote: "Two lexers, two identifier grammars, two table models (explorer)",
+   after: { iface: "readSql → SqlModel", inner: ["one lexer", "tables", "foreign keys", "column types", "renames"] },
+   callers: ["checkMigrations", "readShapes", "role split", "row-level security", "lint rule"],
+   problem: "The same SQL is lexed and modelled several ways. `readSql` is already deep and reused; the others grew beside it.",
+   solution: "Grow `SqlModel` to cover what migrations need and point every reader at it.",
+   wins: ["One lexer to fix", "Parser edge cases in one suite"], tests: "Existing suites stay; parser edge cases move to one.", callout: "" },
+ { id: "c10", title: "One TypeScript module graph per app", strength: "Worth", dep: "in-process", pkg: "conformance",
+   files: "src/source-reach.ts:486-680 · search-projection.ts:497-535 · local-only-scripts.ts:151-260",
+   before: ["source-reach: parse + maps", "search-projection: parse + maps", "local-only-scripts: parse"], beforeCopy: true,
+   beforeNote: "search-projection borrows helpers, not the graph",
+   after: { iface: "moduleGraph(files) → importOf · exportOf · constants", inner: ["createSourceFile once", "re-exports", "namespaces"] },
+   callers: ["source-reach", "search-projection"],
+   problem: "Three checks parse every file and build their own import and constant maps.",
+   solution: "Build the graph once per app (carried on C8's tree) and hand it to each check.",
+   wins: ["Parse once per app", "Import resolution in one place"], tests: "Existing suites stay.", callout: "" },
+ { id: "c11", title: "Search-write obligation in one watch", strength: "Speculative", dep: "local-substitutable", pkg: "capability",
+   files: "src/registry.ts:1056-1071,1262-1266 · search.ts:1029-1068 · pipeline.ts:700,1144-1156,1236-1250,1358-1374 · runtime-pg/src/search.ts:421-445",
+   before: ["registry homes WeakMap", "search.ts", "pipeline ×4", "runtime-pg adapter"],
+   beforeNote: "adapters must remember to call recordSearchWrite (comment-only rule)",
+   after: { iface: "searchWriteWatch: one pipeline call", inner: ["searchable types", "watch", "not-owed key", "wrapped port"] },
+   callers: ["pipeline"],
+   problem: "Understanding CAP-20 means bouncing across four modules, and each projection adapter must remember a rule stated only in a comment.",
+   solution: "One module owns the watch and wraps the projection port instead of trusting it to report.",
+   wins: ["Adapters cannot forget the call"], tests: "search-write-refusal test targets the module.", callout: "" },
+];
+const esc = s => s.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/`([^`]+)`/g,"<code>$1</code>");
+const root = document.getElementById("cands");
+let last = "";
+for (const c of C) {
+  if (c.pkg !== last) { root.insertAdjacentHTML("beforeend", `<h2>packages/${c.pkg}</h2>`); last = c.pkg; }
+  const label = c.strength === "Worth" ? "Worth exploring" : c.strength;
+  root.insertAdjacentHTML("beforeend", `
+  <article id="${c.id}">
+    <h3>${c.id.toUpperCase()}. ${esc(c.title)}</h3>
+    <div class="badges"><span class="badge ${c.strength}">${label}</span><span class="badge tag">${c.dep}</span></div>
+    <div class="files">${esc(c.files)}</div>
+    <div class="ba">
+      <div class="pane"><div class="lbl">Before</div>
+        <div class="mods">${c.before.map(m => `<span class="mod ${c.beforeCopy ? "copy" : ""}">${esc(m)}</span>`).join("")}</div>
+        <div class="note">${esc(c.beforeNote)}</div></div>
+      <div class="pane"><div class="lbl">After</div>
+        <div class="deepbox"><div class="iface">${esc(c.after.iface)}</div>
+          <div class="inner">${c.after.inner.map(m => `<span>${esc(m)}</span>`).join("")}</div></div>
+        <div class="callers">${c.callers.map(m => `<span>${esc(m)}</span>`).join("")}</div></div>
+    </div>
+    <dl>
+      <dt>Problem</dt><dd>${esc(c.problem)}</dd>
+      <dt>Solution</dt><dd>${esc(c.solution)}</dd>
+      <dt>Wins</dt><dd><ul class="wins">${c.wins.map(w => `<li>${esc(w)}</li>`).join("")}</ul></dd>
+      <dt>Tests</dt><dd>${esc(c.tests)}</dd>
+    </dl>
+    ${c.callout ? `<div class="callout">${esc(c.callout)}</div>` : ""}
+  </article>`);
+}
+</script>
+</body>
+</html>

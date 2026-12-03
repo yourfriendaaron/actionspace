@@ -1,0 +1,38 @@
+{
+  "exports": [
+    { "package": "@yourfriendaaron/design-system", "name": "Collapse", "change": "added" },
+    { "package": "@yourfriendaaron/design-system", "name": "CollapseProps", "change": "added" },
+    { "package": "@yourfriendaaron/design-system/stories", "name": "MINIMAL_PROPS", "change": "changed" },
+    { "package": "@yourfriendaaron/design-system/stories", "name": "ComponentExport", "change": "changed" },
+    {
+      "package": "@yourfriendaaron/design-system",
+      "name": "baselines/layout-collapse--open-with-its-control--<theme>.png (white, g10, g100)",
+      "change": "added"
+    }
+  ],
+  "steps": [
+    {
+      "when": "an app whose own expand/collapse control shows and hides a section by mounting it only while open (a record's secondary details, a filter row)",
+      "do": "Wrap the section in Collapse with the id its control's aria-controls names and open set from the control's state: the element stays on the page for aria-controls, and the section grows and shrinks over $duration-moderate-01, inert while it closes, with no motion on a first render that is open or under reduced motion. packages/design-system/GUIDE.md \"Deviations\" says what it takes."
+    },
+    {
+      "when": "an app that holds its own stand-in for an animated expand/collapse region (a Collapse, Expand or Disclosure component of its own, a measured-height transition, or a _motion.scss rule moving grid-template-rows or max-height)",
+      "do": "Delete the stand-in, its stylesheet rule and its tests, and import Collapse from @yourfriendaaron/design-system in its place. Keep any browser spec that opens and closes the region: it now proves the package's."
+    },
+    {
+      "when": "an app with a design-system export battery or a visual gate",
+      "do": "Nothing to write: MINIMAL_PROPS carries Collapse, and its shipped story and baselines arrive with the bump. Copy the new layout-collapse--* baselines from baselinesDirectory on the bump, as for every shipped story."
+    }
+  ],
+  "fixtures": [
+    {
+      "what": "A local animated expand/collapse stand-in, now Collapse in the package root: import it in its place.",
+      "grep": "function Collapse|grid-template-rows: 0fr|max-height.*transition"
+    }
+  ],
+  "traps": [
+    {
+      "what": "An export battery that asserts the exact list of component exports gains Collapse."
+    }
+  ]
+}

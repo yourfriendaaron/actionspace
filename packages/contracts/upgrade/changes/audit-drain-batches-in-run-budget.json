@@ -1,0 +1,42 @@
+{
+  "exports": [
+    {
+      "package": "@yourfriendaaron/capability",
+      "name": "createOutboxDrain: one run keeps taking batches while one comes back full, until the outbox is empty or its run budget is spent, and takes an optional runBudgetMs (default 30 s); a batch or runBudgetMs that is not positive throws at construction",
+      "change": "changed"
+    },
+    {
+      "package": "@yourfriendaaron/capability",
+      "name": "OutboxDrainReport.oldest_lag_seconds: the age of the oldest row still waiting when the run ended, 0 when none; delivered counts the run's rows across its batches",
+      "change": "changed"
+    },
+    {
+      "package": "@yourfriendaaron/runtime-pg",
+      "name": "KernelAuditDrainOptions.runBudgetMs",
+      "change": "added"
+    }
+  ],
+  "log_events": [
+    {
+      "event": "audit_outbox_drained",
+      "change": "changed",
+      "what": "one line per run across its batches: delivered and quarantined count the run's rows, pending the rows its batches read, and oldest_lag_seconds is the age of the oldest row still waiting when the run ended (0 once the outbox is drained), no longer the first row the run read"
+    },
+    {
+      "event": "audit_outbox_drain_failed",
+      "change": "changed",
+      "what": "counts the run's rows across its batches, and oldest_lag_seconds is the age of the row the run stopped at"
+    }
+  ],
+  "fixtures": [
+    {
+      "what": "A test of the audit drain that expects oldest_lag_seconds to be the first row's age on a run that delivered every row now sees 0, and a fake outbox whose pending ignores markDelivered ends the run at the first re-read of a row the run already took, so expect delivered counts of one pass over the fake's rows.",
+      "grep": "oldest_lag_seconds"
+    }
+  ],
+  "traps": [
+    {
+      "what": "The audit drain's 30 s run budget fits a once-a-minute schedule with up to 15 s of host jitter: a run ends by 40 s, the budget plus one kernel call's 10 s worst case. An app that schedules its drain more often passes runBudgetMs to drainAuditOutboxToKernel or createOutboxDrain, below its period less its jitter and 10 s, so one run never overlaps the next."
+    }
+  ]
+}

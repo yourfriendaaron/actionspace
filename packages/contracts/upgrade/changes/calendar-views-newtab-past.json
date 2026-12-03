@@ -1,0 +1,123 @@
+{
+  "exports": [
+    {
+      "package": "@yourfriendaaron/design-system",
+      "name": "CalendarProps (./calendar): optional views, defaultView, shadePast, dayMaxEvents, toolbar, eventPanel, failure, onRangeChange, layers, hiddenLayers, onHiddenLayersChange, onEventChange, onCreate, miniMonth, secondZone and shortcuts; onEventSelect also receives an occurrence",
+      "change": "changed"
+    },
+    {
+      "package": "@yourfriendaaron/design-system",
+      "name": "CalendarEvent (./calendar): optional newTab, color, repeats, repeat, layer, editable and occurrence",
+      "change": "changed"
+    },
+    {
+      "package": "@yourfriendaaron/design-system",
+      "name": "CalendarView (./calendar): agenda and year",
+      "change": "changed"
+    },
+    {
+      "package": "@yourfriendaaron/design-system",
+      "name": "CalendarFailure (./calendar)",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/design-system",
+      "name": "CALENDAR_EVENT_COLORS (./calendar)",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/design-system",
+      "name": "CalendarEventColor (./calendar)",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/design-system",
+      "name": "CalendarEventChange (./calendar)",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/design-system",
+      "name": "CalendarLayer (./calendar)",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/design-system",
+      "name": "CalendarRangeChange (./calendar)",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/design-system",
+      "name": "CalendarRepeat (./calendar)",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/design-system",
+      "name": "CalendarSecondZone (./calendar)",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/design-system",
+      "name": "CalendarSlot (./calendar)",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/design-system",
+      "name": "CalendarTime (./calendar)",
+      "change": "added"
+    }
+  ],
+  "steps": [
+    {
+      "when": "an app whose own screen covers some of the Calendar's views (its own week list, say) and that pins view to hide the others",
+      "do": "Pass views with only the views the Calendar should offer (views={[\"month\"]}); with one view the switcher is not drawn. The switcher shows them in the order day, work week, week, month. An app that passes no views still offers all four."
+    },
+    {
+      "when": "an app that relies on an uncontrolled Calendar opening on a particular view",
+      "do": "Pass defaultView with that view. With none, it opens on the month when the month is offered, else on the first view offered; a work week that would hide today (a day off) opens as the week."
+    },
+    {
+      "when": "an app that opens an event's link in a new tab through onEventSelect and window.open",
+      "do": "Give that event its href and newTab: true instead, and drop the onEventSelect branch for it: the chip and the day list draw a real link with target=\"_blank\" and rel=\"noopener noreferrer\", so middle-click and copying the link work, and a screen reader hears that it opens a new tab."
+    },
+    {
+      "when": "an app that wants the days before today shaded",
+      "do": "Pass shadePast; days before the team's today get a faint layer fill. An app that leaves it out is unchanged."
+    },
+    {
+      "when": "an app whose onEventSelect opens its own panel or dialog for an event, and wants the Calendar to place it",
+      "do": "Pass eventPanel={(event) => ...} with the panel's content and actions: choosing an event with no href then opens the Calendar's own popup beside it (title, time, secondary line, series mark, then the panel), which takes focus and hands it back on Escape or Close, and still calls onEventSelect with the id. An app that passes no eventPanel is unchanged: choosing the event calls onEventSelect alone."
+    },
+    {
+      "when": "an app that draws its own controls (a filter, a categories button, a last-read note) beside the Calendar",
+      "do": "Pass them as toolbar: they sit at the toolbar's end after the view switcher, in reading and focus order. A note of when the events were last read goes in a tooltip on one of those controls (DSN-15)."
+    },
+    {
+      "when": "an app that shows an empty Calendar, or its own error above it, when its events could not be read",
+      "do": "Pass failure with the ScreenState (an error with its correlationId, denied, frozen or overLimit): it takes the grid's place, and the grid, the empty state and the day list are withheld, so an empty grid never stands for free time."
+    },
+    {
+      "when": "an app that colours its events with its own stylesheet",
+      "do": "Give each event a color from CALENDAR_EVENT_COLORS (blue, cyan, teal, green, purple, magenta, red, gray), Carbon's tag colours, and drop the stylesheet; any other value is refused. Mark a series with repeats: true for its icon and its spoken \"Repeats\"."
+    },
+    {
+      "when": "an app or test that reads an event chip's text, the loading state at once, or the time grid's rows",
+      "do": "A chip's name is now its words, then its day and time (and \"Repeats\" for a series), so match on the title rather than the whole text. The loading state holds the grid's place unseen for 300 ms before its skeleton and \"Loading events\" show, so wait for the state instead of reading it on the first render. A time grid draws half-hour rows of 24 px; a timed block with room shows its title before its time, and an all-day chip shows no time."
+    },
+    {
+      "when": "an app that filters out events with no title, start or end before handing them to the Calendar",
+      "do": "The filter may go: an event with a blank title reads \"(No title)\", and one with a start or end no clock reads is left off. Working hours that are missing or unreadable draw nine to five, Monday to Friday."
+    },
+    {
+      "when": "an app that maps every CalendarView in an exhaustive Record or switch",
+      "do": "Add entries for \"agenda\" and \"year\": CalendarView now names the two opt-in views, so the exhaustive map no longer typechecks without them. A calendar draws them only when its views prop offers them, so nothing changes on screen."
+    },
+    {
+      "when": "an app whose visual or focus tests click a Carbon Accordion heading and expect its focus ring",
+      "do": "A heading focused by a pointer now draws no ring, as every other Carbon control does (packages/design-system/_pointer-focus.scss); a keyboard focus still draws it. Update a baseline that caught the ring after a click."
+    },
+    {
+      "when": "an app that binds d, w or m itself while focus is inside the Calendar, or whose tests type those keys there",
+      "do": "The Calendar now answers them, beside t, [ and ]: d shows the day, w the work week (or the week when no work week is offered) and m the month, and the press is marked handled (defaultPrevented). Bind the app's own keys outside the Calendar, or check defaultPrevented first."
+    }
+  ]
+}

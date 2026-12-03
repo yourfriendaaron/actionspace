@@ -1,0 +1,24 @@
+{
+  "exports": [
+    { "package": "@yourfriendaaron/design-system", "name": "prefetchResource (./app)", "change": "added" },
+    { "package": "@yourfriendaaron/design-system", "name": "ResourceOptions (./app)", "change": "changed" },
+    { "package": "@yourfriendaaron/design-system", "name": "RouteDefinition (./app)", "change": "changed" },
+    { "package": "@yourfriendaaron/design-system", "name": "RequestOptions (./app)", "change": "changed" },
+    { "package": "@yourfriendaaron/design-system", "name": "LiveClientOptions (./live)", "change": "changed" }
+  ],
+  "steps": [
+    {
+      "when": "an app whose screens read the same records again on every navigation, or keep their own cache or prefetch beside useResource",
+      "do": "Give each shared read a key: useResource(loader, deps, { key: [\"<domain>.<resource>\", ...ask] }), its first element the resource_type the live change read names and every part a JSON value. Add prefetch: (params, location) => prefetchResource(key, loader) to the route whose screen reads it, with the same key and loader, reading location.search where the screen's ask reads the query; Router runs it on a link's hover or focus. Delete the stand-in cache. Where a save or an upload changes only some keys, pass invalidates: [[\"<domain>.<resource>\"]] on the write or as upload's fourth argument; without it every key is read again."
+    },
+    {
+      "when": "an app on createLiveClient whose reads are all useResource and that passes a stand-in queryClient adapter",
+      "do": "Key those reads and drop the adapter: queryClient may be left out, and the client watches and invalidates the keyed useResource reads either way."
+    }
+  ],
+  "traps": [
+    {
+      "what": "A successful write through createApiClient or browserApiClient (any method but GET, and an upload storage took) now marks every keyed useResource read stale unless it passes invalidates, so mounted keyed readers read again behind their data. A read without a key is untouched."
+    }
+  ]
+}

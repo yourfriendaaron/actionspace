@@ -1,0 +1,26 @@
+{
+  "exports": [
+    { "package": "@yourfriendaaron/design-system", "name": "AppHeaderTab.tone", "change": "added" }
+  ],
+  "steps": [
+    {
+      "when": "an app or kernel composition that renders AppHeader",
+      "do": "Nothing required. A tab or sub-tab with a count takes tone: \"alert\", which draws the count in Carbon's red tag; with no tone it draws in Carbon's gray tag as before, and a screen reader hears the label, count and countLabel either way, so countLabel says what the red means. From Carbon's lg (1056 px), once the page's script runs, the top tab row takes all the room the brand and the right side leave, and the tabs that do not fit move, in order, into a Carbon HeaderMenu labelled More at the end of the row, keeping their counts and tones; when the current tab is among them More carries Carbon's current underline and the tab inside is aria-current=\"page\". More opens on a click, Enter, Space or ArrowDown, the arrow keys move through its tabs, and Escape closes it with focus back on More. Resizing moves tabs between the row and More both ways. The row no longer scrolls sideways from lg in a client bundle, so Carbon's divider after the brand and its tab padding always show. A server-rendered page whose script never runs, and a browser without ResizeObserver, keep every tab in the row, which scrolls as before. Below lg nothing changes: the tabs are in the side menu."
+    },
+    {
+      "when": "an app that re-padded AppHeader's tabs or brand, hid its divider, or coloured counts by position (an nth-child rule) to fit or flag its tabs",
+      "do": "Delete those overrides and pass tone: \"alert\" on the tabs whose counts ask for action: the row now fits itself to the bar with Carbon's padding and divider."
+    }
+  ],
+  "fixtures": [
+    {
+      "what": "A pixel baseline or layout test of a page with AppHeader at 1056 px or wider whose top tabs did not all fit the bar: the trailing tabs now draw in More at the end of the row instead of in a sideways-scrolling row, the brand's name is no longer cut to make room, and a test that read every top tab in nav[aria-label=\"Sections\"] finds those in More's menu (li.cds--header__submenu), closed until opened. A bar whose tabs all fit draws as before. Re-approve the baselines that move.",
+      "grep": "toHaveScreenshot\\(|expectNoDrift\\(|nav\\[aria-label=\\\"Sections\\\"\\]"
+    }
+  ],
+  "traps": [
+    {
+      "what": "AppHeader's top tab row now holds, in a client bundle, a hidden copy of its tabs (li.as-ds-app-header__measure, aria-hidden and inert) that it reads their widths from. A selector over every link in nav[aria-label=\"Sections\"] (a count of links, a text list) also matches the copy's; select the row's own tabs as nav[aria-label=\"Sections\"] > ul > li > a."
+    }
+  ]
+}

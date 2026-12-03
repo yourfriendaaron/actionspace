@@ -1,0 +1,59 @@
+{
+  "exports": [
+    {
+      "package": "@yourfriendaaron/conformance",
+      "name": "warnFirstExempt",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/conformance",
+      "name": "warnFirstIds",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/conformance",
+      "name": "compareVersions",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/conformance",
+      "name": "readWarnFirst",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/conformance",
+      "name": "WarnFirst",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/conformance",
+      "name": "WarnFirstExempt",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/conformance",
+      "name": "WarnFirstManifest",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/conformance",
+      "name": "severityFor",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/conformance",
+      "name": "recommendedConfig",
+      "change": "added"
+    }
+  ],
+  "steps": [
+    {
+      "when": "a test that calls checkSeverityFloor over an adopter's resolved configuration",
+      "do": "Optionally pass installed (the contracts version you have installed) and exempt (warnFirstExempt(manifests), read from the goes_red entries of the installed @yourfriendaaron/contracts upgrade manifests): a rule id a lint-rule or conformance entry lists may then sit at warn until installed reaches the entry's error (default: the next major after its release). Every other rule, and off, still fails (WF-19a)."
+    },
+    {
+      "when": "code that reads checkRepository's verdict, or calls checkLintConfig",
+      "do": "checkRepository takes warnFirst: { installed, exempt } and reports the findings of a check whose name is an exempt id below its error in verdict.warnings, not verdict.findings, so ok stays true; verdict.warnings is always present. checkLintConfig takes an optional second argument, warnFirstIds(installed, exempt), and skips a warn setting for those ids."
+    }
+  ]
+}

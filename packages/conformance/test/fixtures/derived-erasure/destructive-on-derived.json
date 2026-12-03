@@ -1,0 +1,70 @@
+[
+  {
+    "name": "erase_derived",
+    "resource_type": "learn.lineage",
+    "side_effects": [
+      "destructive"
+    ],
+    "erases_derived": null,
+    "derived_erasure": {
+      "source_types": [
+        "learn.firm"
+      ],
+      "derived_types": [
+        "learn.digest",
+        "learn.note"
+      ],
+      "transcripts": true
+    },
+    "agent_definitions": [
+      {
+        "name": "assistant",
+        "read_set": {
+          "resource_types": [
+            "learn.firm"
+          ]
+        }
+      }
+    ]
+  },
+  {
+    "name": "erase_firm",
+    "resource_type": "learn.firm",
+    "side_effects": [
+      "destructive"
+    ],
+    "erases_derived": [
+      "erase_derived"
+    ],
+    "derived_erasure": null,
+    "agent_definitions": [
+      {
+        "name": "assistant",
+        "read_set": {
+          "resource_types": [
+            "learn.firm"
+          ]
+        }
+      }
+    ]
+  },
+  {
+    "name": "erase_note",
+    "resource_type": "learn.note",
+    "side_effects": [
+      "destructive"
+    ],
+    "erases_derived": null,
+    "derived_erasure": null,
+    "agent_definitions": [
+      {
+        "name": "assistant",
+        "read_set": {
+          "resource_types": [
+            "learn.firm"
+          ]
+        }
+      }
+    ]
+  }
+]

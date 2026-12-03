@@ -1,0 +1,112 @@
+{
+  "exports": [
+    {
+      "package": "@yourfriendaaron/design-system",
+      "name": "ApprovalCard",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/design-system",
+      "name": "ApprovalCardProps",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/design-system",
+      "name": "ApprovalState",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/design-system",
+      "name": "APPROVAL_STATES",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/design-system",
+      "name": "StreamingReply",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/design-system",
+      "name": "StreamingReplyProps",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/design-system",
+      "name": "StreamingStatus",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/design-system",
+      "name": "STREAMING_STATUSES",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/design-system",
+      "name": "DiffView",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/design-system",
+      "name": "DiffViewProps",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/design-system",
+      "name": "DIFF_CONTEXT_LINES",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/design-system",
+      "name": "diffLines",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/design-system",
+      "name": "DiffLine",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/design-system",
+      "name": "DiffLineKind",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/design-system/stories",
+      "name": "MINIMAL_PROPS",
+      "change": "changed"
+    },
+    {
+      "package": "@yourfriendaaron/design-system/stories",
+      "name": "ComponentExport",
+      "change": "changed"
+    },
+    {
+      "package": "@yourfriendaaron/design-system/stories",
+      "name": "RENDERED_WITHIN",
+      "change": "changed"
+    },
+    {
+      "package": "@yourfriendaaron/design-system",
+      "name": "baselines/agent-screens-<story>--<theme>.png (white, g10, g100)",
+      "change": "added"
+    }
+  ],
+  "steps": [
+    {
+      "when": "an app with its own agent that stages acts or streams a reply",
+      "do": "Nothing required. Render a staged act with ApprovalCard (its state from the staging: pending, working, approved, denied, failed, superseded; irreversible for an act that cannot be undone), a streamed reply with StreamingReply, and the change an act makes with DiffView, each inside the app's AnnouncerProvider, in place of hand-built equivalents. packages/design-system/GUIDE.md \"Agent screens\" says what each does."
+    },
+    {
+      "when": "an app with a design-system export battery or a visual gate",
+      "do": "Nothing to write: MINIMAL_PROPS and RENDERED_WITHIN carry the three new components, and the shipped stories and their baselines arrive with the bump. Copy the new agent-screens-* baselines from baselinesDirectory on the bump, as for every shipped story."
+    }
+  ],
+  "traps": [
+    {
+      "what": "ApprovalCard and StreamingReply speak through useAnnounce, so either one rendered outside AnnouncerProvider throws DesignSystemRefusal; ApprovalCard also refuses an approveLabel of OK, Okay, Yes or Approve."
+    },
+    {
+      "what": "An export battery that asserts the exact list of component exports gains ApprovalCard, DiffView and StreamingReply."
+    }
+  ]
+}

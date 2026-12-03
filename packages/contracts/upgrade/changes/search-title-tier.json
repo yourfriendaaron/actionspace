@@ -1,0 +1,28 @@
+{
+  "steps": [
+    {
+      "when": "an app that binds a scoring ranking leg of its own beside keywordLeg",
+      "do": "Decide whether the leg's matches belong above a title match. A leg with no tier stands at tier 0 and orders only inside the keyword leg's tiers, so it no longer lifts a card-only record over a title match. To lift its matches, return tier from its rank(): an SQL integer expression, compared with KEYWORD_TIER from @yourfriendaaron/runtime-pg."
+    }
+  ],
+  "exports": [
+    {
+      "package": "@yourfriendaaron/runtime-pg",
+      "name": "KEYWORD_TIER, TITLE_SUBSTRING_MIN_LENGTH, ScoredLegSql",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/runtime-pg",
+      "name": "keywordLeg",
+      "change": "changed"
+    }
+  ],
+  "traps": [
+    {
+      "what": "The search order reads a record's tier before its decayed fused rank: an exact title first, then a title or title word starting with the text, then a title holding the text or every word of it, then a card holding every word, then a title only near the text as typed (by whole name or by one word) beside the vector leg's, a key-only record's and an untiered leg's records, each tier ordered by the fused rank with recency inside; a vector leg weight no longer lifts a record over a higher tier. A title match is now above a newer record that only mentions it, and a search finds a title by a fragment inside it, by its words in any order and by one mistyped word, on every call and not only typing ahead. A test that pinned the old order of title and card matches changes."
+    },
+    {
+      "what": "A ranking leg's match, among, strong, ceiling and score are each read in parentheses and an ordered leg's walk orders by its distance column, so a top-level OR in one stays inside the permission and a constant distance is never read as a column position: before, an OR's first branch read entries of every governing resource and deleted ones. A leg's NULL score ranks as 0 instead of first in its tier. Text with no letter or digit ranks nothing. Text the database finds no trigram in (number signs such as ² or ①, or a letter newer than its character tables) is never read by trigram and matches by its words alone; the database decides this by its own tables in the same statement, so a trigram read never scans every entry. The search table needs a UTF-8 character type; under C or POSIX text with no ASCII letter or digit matches by its words alone."
+    }
+  ]
+}

@@ -1,0 +1,20 @@
+{
+  "workflow_tools": [
+    {
+      "path": "templates/workflow/land",
+      "what": "--local on a pushed landing (an open pull request) is refused with exit 3 instead of 1, so a caller can tell it from a stop. Re-copy land (scripts/drift --write)"
+    },
+    {
+      "path": "templates/workflow/adopter-gate",
+      "what": "finalize on an adopter whose landing is pushed builds the adopt branch and its bead, says and tells the adopter's session the scripts/land command that takes it into that landing, and exits 0, where it failed and left the release not finalized. Re-copy adopter-gate (scripts/drift --write)"
+    },
+    {
+      "path": "templates/workflow/test-land.sh",
+      "what": "the pushed-landing case expects exit 3. Re-copy test-land.sh (scripts/drift --write)"
+    },
+    {
+      "path": "templates/workflow/test-check.sh",
+      "what": "the case of a shared tier waiting on another lane's heavy gate lets the gate go only once that tier is blocked in flock under the run, so a loaded machine that starts it late no longer fails the case. Re-copy test-check.sh (scripts/drift --write)"
+    }
+  ]
+}

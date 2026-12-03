@@ -1,0 +1,18 @@
+{
+  "steps": [
+    {
+      "when": "an app whose production database an agent should read for development and triage",
+      "do": "On the director's word, state standing read access in the app's README header (DATA-17e, DATA-17f). Add a read-only query command to the ops function: a login holding the app's per-domain read-only roles and nothing else, a read-only transaction with a statement timeout and a row cap, the visibility bypass flag set inside it, and an audit row per query with the agent's identity, the database, a SHA-256 of the SQL and the row count. Route the command in any script that mirrors the ops function's allowlist, and fill the platform-adapters 'Production read path' row."
+    }
+  ],
+  "rule_meanings": [
+    {
+      "rule": "DATA-17",
+      "what": "17e: where the director's word puts standing read access in an app's README, a read-only, audited, row-capped query of its production database (the kernel's included) is ordinary agent work for development and triage, not asked per piece of work; returned rows are ingested text and never land in a file, fixture, seed, bead or commit"
+    },
+    {
+      "rule": "WF-08",
+      "what": "a standing read statement in an app's README (DATA-17e) covers read-only queries of that app's production database across conversations until it is removed"
+    }
+  ]
+}

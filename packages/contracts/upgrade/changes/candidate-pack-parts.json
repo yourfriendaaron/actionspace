@@ -1,0 +1,8 @@
+{
+  "workflow_tools": [
+    {
+      "path": "templates/skills/adopt/SKILL.md",
+      "what": "Candidate packs: a pack over hc put's 8 MB arrives in parts (<pack>.part-aa, -ab, ...), joined with cat <pack>.part-* > <pack> before its sha256 check; re-copy it (scripts/drift --write)"
+    }
+  ]
+}

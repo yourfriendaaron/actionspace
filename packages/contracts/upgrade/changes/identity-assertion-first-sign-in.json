@@ -1,0 +1,21 @@
+{
+  "steps": [
+    {
+      "when": "a kernel with identityAssertion.aliasDomains and automaticGrants",
+      "do": "Nothing to configure. An assertion whose address the directory gives to one enabled account with no kernel user now signs that person in for the first time when an automatic grant gives the address they sign in with a role on the app the client names: their kernel user is created on the directory's subject and their automatic grants applied, each with a kernel.automatic_grant row on surface rest; invites and the composition's onSignedIn wait for their first provider sign-in. A guest account and an address a kernel user already signs in with under another subject are refused. Anyone else is refused as before, now with 'and no automatic grant gives it a role on this app' in the description. The person's first kernel user then exists with no fresh login at the kernel; ending their sessions still refuses auto-connect until they sign in. A hand-written accountDirectory reaches this only when ownersOfAddress returns each owner's signInAddress, the address its verifier stores; createEntraAccountDirectory returns userPrincipalName and needs no new permission. Prove it with one auto-connect by a person who has never opened the kernel."
+    }
+  ],
+  "exports": [
+    { "package": "@yourfriendaaron/kernel", "name": "AddressOwner.signInAddress (./identity/account-standing)", "change": "added" },
+    { "package": "@yourfriendaaron/kernel", "name": "IdentityAssertionAccess.firstSignIn (./protocol/token-types)", "change": "added" },
+    { "package": "@yourfriendaaron/kernel", "name": "insertKernelUserIfAbsent (./db/identity/users)", "change": "added" },
+    { "package": "@yourfriendaaron/kernel", "name": "createAssertionFirstSignIn (./runtime)", "change": "added" },
+    { "package": "@yourfriendaaron/kernel", "name": "AutomaticGrantRow.surface (./domain/audit)", "change": "added" }
+  ],
+  "rule_meanings": [
+    {
+      "rule": "JWT-16",
+      "what": "a directory account with no kernel user signs in for the first time by assertion when an automatic grant gives its sign-in address a role on the app: its kernel user is created and only its automatic grants applied"
+    }
+  ]
+}

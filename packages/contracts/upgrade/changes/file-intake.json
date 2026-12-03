@@ -1,0 +1,307 @@
+{
+  "exports": [
+    {
+      "package": "@yourfriendaaron/capability",
+      "name": "FILE_INTAKE_FACTS",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/capability",
+      "name": "FILE_REF_PATTERN",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/capability",
+      "name": "FILE_REF_SCHEMA_KEY",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/capability",
+      "name": "FILE_REF_UNATTACHED_SECONDS",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/capability",
+      "name": "HOST_FILE_DEADLINE_MS",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/capability",
+      "name": "HOST_FILE_PARAMS_META",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/capability",
+      "name": "UPLOAD_PATH_PREFIX",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/capability",
+      "name": "UPLOAD_ROUTE",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/capability",
+      "name": "UPLOAD_TICKET_SECONDS",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/capability",
+      "name": "UPLOAD_TICKET_STATES",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/capability",
+      "name": "UPLOAD_TOOL_TEXT",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/capability",
+      "name": "createFileIntake",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/capability",
+      "name": "declaresFileIntake",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/capability",
+      "name": "defineFileIntake",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/capability",
+      "name": "fileRef",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/capability",
+      "name": "hostFileFields",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/capability",
+      "name": "DefineFileIntakeOptions",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/capability",
+      "name": "FileIntake",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/capability",
+      "name": "FileIntakeConfig",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/capability",
+      "name": "FileIntakeStore",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/capability",
+      "name": "FileRefValue",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/capability",
+      "name": "HostFileConfig",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/capability",
+      "name": "IntakeFile",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/capability",
+      "name": "ResolvedFile",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/capability",
+      "name": "UploadAnswer",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/capability",
+      "name": "UploadTicketInput",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/capability",
+      "name": "UploadTicketOutput",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/capability",
+      "name": "UploadTicketRecord",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/capability",
+      "name": "UploadTicketState",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/capability",
+      "name": "UploadTicketStore",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/capability",
+      "name": "FileIntakeFact",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/capability/testing",
+      "name": "createMemoryUploadTickets",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/capability/testing",
+      "name": "createMemoryFileIntakeStore",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/capability/testing",
+      "name": "MemoryUploadTickets",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/capability/testing",
+      "name": "MemoryFileIntakeStore",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/runtime-pg",
+      "name": "UPLOAD_TICKETS_MIGRATION_TEMPLATE",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/runtime-pg",
+      "name": "renderUploadTicketsMigration",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/runtime-pg",
+      "name": "uploadTicketsTable",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/runtime-pg",
+      "name": "uploadTicketsTableGrants",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/runtime-pg",
+      "name": "createPgUploadTickets",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/runtime-pg",
+      "name": "UploadTicketsMigrationOptions",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/runtime-pg",
+      "name": "PgUploadTicketsConfig",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/runtime-pg",
+      "name": "UploadTicketsTableRoles",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/capability",
+      "name": "PLATFORM_EVENTS, Capability.file_intake, SerializedCapability.file_intake",
+      "change": "changed"
+    },
+    {
+      "package": "@yourfriendaaron/capability/rest",
+      "name": "RestDeps.fileIntake",
+      "change": "changed"
+    },
+    {
+      "package": "@yourfriendaaron/capability/mcp",
+      "name": "McpDeps.fileIntake, McpHttpDeps.fileIntake",
+      "change": "changed"
+    },
+    {
+      "package": "@yourfriendaaron/conformance",
+      "name": "ApprovalMarkerSchema, DELTA_KINDS",
+      "change": "changed"
+    },
+    {
+      "package": "@yourfriendaaron/capability",
+      "name": "UPLOAD_BODY_SECONDS",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/conformance/source-reach",
+      "name": "SourceReachRow.file_intake",
+      "change": "added"
+    }
+  ],
+  "steps": [
+    {
+      "when": "every app that does not declare file intake",
+      "do": "Nothing. mountRest serves PUT /v1/uploads/<ticket> only where the registry declares a defineFileIntake capability, and the upload tickets table exists only where an app renders its template."
+    },
+    {
+      "when": "an app whose MCP users hand it files from their chat (file intake, contracts/mcp.md \"File intake\"); an app that does not opt in does nothing, serves no PUT /v1/uploads/:ticket and runs no new SQL",
+      "do": "1. Define the file kind the app takes in (defineFileKind), with its closed content-type allowlist and max_bytes. 2. Render renderUploadTicketsMigration({ schema: <domain> }) into the domain's own migrations, which creates <domain>.upload_tickets, and add uploadTicketsTableGrants({ runtime: <the domain's runtime role> }, uploadTicketsTable(<domain>)) to its role split. 3. Implement FileIntakeStore (put, remove) over the domain's own files table or byte store, writing each row for the file's owner (the person acted for) and holding the domain's scan stance (DATA-21, DATA-23, SEC-23). 4. createFileIntake({ kinds, tickets: createPgUploadTickets({ handleOf, table: uploadTicketsTable(<domain>) }), store, handles, domain, public_origin, host_files?, logger }). 5. Declare one upload tool per kind with defineFileIntake(registry, { name, title, summary, required_scope, kind, intake }); rewrite the surface record with writeSurfaceRecord, which records it off every surface but mcp under CAP-15 (a). 6. Pass fileIntake to mountRest, which then serves PUT /v1/uploads/:ticket, anonymous, its ticket the bearer; a route walk or route-table test gains it, and to mcpHttpHandler where host_files is set. 7. Take the file in each consuming capability with a fileRef(kind) field and intake.resolve(ctx, kind, value) in its handler. 8. Call intake.prune(unit) from an existing tick. 9. Have the Claude organisation's owner add the app's exact host to the allowed domains of its code execution network egress setting, never all domains (contracts/guides/environments.md \"Connecting a real external client\")."
+    },
+    {
+      "when": "an app that sets host_files for ChatGPT's file links",
+      "do": "List only the exact https download origins the host publishes, per environment. The leg is unverified against a live host: verify it with the client connected before relying on it."
+    }
+  ],
+  "migrations": [
+    {
+      "package": "@yourfriendaaron/runtime-pg",
+      "files": [
+        "migration-templates/upload-tickets.sql"
+      ],
+      "grants": "an app that renders it pastes uploadTicketsTableGrants (packages/runtime-pg/src/grants.ts) for the domain's runtime role into role-split.sql; an app that does not renders and grants nothing"
+    }
+  ],
+  "log_events": [
+    {
+      "event": "file_intake_received",
+      "change": "added",
+      "what": "an upload or a host file was stored: file_ref, kind, source"
+    },
+    {
+      "event": "file_intake_refused",
+      "change": "added",
+      "what": "an upload or host file was refused: a bounded reason and the file_ref, never the ticket"
+    }
+  ],
+  "traps": [
+    {
+      "what": "The upload ticket rides the URL path. An app's own request logging never logs the path under /v1/uploads/; an edge proxy's access log may record it, bounded by single use and the 10-minute life."
+    }
+  ],
+  "rule_meanings": [
+    {
+      "rule": "SEC-29",
+      "what": "29a: an upload ticket, unlike a presigned link, may reach mcp: issued only by a file intake capability on mcp alone, audited by file reference, 256 bits kept as SHA-256, bound to principal, kind, size, type and hash, 10 minutes, single use, never logged, audited, stored or echoed"
+    },
+    {
+      "rule": "SEC-25",
+      "what": "the proxy has a second bounded exception: the upload route PUT /v1/uploads/<ticket>, served only where the app declares file intake and admitting only a live ticket"
+    },
+    {
+      "rule": "CAP-15",
+      "what": "omission (a) adds an upload ticket issuer, on mcp alone, and define() refuses any other surface beside one"
+    },
+    {
+      "rule": "DATA-23",
+      "what": "a file taken in by file intake reaches the domain through its FileIntakeStore, which writes the domain's files table, bytes in the object store or the domain's own schema, under its scan stance"
+    }
+  ]
+}

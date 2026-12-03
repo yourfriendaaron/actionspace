@@ -1,0 +1,8 @@
+{
+  "steps": [
+    {
+      "when": "every adopter whose apps are signed in to through an MCP client",
+      "do": "Nothing to change. The kernel now reads a resource parameter as a URI (RFC 3986 §6.2.3): https://app.example/ and https://app.example name the same app, at authorize, code redemption, refresh, token exchange and every audience check, so an MCP client such as Claude Code that sends the trailing slash signs in instead of being refused invalid_target. The token's aud is always the audience the environment manifest lists, never the form the request spelled. A slash on a non-empty path (…/mcp/) still names another resource and is refused."
+    }
+  ]
+}

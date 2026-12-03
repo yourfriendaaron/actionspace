@@ -1,0 +1,8 @@
+{
+  "workflow_tools": [
+    {
+      "path": "templates/workflow/pg.sh",
+      "what": "scripts/pg.sh removes a fresh or lane server with its anonymous data volume (`docker rm -fv`), so a removed server no longer leaves a dangling volume behind; re-copy it (scripts/drift --write). Volumes left by earlier servers are not touched: `docker volume prune` removes the dangling ones when the operator chooses"
+    }
+  ]
+}

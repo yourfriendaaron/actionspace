@@ -1,0 +1,8 @@
+{
+  "workflow_tools": [
+    {
+      "path": "templates/workflow/land",
+      "what": "re-sync: WF_LAND_MAIN_WAIT (default three polls, as before) is how long the main step waits for the base's first push run before it reads the base as running none, so a short WF_LAND_POLL still gives the forge time to start the run. No setting keeps today's behaviour"
+    }
+  ]
+}

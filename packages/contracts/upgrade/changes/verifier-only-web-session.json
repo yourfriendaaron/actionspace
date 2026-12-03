@@ -1,0 +1,8 @@
+{
+  "steps": [
+    {
+      "when": "an app with an authenticateExempt entry (no-identity-sdk-outside-kernel, verifierOnly) added for a surface authenticate that resolves its browser caller through createWebSession",
+      "do": "Drop the entry. The rule reads `session.authenticate(c, fn)` through when the session is bound to createWebSession(...) or a parameter typed WebSession, and passes when `fn`, a function the same file writes, returns `<verifier>.verify(token, ...)` on a verifier bound to createKernelVerifier(...) or typed KernelVerifier. A verify function handed in as a bare option or parameter (`options.verify(token)`, typed `(token) => Promise<AuthzContext>`) shows nothing and is still refused: take the verifier itself, `verifier: KernelVerifier`, and call `options.verifier.verify(token, \"fresh\", ...)` in both the bearer and the session branch. A test injects a fake kernel's verifier as that KernelVerifier."
+    }
+  ]
+}

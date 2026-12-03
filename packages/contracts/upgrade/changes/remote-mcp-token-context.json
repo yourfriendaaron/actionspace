@@ -1,0 +1,24 @@
+{
+  "steps": [
+    {
+      "when": "an app that calls createRemoteMcpConnector from @yourfriendaaron/capability/remote-mcp",
+      "do": "Give its TokenCipher's encrypt and decrypt the TokenCipherContext (userSub, provider, column) as a second argument and bind it as associated data (for AES-GCM, the AAD), so a ciphertext copied to another user's row, another provider's or the other column fails to decrypt; refuse a decrypt whose context differs. runRemoteMcpConnectorKit's tokens_bound_to_row check proves it. A row sealed with no associated data no longer opens: re-seal it once or let the user reconnect."
+    },
+    {
+      "when": "an app whose connector follows the calendar connector example (src/examples/calendar-connector/acme-calendar.ts in @yourfriendaaron/capability)",
+      "do": "Give its TokenCipher a TokenCipherContext (userSub, provider, column) on encrypt and decrypt, pass the user the row was asked for, the connector's provider and the token's column at every call, and bind the context as associated data (for AES-GCM, the AAD), so a ciphertext copied to another user's row or from refresh_token to access_token fails to decrypt. A row sealed with no associated data no longer opens: re-seal each stored row once, decrypting without the context and encrypting with it, or let the user reconnect."
+    }
+  ],
+  "exports": [
+    {
+      "package": "@yourfriendaaron/capability",
+      "name": "TokenCipherContext (./remote-mcp)",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/capability",
+      "name": "TokenCipher (./remote-mcp): encrypt and decrypt take a TokenCipherContext",
+      "change": "changed"
+    }
+  ]
+}

@@ -1,0 +1,48 @@
+:root {
+  color-scheme: light;
+  font-family: system-ui, sans-serif;
+}
+body {
+  margin: 0;
+  background: #f4f4f4;
+  color: #161616;
+}
+main {
+  max-width: 60rem;
+  margin: 0 auto;
+  padding: 2rem 1rem;
+}
+main form {
+  display: grid;
+  gap: 0.75rem;
+  max-width: 28rem;
+  margin-top: 2rem;
+  padding: 1rem;
+  background: #ffffff;
+  border: 1px solid #d0d0d0;
+}
+main label {
+  display: grid;
+  gap: 0.25rem;
+}
+main input,
+main button {
+  font: inherit;
+  padding: 0.4rem 0.5rem;
+}
+main ul {
+  display: grid;
+  gap: 0.5rem;
+  padding: 0;
+  list-style: none;
+}
+main li {
+  padding: 0.75rem;
+  background: #ffffff;
+  border: 1px solid #d0d0d0;
+}
+.display-code {
+  font-size: 3rem;
+  font-weight: 700;
+  letter-spacing: 0.2em;
+}

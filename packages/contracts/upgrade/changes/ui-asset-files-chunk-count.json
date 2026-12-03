@@ -1,0 +1,8 @@
+{
+  "fixtures": [
+    {
+      "what": "UI_ASSET_FILES holds an entry for the split chunks beside the entry script and stylesheet, so a test that counts its entries finds one more than it did before buildAppUi split chunks; count the files a test needs by name instead of pinning the length.",
+      "grep": "UI_ASSET_FILES\\.length"
+    }
+  ]
+}

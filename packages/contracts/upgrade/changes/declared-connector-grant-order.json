@@ -1,0 +1,8 @@
+{
+  "steps": [
+    {
+      "when": "every app that moved its agent connector into app.json agent and connectorScopes",
+      "do": "declaredKernelApps lists an app's service grant before its connector grant. Each grant applies to its own principal, so no identity row changes; update any test or identity pin that holds the hand-built order."
+    }
+  ]
+}

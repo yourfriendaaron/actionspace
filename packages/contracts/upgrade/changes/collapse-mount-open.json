@@ -1,0 +1,12 @@
+{
+  "exports": [
+    { "package": "@yourfriendaaron/design-system", "name": "Collapse", "change": "changed" },
+    { "package": "@yourfriendaaron/design-system", "name": "CollapseProps", "change": "changed" }
+  ],
+  "steps": [
+    {
+      "when": "an app with a stand-in that mounts a Collapse's content only while it is open (a wrapper that renders the children from open or a usePresence of its own, or a key bumped on each open to clear a draft)",
+      "do": "Delete the stand-in and pass mount=\"open\": the content mounts on each open, fresh after a settled close, stays drawn while the close plays, and unmounts once it settles. Without it Collapse keeps today's behaviour, its content mounted closed."
+    }
+  ]
+}

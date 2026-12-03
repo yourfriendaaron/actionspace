@@ -1,0 +1,59 @@
+{
+  "exports": [
+    {
+      "package": "@yourfriendaaron/design-system",
+      "name": "AppHeaderProps",
+      "change": "changed"
+    },
+    {
+      "package": "@yourfriendaaron/design-system",
+      "name": "TwoStepConfirm",
+      "change": "changed"
+    },
+    {
+      "package": "@yourfriendaaron/design-system",
+      "name": "TokenInputProps",
+      "change": "changed"
+    }
+  ],
+  "steps": [
+    {
+      "when": "an app whose AppHeader logo carries its brand alone and whose long name crowds the bar on a phone",
+      "do": "To hide the name below 480px, pass compactName=\"hide\" to AppHeader; it needs brand.logoSrc (AppHeader refuses it without one). The name stays the brand link's accessible name. Without the prop the name ellipsizes, as before. Remove any stylesheet rule of your own that hides .as-ds-app-header__name."
+    },
+    {
+      "when": "an app that offsets RecordSidePanel below a two-row AppHeader itself",
+      "do": "Remove your own offset. The panel now starts under the header's real height, 48px or 96px with subTabs, from --as-app-header-block-size, which styles.scss sets on the root."
+    },
+    {
+      "when": "an app that disarms useTwoStepConfirm from a Keep it button",
+      "do": "Call the hook's cancel() from the button (onClick={confirm.cancel}) and remove any workaround that blurs the confirm to disarm it. Draw Keep it from the start and never disable it (GUIDE \"Two-step confirm\")."
+    },
+    {
+      "when": "an app with its own suggestion list beside TokenInput",
+      "do": "Pass the known values as suggestions={values} and remove your own list. The field becomes an ARIA combobox listing the values that contain the typed text, each once, less the tokens held: Down and Up move, Enter adds, Escape closes with the text kept, and a press on a value adds it. A picked value is added whole, a comma or semicolon in it included. Without suggestions the field is unchanged."
+    },
+    {
+      "when": "an app that restores a tertiary Button's rest look after a pointer focus itself",
+      "do": "Remove the rule. A pointer focus now draws cds--btn--tertiary and cds--btn--danger--tertiary at rest (border, no fill), the hover fill only where the primary pointer hovers, and the keyboard keeps Carbon's ring."
+    },
+    {
+      "when": "an app that marks AppHeader's tab row as scrolling past its trailing edge itself",
+      "do": "Remove your own fade or mask on .cds--header__nav. A tab row wider than its room now fades its trailing 48px into the bar's background while tabs continue past it, shows no fade at the scroll end or when the tabs fit, keeps the foot rule whole and mirrors right-to-left. Where scroll-driven animations are missing (Firefox today) no fade is drawn and no tab is hidden."
+    }
+  ],
+  "fixtures": [
+    {
+      "what": "A screenshot of an open RecordSidePanel on a page whose AppHeader has subTabs now shows the panel starting 48px lower, under the second tab row.",
+      "grep": "RecordSidePanel"
+    },
+    {
+      "what": "A screenshot taken after a click or tap on a tertiary or danger tertiary Button now shows it outlined at rest instead of filled (packages/design-system/_pointer-focus.scss).",
+      "grep": "tertiary"
+    },
+    {
+      "what": "A screenshot of an AppHeader tab row wider than its room now shows its trailing 48px faded while tabs lie past that edge, and no fade at the row's scroll end (packages/design-system/styles.scss).",
+      "grep": "AppHeader"
+    }
+  ]
+}

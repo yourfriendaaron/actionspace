@@ -1,0 +1,30 @@
+{
+  "exports": [
+    { "package": "@yourfriendaaron/capability", "name": "FreezeStore: optional readAll, every switch the store answers for in one read", "change": "changed" },
+    { "package": "@yourfriendaaron/capability", "name": "createKernelFreezeStore, KernelFreezeConfig: endpoint is the kernel's /v1/frozen route; reads GET /v1/freeze-state once per TTL and GET /v1/frozen/<name> for a name it leaves out", "change": "changed" },
+    { "package": "@yourfriendaaron/kernel", "name": "read_freeze_state capability (GET /v1/freeze-state), unfreezable", "change": "added" }
+  ],
+  "steps": [
+    {
+      "when": "an app that wires createKernelFreezeStore",
+      "do": "Set its endpoint to the kernel's /v1/frozen route, as https://<kernel host>/v1/frozen. The client reads GET /v1/frozen/<name> for one switch and GET /v1/freeze-state beside it for the whole app, so a cold instance makes one kernel freeze request per 5 s, not one per capability."
+    },
+    {
+      "when": "an app whose kernel parts list no capabilities, or not all of them",
+      "do": "List every capability the app registers in its kernel parts' capabilities (name, title, action). The whole read answers only those names; each one left out is still read on its own, so it costs a request but never runs unread."
+    },
+    {
+      "when": "a kernel deployment serving GET /v1/freeze-state",
+      "do": "The kernel registers read_freeze_state at GET /v1/freeze-state, scope kernel:freeze.read, rest and job surfaces, unfreezable. Regenerate a kernel capability or route snapshot to include it, and list it beside check_capability_frozen in any hand-declared area that names the freeze reads."
+    },
+    {
+      "when": "an app with its own FreezeStore",
+      "do": "Nothing: a store without readAll is read per name as before. Add readAll to answer the whole app in one read; a name its answer leaves out is read with isFrozen, never taken as unfrozen."
+    }
+  ],
+  "traps": [
+    {
+      "what": "Until the kernel runs the release with read_freeze_state, GET /v1/freeze-state answers 404 and the client reads per name, one extra request per 5 s."
+    }
+  ]
+}

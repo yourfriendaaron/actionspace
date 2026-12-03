@@ -1,0 +1,50 @@
+{
+  "steps": [
+    {
+      "when": "an app that copied templates/ui-bundle.test.ts",
+      "do": "Re-copy it (DSN-28): measureFirstLoad from @yourfriendaaron/design-system/testing now builds, reads and gzips the first load. Carry over the app's fill-ins: REPO, LAZY_PAGES, ENTRY_FILES and buildUi."
+    },
+    {
+      "when": "an app that copied templates/ui-render-cost.test.tsx",
+      "do": "Re-copy it (DSN-19): fieldLabelled and typeInto from @yourfriendaaron/design-system/testing replace the copied helpers, and typeInto is awaited. Carry over the app's fill-ins: FRAME, FIELD, FIELD_LABEL, TYPED and the App import."
+    },
+    {
+      "when": "an app that imports refusalState from @yourfriendaaron/design-system",
+      "do": "Import screenStateForRefusal in its place (DSN-09): the same mapping, taking any refusal with code, correlation_id and retry_after_seconds; refusalState is a deprecated alias that calls it. Drop any copy of the mapping a screen keeps."
+    }
+  ],
+  "exports": [
+    { "package": "@yourfriendaaron/design-system", "name": "screenStateForRefusal", "change": "added" },
+    { "package": "@yourfriendaaron/design-system", "name": "ScreenRefusal", "change": "added" },
+    { "package": "@yourfriendaaron/design-system", "name": "RefusalScreenState", "change": "added" },
+    { "package": "@yourfriendaaron/design-system", "name": "pollWhenVisible", "change": "changed" },
+    { "package": "@yourfriendaaron/design-system", "name": "PollControl", "change": "added" },
+    { "package": "@yourfriendaaron/design-system", "name": "PollDocument", "change": "added" },
+    { "package": "@yourfriendaaron/design-system", "name": "PollTarget", "change": "added" },
+    { "package": "@yourfriendaaron/design-system", "name": "withDeadline (./live)", "change": "added" },
+    { "package": "@yourfriendaaron/design-system", "name": "DeadlineClock (./live)", "change": "added" },
+    { "package": "@yourfriendaaron/design-system", "name": "DeadlineOptions (./live)", "change": "added" },
+    { "package": "@yourfriendaaron/design-system", "name": "measureFirstLoad (./testing)", "change": "added" },
+    { "package": "@yourfriendaaron/design-system", "name": "FirstLoadMeasure (./testing)", "change": "added" },
+    { "package": "@yourfriendaaron/design-system", "name": "MeasureFirstLoadOptions (./testing)", "change": "added" },
+    { "package": "@yourfriendaaron/design-system", "name": "fieldLabelled (./testing)", "change": "added" },
+    { "package": "@yourfriendaaron/design-system", "name": "typeInto (./testing)", "change": "added" },
+    { "package": "@yourfriendaaron/design-system", "name": "TextField (./testing)", "change": "added" }
+  ],
+  "fixtures": [
+    {
+      "what": "The live client's change read backs off with jitter after a failure (a 5xx, a 429, a 401, a timeout) and waits out the answer's Retry-After (DSN-20), where it retried every LIVE_POLL_MS. A test that advances LIVE_POLL_MS after a failed change read and expects the next read waits twice the interval, or the Retry-After when longer.",
+      "grep": "LIVE_POLL_MS"
+    }
+  ],
+  "workflow_tools": [
+    {
+      "path": "templates/ui-bundle.test.ts",
+      "what": "re-copy: measureFirstLoad holds the build, read and gzip; the copy keeps only the app's fill-ins"
+    },
+    {
+      "path": "templates/ui-render-cost.test.tsx",
+      "what": "re-copy: fieldLabelled and typeInto replace the copied helpers; the copy keeps only the app's fill-ins"
+    }
+  ]
+}

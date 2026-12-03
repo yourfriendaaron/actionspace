@@ -1,0 +1,3 @@
+{
+  "none": "buildAppUi writes app.css with no byte-order mark or @charset, so an app stylesheet may hold a non-ASCII character; an adopter does nothing."
+}

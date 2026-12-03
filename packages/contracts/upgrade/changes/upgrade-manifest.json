@@ -1,0 +1,31 @@
+{
+  "exports": [
+    {
+      "package": "@yourfriendaaron/contracts",
+      "name": "upgrade-manifest (bin)",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/contracts",
+      "name": "upgrade/",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/contracts",
+      "name": "goes-red/",
+      "change": "removed"
+    }
+  ],
+  "steps": [
+    {
+      "when": "every adopter",
+      "do": "After each bump, run pnpm exec upgrade-manifest show --from <old version> and apply the steps whose when holds; the per-version bullets left ADOPTION.md \"Moving up\" for these manifests. A reader of goes-red/<minor>.json reads the goes_red section of upgrade/<version>.json instead."
+    }
+  ],
+  "workflow_tools": [
+    {
+      "path": "templates/workflow/renovate.json",
+      "what": "its descriptions name the upgrade manifest; re-copy it"
+    }
+  ]
+}

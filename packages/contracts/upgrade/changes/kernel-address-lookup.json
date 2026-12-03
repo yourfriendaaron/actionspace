@@ -1,0 +1,57 @@
+{
+  "steps": [
+    {
+      "when": "a kernel that commits a capability snapshot",
+      "do": "Regenerate it. It gains read_user_addresses (kernel:user_address.read, confidential, closed to agents, surface rest at POST /v1/user-addresses/read), audited as kernel.read_user_addresses with the counts kernel.subjects_asked and kernel.subjects_answered."
+    },
+    {
+      "when": "a composition that declares the kernel areas itself instead of calling declareKernelCapabilities",
+      "do": "Call declareUserAddressCapabilities(registry) from @yourfriendaaron/kernel/capabilities/authorization/user-addresses, right after declareSessionCapabilities. Without it the snapshot never gains read_user_addresses and POST /v1/user-addresses/read answers 404."
+    },
+    {
+      "when": "a kernel app whose README lists the surfaces each capability leaves out (CAP-15 (a))",
+      "do": "Add read_user_addresses to its \"Surfaces left out\" list: it leaves out cli, job and mcp, as list_signing_keys does. Without the line the repository check \"every app passes the pack's repository checks\" fails."
+    },
+    {
+      "when": "every app whose notification drain resolves addresses",
+      "do": "Add kernel:user_address.read to the committed scope list of the service principal that runs the drain, and to no other principal, then deploy so reconcile applies it. The principal must be bound to the app (kernel.service_app_binding): an unbound one is refused 403. The kernel answers only people who hold a role on that app."
+    },
+    {
+      "when": "an app that keeps its own copy of a person's email address for its drain",
+      "do": "Bind the drain's AddressLookup to read_user_addresses: POST { subjects } in batches of at most ADDRESS_LOOKUP_BATCH_LIMIT and read the addresses map, where an absent subject is undeliverable. Then stop writing the local copy and drop it in a migration. The address is the one the identity provider asserted at the person's latest sign-in."
+    }
+  ],
+  "exports": [
+    {
+      "package": "@yourfriendaaron/kernel",
+      "name": "declareUserAddressCapabilities (./capabilities/authorization/user-addresses)",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/kernel",
+      "name": "readGrantedAddresses (./db/identity/addresses)",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/kernel",
+      "name": "KERNEL_SCOPES.USER_ADDRESS_READ (./identity/scopes)",
+      "change": "added"
+    }
+  ],
+  "fixtures": [
+    {
+      "what": "A test that pins the kernel's whole scope list (ALL_KERNEL_SCOPES, KERNEL_SCOPES or the kernel.admin role's scopes) now sees kernel:user_address.read. Add it to the expected list.",
+      "grep": "ALL_KERNEL_SCOPES|KERNEL_SCOPES|kernel\\.admin"
+    },
+    {
+      "what": "A test that pins the kernel's capability names or its audit actions now sees read_user_addresses and kernel.read_user_addresses. Add them to the expected list.",
+      "grep": "declareKernelCapabilities|revoke_refresh_family"
+    }
+  ],
+  "rule_meanings": [
+    {
+      "rule": "IDN-12",
+      "what": "the address lookup also leaves out a subject with no role on the app the calling service is bound to, so an app's drain never learns the address of a person outside it"
+    }
+  ]
+}

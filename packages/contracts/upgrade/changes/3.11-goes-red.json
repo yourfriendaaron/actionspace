@@ -1,0 +1,85 @@
+{
+  "release": "3.11.0",
+  "goes_red": [
+    {
+      "id": "fetch-with-deadline",
+      "kind": "lint-rule",
+      "what": "A bare fetch in an app's src/, or an injected client's fetch in a connectors directory, is refused for having no deadline (ARCH-21b).",
+      "silencer": "Route the call through fetchWithDeadline from @yourfriendaaron/capability; a call bounded another way takes an allow entry { file, call: \"fetch\", reason } whose reason names the bound.",
+      "warn": "3.11.0",
+      "error": "3.12.0"
+    },
+    {
+      "id": "page-pagination",
+      "kind": "lint-rule",
+      "what": "A list output carrying next, or continuationInput or continuationOutput, on a descriptor that declares no continuation reason is refused as an undeclared cursor (API-10).",
+      "silencer": "Declare continuation: { reason: \"append_only\" | \"vendor_cursor\" } where the list is one of those; otherwise page it by page and page_size, or return a bounded set whose items declare .max(n) at or below the largest page size.",
+      "warn": "3.11.0",
+      "error": "3.12.0"
+    },
+    {
+      "id": "checkGrantSufficiency",
+      "kind": "conformance",
+      "what": "Every table an INSERT, UPDATE, DELETE or row-locking SELECT in an app's source writes or locks holds that privilege for a role the statement runs as (DATA-05b).",
+      "silencer": "checkRepository does not run it in 3.11; an app's conformance test calls it with each source file's role once it is ready, and the report names the statement forms it skips rather than failing on them.",
+      "warn": "3.11.0",
+      "error": "3.12.0"
+    },
+    {
+      "id": "checkRoleSplit",
+      "kind": "conformance",
+      "what": "A role granted budget_spend without the same grants on budget_spend_micro is reported, so the micro-unit ledger is writable by every role that writes spend (DATA-05).",
+      "silencer": "Re-render role-split.sql's control-table grants from runtime-pg's controlTableGrants, which grants both tables alike; there is no exemption, since a role missing the micro-unit grants fails its first spend after migration 0004.",
+      "warn": "3.11.0",
+      "error": "3.12.0"
+    },
+    {
+      "id": "job-parity",
+      "kind": "conformance",
+      "what": "templates/job-parity.test.ts fails a scheduled job with no declared environment, or one whose environment differs from its app's outside the job's allowlist (ARCH-22h).",
+      "silencer": "Name each intended difference in that job's allowlist with its reason; the test runs only once copied to apps/<app>/test/, so a repository adopts it by copying it.",
+      "warn": "3.11.0",
+      "error": "3.12.0"
+    },
+    {
+      "id": "deploy-guards",
+      "kind": "script",
+      "what": "scripts/deploy-guards tip refuses a deploy of any commit but origin/main's fetched tip, and roll-jobs rolls a job only after the app's new revision reads Running (WF-17, ARCH-22).",
+      "silencer": "It refuses only where the deploy workflow calls it: leave the call out of the workflow until wf_deploy_revision_state and wf_deploy_roll_job are defined in scripts/workflow.conf, then add it.",
+      "warn": "3.11.0",
+      "error": "3.12.0"
+    },
+    {
+      "id": "drift",
+      "kind": "script",
+      "what": "scripts/drift fails a workflow file that differs from its template, a template the manifest leaves out, or an exact pin the lockfile resolves to another version (WF-05).",
+      "silencer": "Name each installed path the repository keeps as its own in WF_DRIFT_KEEP in scripts/workflow.conf; the check runs only where ci.yml calls it.",
+      "warn": "3.11.0",
+      "error": "3.12.0"
+    },
+    {
+      "id": "land",
+      "kind": "script",
+      "what": "scripts/land staging --local refuses a branch given no --bead, so every staged branch closes a bead (PLAN-07).",
+      "silencer": "Pass --bead <id>=<branch> for each branch; the refusal applies only where bd is installed.",
+      "warn": "3.11.0",
+      "error": "3.12.0"
+    },
+    {
+      "id": "suppressions",
+      "kind": "script",
+      "what": "scripts/suppressions fails the gate on a .gitleaks.toml allowlist block with no review-by date or a passed one (WF-18).",
+      "silencer": "End each block's description with review-by: YYYY-MM-DD at a future date; a repository with no .gitleaks.toml passes.",
+      "warn": "3.11.0",
+      "error": "3.12.0"
+    },
+    {
+      "id": "visual-docker.sh",
+      "kind": "script",
+      "what": "scripts/visual-docker.sh refuses an image named by tag alone, so the visual baselines render on one pinned image (SEC-19).",
+      "silencer": "Name the image with its digest, <image>:<tag>@sha256:<index digest>, in the visual:docker script of package.json.",
+      "warn": "3.11.0",
+      "error": "3.12.0"
+    }
+  ]
+}

@@ -1,0 +1,8 @@
+{
+  "rule_meanings": [
+    {
+      "rule": "WF-08",
+      "what": "adding a new check, script, gate or canary case now waits for the director's word, with the failure modes it brings named; a miss seen twice is fixed by removing its cause or folding it into a check that already runs, and a rule binds without a new check"
+    }
+  ]
+}

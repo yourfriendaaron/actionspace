@@ -1,0 +1,5 @@
+{
+  "scopes": ["assist:firms.read", "assist:firms.erase", "assist:notes.learn", "assist:derived.erase"],
+  "ordinaryCeiling": ["assist:firms.read", "assist:firms.erase", "assist:notes.learn", "assist:derived.erase"],
+  "roles": [{ "name": "assist.user", "label": "assist access" }]
+}

@@ -1,0 +1,11 @@
+{
+  "exports": [
+    { "package": "@yourfriendaaron/design-system", "name": "ScreenState", "change": "changed" }
+  ],
+  "fixtures": [
+    {
+      "what": "ScreenState's loading state renders its container (data-cf=\"screen-state\", data-state=\"loading\") at once, at the indicator's height, and its InlineLoading indicator, with the same live region and description, only once the wait has run 200 ms; a load that settles sooner shows no indicator. It applies through every component that hands a loading state to ScreenState (LoadingState, StatTile, MetricChart, Dashboard, Calendar). A server render now holds no indicator. A unit test that expects the indicator, its text or its aria-live right after rendering a loading state advances fake timers past 200 ms first (or waits for it); a Playwright capture that waits with motionSettled sees it as before, and no visual baseline moves.",
+      "grep": "rg -n 'kind: \"loading\"|cds--inline-loading|LoadingState' --glob '**/*.test.{ts,tsx}'"
+    }
+  ]
+}

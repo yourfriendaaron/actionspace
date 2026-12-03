@@ -1,0 +1,8 @@
+{
+  "steps": [
+    {
+      "when": "an app whose tests use createMemoryTriggerStore, createMemoryTimerStore or createMemoryAgentTaskStore from @yourfriendaaron/agent-runtime/testing",
+      "do": "The memory stores now answer as the PostgreSQL stores do: pending triggers break ties by trigger_id and due timers by agent, resource type, record and field; a second markDispatched keeps the first task_id; a transcript row's lineage is deduplicated and sorted by type, then id. A test that relied on insertion order for a tie, or on a later dispatch overwriting an earlier one, asserts the order or outcome the PostgreSQL store gives."
+    }
+  ]
+}

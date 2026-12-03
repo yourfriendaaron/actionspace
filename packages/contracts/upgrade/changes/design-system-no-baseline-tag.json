@@ -1,0 +1,30 @@
+{
+  "exports": [
+    {
+      "package": "@yourfriendaaron/design-system",
+      "name": "NO_BASELINE_TAG (./stories)",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/design-system",
+      "name": "baselines/metrics-dashboard--page-loading, metrics-metricchart--loading, metrics-metricchart--error-state, metrics-metricchart--denied, metrics-stattile--loading, metrics-stattile--error-state (--white, --g10, --g100 .png)",
+      "change": "removed"
+    }
+  ],
+  "steps": [
+    {
+      "when": "an app with a visual gate over the shipped stories",
+      "do": "In the loop that screenshots each story from storybook-static/index.json, skip toHaveScreenshot for an entry whose tags include NO_BASELINE_TAG from @yourfriendaaron/design-system/stories, and keep its axe, focus and 375 px checks. Those six shipped stories render the same markup as a kept story (states-screenstate--loading, --error-state, metrics-stattile--denied), whose baseline holds their pixels, so the package ships no PNG for them. Delete the copies of their baselines from the app's screenshots folder: they are no longer refreshed on a bump."
+    },
+    {
+      "when": "an app with a test that holds its screenshots folder to the story set",
+      "do": "Leave the stories tagged NO_BASELINE_TAG out of the expected set, read from each story's tags (index.json, or the compiled story's tags), so a PNG under one of their ids is an orphan."
+    }
+  ],
+  "fixtures": [
+    {
+      "what": "A visual loop that screenshots every shipped story fails the six tagged stories with \"A snapshot doesn't exist\" once their copied baselines are gone, and writes a fresh PNG for each; skip the screenshot by the tag.",
+      "grep": "toHaveScreenshot\\("
+    }
+  ]
+}

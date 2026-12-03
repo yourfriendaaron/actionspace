@@ -1,0 +1,28 @@
+{
+  "workflow_tools": [
+    {
+      "path": "templates/workflow/check",
+      "what": "a tier past its WF_CHECK_BUDGET figure beyond the tolerance now warns instead of failing a landing; a landing fails only a step past WF_CHECK_STEP's ratio times the median of the tier's own recent passes, for CPU and wall budgets alike, with the ratio multiplied by the machine's load over its threads when that is above 1, and a pass on a loaded machine no longer joins the history; WF_CHECK_BUDGET_MACHINE is no longer read; re-copy it (scripts/drift --write)"
+    },
+    {
+      "path": "templates/workflow/test-check.sh",
+      "what": "covers a tier over its budget that warns and lands, a step judged under load, a loaded pass kept out of the history, and a wall step; re-copy it (scripts/drift --write)"
+    },
+    {
+      "path": "templates/workflow/README.md",
+      "what": "WF_CHECK_BUDGET, the tolerances and WF_CHECK_STEP describe the warning and the load-stretched step; the WF_CHECK_BUDGET_MACHINE row is gone; re-copy it (scripts/drift --write)"
+    }
+  ],
+  "steps": [
+    {
+      "when": "an adopter whose scripts/workflow.conf sets WF_CHECK_BUDGET_MACHINE for its check budgets",
+      "do": "Nothing to change: check no longer reads it, so the line may stay or go. A budget figure past its tolerance now warns; raise it when the warning names a cost you accept, which also starts the tier's history again."
+    }
+  ],
+  "rule_meanings": [
+    {
+      "rule": "WF-33",
+      "what": "a landing fails a tier only for a step past 1.4x the median of its own recent passes on its machine class, stretched by the machine's load; a tier past its hand-set budget beyond the tolerance warns"
+    }
+  ]
+}

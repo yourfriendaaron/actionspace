@@ -1,0 +1,24 @@
+{
+  "workflow_tools": [
+    {
+      "path": "templates/workflow/check",
+      "what": "WF_CHECK_FIRST defaults to lint only where workflow.conf defines no wf_check_prepare and the root tsconfig.json emits (no \"noEmit\": true, through relative extends), and to empty otherwise, so lint runs beside the other tiers where nothing races it; a run of several tiers warns when lint runs beside them with no wf_check_prepare while the tsconfig emits, and when a tier beside others is not named in WF_CHECK_SLOTS; WF_CHECK_FRESH=<name> runs a live tier on the server scripts/pg.sh fresh <name> starts, once a run, beside the other tiers; the last run to let go of a live server's lock removes its file and one a day old that no run holds is pruned, so live-*.lock files no longer pile up; a part's end is heard through a fifo as it happens rather than at the next 1s poll; re-copy it (scripts/drift --write), and set WF_CHECK_FIRST=lint to keep lint first whatever the tsconfig says"
+    },
+    {
+      "path": "templates/workflow/land",
+      "what": "runs the live tiers in the same scripts/check call as the others (WF_CHECK_FRESH=<landing>), so live starts beside lint and test instead of after them, its log in check.log; the times line has no live step and gains sync, the landing's one bd sync, apart from the close step's bead writes; re-copy it (scripts/drift --write)"
+    },
+    {
+      "path": "templates/workflow/test-check.sh",
+      "what": "asserts the lint-first default and its two warnings, the live lock file removed by its last holder and an old unheld one pruned, and a part's end heard without the 1s poll; a run a case expects to end is bounded only by a hang guard (TEST_CHECK_HANG, default 600s), and a case that expects a run to wait asserts its waiting line, so a loaded machine slows the suite instead of failing it; re-copy it"
+    },
+    {
+      "path": "templates/workflow/test-land.sh",
+      "what": "asserts live starts in the same run as lint and test, and the times line's sync step; its fixture carries an emitting tsconfig.json; re-copy it"
+    },
+    {
+      "path": "templates/workflow/README.md",
+      "what": "documents WF_CHECK_FIRST's computed default and warnings, WF_CHECK_FRESH, the live lock cleanup, and land's live run and sync step; re-copy it"
+    }
+  ]
+}

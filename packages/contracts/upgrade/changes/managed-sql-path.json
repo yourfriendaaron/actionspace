@@ -1,0 +1,26 @@
+{
+  "steps": [
+    {
+      "when": "an app whose production database the director or an agent reads or writes from the CLI",
+      "do": "Name the path the database's host gives the director's own session to run SQL, with no database password on the caller's side, and use it for production reads and writes (DATA-17e). Fill the platform-adapters 'Managed SQL path' row: the path per database, how the director's session calls it, and the one action that turns it off."
+    },
+    {
+      "when": "an app that took standing-read-query: a read-only query command on its ops function, a reader login, a per-query audit row, or a standing read statement in its README header",
+      "do": "Remove them all: the query command and its route in any script that mirrors the ops function's allowlist, the reader login, the per-query audit row, the README's 'Production access' header line and its DATA-17f pointer, and the 'Production read path' platform-adapters row. The managed SQL path replaces them (DATA-17e)."
+    }
+  ],
+  "rule_meanings": [
+    {
+      "rule": "DATA-17",
+      "what": "17e: the director and their agents read and write any app's production database from the CLI on the director's own session with the database's host, through the path the host gives it to run SQL (the managed SQL path); the caller never holds a database password. Reads are ordinary development work; writes, deletes and bulk changes wait for the director's word in that turn (17c). Rows may be saved to a local folder outside the repository when the job needs them, never into a file, fixture, seed, bead or commit inside it, and are deleted once the job is done. Revocation is one action at the host: turn the path off. 17f is gone: no README statement, no per-use audit, no query command, reader login or per-query audit row."
+    },
+    {
+      "rule": "WF-08",
+      "what": "a read of a production database through the managed SQL path (DATA-17e) is ordinary development work and needs no word; the README standing read statement is gone"
+    },
+    {
+      "rule": "SEC-20",
+      "what": "rows a job saves under DATA-17e stay in their folder outside the repository and never load into a local environment"
+    }
+  ]
+}

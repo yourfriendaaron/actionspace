@@ -1,0 +1,19 @@
+{
+  "steps": [
+    {
+      "when": "a kernel or app whose browser tests drive its pages on a listener whose origin is not the one its configuration names (a fixture kernel naming an https issuer while it serves plain http on loopback, or createWebSession's origin naming another scheme, host or port than the page the browser loads)",
+      "do": "Make the two agree, in the fixture only: serve https on the listener with a local certificate, as the local stack does, or name the listener's own scheme in the fixture's issuer or origin (http://127.0.0.1:<port> for a fixture kernel on plain-http loopback). A client redirect URI the fixture registers keeps its own origin; production's https issuer and origin are unchanged."
+    }
+  ],
+  "fixtures": [
+    {
+      "what": "A browser fixture whose issuer or app origin names https while it serves plain http: since Referrer-Policy: same-origin (11.32) the browser sends the page's real Origin on the page's own form POSTs, and the same-origin check (SEC-17) refuses an Origin that names another origin, so every page form is refused. Under no-referrer the browser sent Origin: null, which the check accepts beside Sec-Fetch-Site: same-origin, so the mismatch stayed hidden. The pattern also finds production and pinned values; change only the ones a browser test serves over http.",
+      "grep": "(issuer|origin)\\b.*https://(\\$\\{|127\\.0\\.0\\.1|localhost|\\[::1\\])"
+    }
+  ],
+  "traps": [
+    {
+      "what": "Every form of a browser test refused while its reads and API calls pass, with reason origin_not_same_origin or origin_mismatch on kernel.protocol.refused or admin_page_refused (an app page answers its 403 refused page), means the issuer or app origin the fixture configured is not the origin the browser loaded: compare the scheme and port of the two, not only the host."
+    }
+  ]
+}

@@ -1,0 +1,3 @@
+{
+  "none": "kernel.read_spend_policy reports each override's and each eligible user's subject as the text the kernel holds, as kernel.list_authorization does, so a user whose subject is not `usr_` + a canonical ULID no longer fails the read and admin Home's spend panel and the spend page show the policy; the writes still refuse such a subject; an adopter does nothing."
+}

@@ -1,0 +1,34 @@
+{
+  "steps": [
+    {
+      "when": "every repository",
+      "do": "A release reaches stable only after the adopters it names ran the release candidate green (WF-13d): actionspace runs `scripts/adopter-gate` in an adopt worktree of your repository, on packs built from its tree, and reads the verdict it writes. Copy the new tool in with `sh scripts/drift --write`; nothing else is needed for your repository to be gated."
+    },
+    {
+      "when": "a repository that keeps its own landing tiers in scripts/workflow.conf",
+      "do": "The gate runs the tiers `WF_LAND_TIERS` names, one at a time through scripts/check, in a fresh adopt worktree (`.worktrees/adopt-<key8>`) with the candidate packs installed, the live ones on a fresh server where scripts/pg.sh exists; keep each landing tier runnable there. A red verdict names the tier and its first failing check, and the adopt worktree stays for the fix."
+    },
+    {
+      "when": "a repository with a landing tier known to fail now and then",
+      "do": "List it in `WF_GATE_FLAKY_TIERS` in scripts/workflow.conf (`: \"${WF_GATE_FLAKY_TIERS:=browser}\"`, default empty): the downstream gate runs a failed listed tier once more, and a failure after that rerun carries `\"retried\": true` in the verdict. A tier not listed never runs twice."
+    }
+  ],
+  "workflow_tools": [
+    {
+      "path": "templates/workflow/adopter-gate",
+      "what": "new: `--packs <dir> [--from <version>] [--verdict <file>]` installs the candidate packs, runs drift, the upgrade's apply scripts, regen and the landing tiers, and writes the verdict JSON, rerunning once a failed tier `WF_GATE_FLAKY_TIERS` lists; `--finalize <version>` stages the green adopt branch on the stable with a bead; copy it in"
+    },
+    {
+      "path": "templates/workflow/check",
+      "what": "folds what `wf_check_key_extra <tier>` prints into that tier's pass key, so a tier whose result depends on more than the tree (the downstream tier's adopter commits) is re-run when that input moves; re-copy it"
+    },
+    {
+      "path": "templates/workflow/land",
+      "what": "after the merge, when `WF_DOWNSTREAM_ADOPTERS` names adopters, waits for the rc publish (`WF_LAND_PUBLISH_TIMEOUT`), refuses a verdict set on another tree, promotes the rc and finalizes the adopt branches; with the list empty it behaves as before; re-copy it"
+    },
+    {
+      "path": "templates/workflow/manifest",
+      "what": "lists scripts/adopter-gate; re-copy it"
+    }
+  ]
+}

@@ -1,0 +1,8 @@
+{
+  "name": "kernel",
+  "kind": "kernel",
+  "label": "Acme",
+  "local": { "port": 4101, "stack": "dev/stack.js" },
+  "production": { "origin": "https://apps.acme.example", "deploy": true },
+  "database": "kernel"
+}

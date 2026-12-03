@@ -1,0 +1,21 @@
+{
+  "exports": [
+    { "package": "@yourfriendaaron/capability/mcp", "name": "McpDeps.liveCatalog, McpHttpDeps.liveCatalog", "change": "added" }
+  ],
+  "steps": [
+    {
+      "when": "an app or client that reads the detail of an MCP unknown-tool or invalid_input refusal",
+      "do": "Nothing required. The detail now ends with where the current catalog is: with liveCatalog on, a sentence naming <app>_find_tools; with it off, a sentence asking the person to refresh the connector's tools. Code, status, errors and the JSON-RPC mapping are unchanged."
+    },
+    {
+      "when": "an app that serves MCP tools through mountMcp or mcpHttpHandler",
+      "do": "Nothing required; liveCatalog is off by default and tools/list is unchanged. To let a connected host that cached an earlier tool list reach tools added since, pass liveCatalog: true (MCP-38): <app>_find_tools, <app>_run_read and <app>_run_write join the native tools, and reads and non-destructive, non-external writes run through them under the same authorization, validation and audit. mountMcp then refuses a capability named find_tools, run_read or run_write; rename one before turning the catalog on."
+    }
+  ],
+  "fixtures": [
+    {
+      "what": "A test that pins the whole detail of an MCP unknown-tool refusal (\"No tool with id <name>.\") or an MCP invalid_input refusal (\"The request failed validation.\") now sees a second sentence after it. Match the first sentence as a prefix, or add the refresh sentence.",
+      "grep": "The request failed validation.|No tool with id"
+    }
+  ]
+}

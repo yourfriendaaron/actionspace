@@ -1,0 +1,15 @@
+{
+  "steps": [
+    {
+      "when": "an alert, dashboard or log query keyed on spend_page_refused",
+      "do": "Key it on admin_page_refused with page: spend: the spend page now logs its refusals under the event every other admin page logs, with the same stage and reason."
+    }
+  ],
+  "log_events": [
+    {
+      "event": "spend_page_refused",
+      "change": "removed",
+      "what": "the spend page logs admin_page_refused with page: spend"
+    }
+  ]
+}

@@ -1,0 +1,12 @@
+{
+  "steps": [
+    {
+      "when": "an app whose page handler calls renderShellHtml and whose REST surface is mountRest",
+      "do": "Pass renderShellHtml the same AUD-06c stamp mountRest takes as build.stamp, as `build`: `renderShellHtml({ ..., build: stamp })` writes it as the root's data-build, the build the live layer compares each Actionspace-Build answer with (API-20, DSN-18)."
+    },
+    {
+      "when": "an app that passes `build` to createLiveClient or LiveProvider",
+      "do": "Delete the option once the page carries data-build: the live layer reads the page's stamp, so the bundle needs no build constant. One still passed wins over the page's."
+    }
+  ]
+}

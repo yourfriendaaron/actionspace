@@ -1,0 +1,5 @@
+{
+  "scopes": ["ledger:read", "ledger:post"],
+  "roles": [{ "name": "ledger.member", "label": "ledger access" }],
+  "machineScopes": ["kernel:audit.write"]
+}

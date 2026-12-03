@@ -1,0 +1,8 @@
+{
+  "steps": [
+    {
+      "when": "a kernel composition that signs people in through the Entra adapter",
+      "do": "Nothing required. The organisation-domain gate now refuses, as foreign_domain, an address claim holding more than one @ (ada@example.com@<your domain>), which the suffix test alone admitted. Such a value needs a directory admin to set it; a real UPN or mail value has one @ and signs in as before."
+    }
+  ]
+}

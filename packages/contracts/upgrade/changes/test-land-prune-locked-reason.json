@@ -1,0 +1,8 @@
+{
+  "workflow_tools": [
+    {
+      "path": "templates/workflow/test-land.sh",
+      "what": "the prune-while-waiting case accepts locked among the worktree's other reasons, so a process of the waiting run's poll in the worktree at that moment no longer fails it under load; re-copy it"
+    }
+  ]
+}

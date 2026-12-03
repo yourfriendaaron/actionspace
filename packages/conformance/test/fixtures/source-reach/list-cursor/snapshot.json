@@ -1,0 +1,14 @@
+[
+  {
+    "name": "list_events",
+    "surfaces": ["mcp", "rest"],
+    "side_effects": ["read"],
+    "output": { "type": "object", "properties": { "items": { "type": "array", "items": { "type": "object" } }, "next_cursor": { "type": ["string", "null"] } } }
+  },
+  {
+    "name": "read_event",
+    "surfaces": ["mcp", "rest"],
+    "side_effects": ["read"],
+    "output": { "type": "object", "properties": { "event": { "type": "object" } } }
+  }
+]

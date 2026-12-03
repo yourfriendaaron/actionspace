@@ -1,0 +1,13 @@
+{
+  "name": "kernel",
+  "kind": "kernel",
+  "label": "Canary",
+  "local": {
+    "port": 4410
+  },
+  "production": {
+    "origin": "https://kernel.canary.example.com",
+    "deploy": true
+  },
+  "database": "kernel"
+}

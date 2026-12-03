@@ -1,0 +1,8 @@
+{
+  "workflow_tools": [
+    {
+      "path": "templates/skills/adopt/SKILL.md",
+      "what": "Candidate packs: a repository check that requires each core package to resolve to a release tarball fails on every candidate, so the candidate run discounts its failures and never reports it as a gap; re-copy it (scripts/drift --write)"
+    }
+  ]
+}

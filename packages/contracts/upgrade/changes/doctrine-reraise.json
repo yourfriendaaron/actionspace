@@ -1,0 +1,53 @@
+{
+  "steps": [
+    {
+      "when": "every adopter",
+      "do": "Re-copy the workflow tools (`sh scripts/drift --write`), then run `scripts/regen`, which writes each apps/<app>/README.md's surface record: one line per capability whose declared surfaces leave one out and that no README line or departure records, with the letter its facts give ((a) a presigned link, (b) destructive, else (d)). Read the lines it wrote and change a letter and reason where another class is true; a hand line already naming the capability, CAP-15 and a letter stays, and its capability gets no generated line."
+    }
+  ],
+  "workflow_tools": [
+    {
+      "path": "templates/workflow/drift",
+      "what": "--write records a departure's cited rule as read again when its text changed only by contracts/rewordings lines, says `cites <id>, which no record says was read` for a citation never recorded, and in an adopting tree runs the installed check-docs --write, which rewrites a citation of a heading the doctrine moved to one other guide; re-copy it"
+    },
+    {
+      "path": "templates/workflow/test-drift.sh",
+      "what": "covers the recorded re-read, the never-read message and the check-docs --write run; re-copy it"
+    },
+    {
+      "path": "templates/workflow/check",
+      "what": "a live tier with LIVE_DB_* unset runs on scripts/pg.sh's shared server, reading its env and creating it when none stands, instead of refusing; re-copy it"
+    },
+    {
+      "path": "templates/workflow/test-check.sh",
+      "what": "covers the live tier's start of the shared server with LIVE_DB_* unset; re-copy it"
+    },
+    {
+      "path": "templates/workflow/regen",
+      "what": "after wf_regen writes each app README's surface record (CAP-15) through the installed conformance pack's writeSurfaceRecord; re-copy it"
+    },
+    {
+      "path": "templates/workflow/test-regen-merge.sh",
+      "what": "covers the surface record's write; re-copy it"
+    }
+  ],
+  "exports": [
+    { "package": "@yourfriendaaron/conformance", "name": "writeSurfaceRecord, SURFACE_RECORD_OPEN, SURFACE_RECORD_CLOSE", "change": "added" },
+    { "package": "@yourfriendaaron/runtime-pg", "name": "TemplateMigrationSet.owner, TemplateDatabaseOptions.provision (./test-support)", "change": "added" },
+    { "package": "@yourfriendaaron/runtime-pg/test-support", "name": "migrationSetHash", "change": "changed" }
+  ],
+  "fixtures": [
+    {
+      "what": "prepareTemplateDatabase migrates as a deploy login with no superuser, CREATEROLE, CREATEDB or BYPASSRLS (DATA-28), after the configured role provisions every role the files create. A role split statement only an administrator can run, such as `ALTER ROLE ... SET`, fails the build: move it to the options' `provision`. A role split that hands ownership to a role (`OWNER TO`) makes the login a member of it; name a set's `owner` where its numbered files run as the migration owner.",
+      "grep": "rg -n 'prepareTemplateDatabase|ALTER ROLE' --glob '**/test/live/**' --glob '**/role-split.sql'"
+    }
+  ],
+  "traps": [
+    {
+      "what": "check-docs in an adopting tree fails a restatement only on a line the change touched against the merge base with --base, origin/HEAD or origin/main; one on an untouched line, which an upgrade's rule text moved onto it, is a warning. Outside git, or with no merge base, every restatement fails. A citation of a heading the doctrine moved to one other guide names that guide, and `check-docs --write` rewrites it."
+    },
+    {
+      "what": "The conformance surface-record check refuses a README surface record that disagrees with surface-matrix.json, naming scripts/regen, which rewrites it."
+    }
+  ]
+}

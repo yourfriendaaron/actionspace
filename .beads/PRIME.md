@@ -1,0 +1,1 @@
+../templates/beads/PRIME.md

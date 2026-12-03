@@ -1,0 +1,400 @@
+{
+  "release": "7.0.0",
+  "steps": [
+    {
+      "when": "an app on runtime-pg",
+      "do": "A read unit releases its connection between statements: a setting and the read that uses it share pgOneTransaction, reads that must agree take snapshot: true (DATA-14), and a wrapper around a read unit's handle uses forwardGroup."
+    },
+    {
+      "when": "an app with a job",
+      "do": "Add jobSubjectLeaseGrants to role-split.sql; claimSubject leases a job's subject."
+    },
+    {
+      "when": "an app that runs the reconcile kit",
+      "do": "runReconcileKit takes { goneTarget } (CONN-23)."
+    },
+    {
+      "when": "an app with a screen",
+      "do": "ScreenState's conflict state needs onReread (DSN-15). StatTile and MetricChart refuse to render without a zone from a prop or a ZoneProvider (DSN-26)."
+    },
+    {
+      "when": "every app",
+      "do": "Add conformance.configs.reactHooks to eslint.config. **/ui/** rules are errors, and every eslint disable carries a reason."
+    },
+    {
+      "when": "an app that runs agents",
+      "do": "An act over a list declares its source in set_acts, keyed by set_key (MCP-32), and max_rounds is at least 2."
+    },
+    {
+      "when": "an app that calls createDisplayEntry, createS3ObjectStore, defineGeneratedDocuments or fetchPostgresToken",
+      "do": "Pass a logger: the first three take logger, fetchPostgresToken takes { logger } (ARCH-21b)."
+    },
+    {
+      "when": "an app with a web surface",
+      "do": "Browser sign-in is createWebSession from @yourfriendaaron/capability/web-session, with templates/sign-in-journey.test.ts copied and passing (IDN-09b). The kit refreshes one session at a time within one process: run it in one process or route requests sticky by the session cookie."
+    },
+    {
+      "when": "an app with workflow or activity workers",
+      "do": "Replace workflow and activity workers together, before any act. There is no rollback."
+    },
+    {
+      "when": "an app with a design-system export battery or story gate",
+      "do": "Take the design-system exports this release adds (the exports section): the battery takes each value, the story gate a story for TokenInput, Toast, AgentProse and ExternalText."
+    }
+  ],
+  "migrations": [
+    {
+      "package": "@yourfriendaaron/runtime-pg",
+      "files": [
+        "0006_job_subject_lease.sql"
+      ],
+      "grants": "role-split.sql hands runtime.job_subject_lease to the migration owner; an app with a job pastes jobSubjectLeaseGrants"
+    }
+  ],
+  "exports": [
+    {
+      "package": "@yourfriendaaron/capability",
+      "name": "./web-session",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/capability",
+      "name": "nowLine",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/capability",
+      "name": "restageOnVersionMove",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/capability",
+      "name": "TlsConfigRefused",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/capability",
+      "name": "ingressTerminatedTls",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/capability",
+      "name": "ListCompleteness",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/design-system",
+      "name": "./layout",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/design-system",
+      "name": "useScrollLock",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/design-system",
+      "name": "createFieldStore",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/design-system",
+      "name": "useFieldValue",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/design-system",
+      "name": "pollWhenVisible",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/design-system",
+      "name": "useFocusOnceRendered",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/design-system",
+      "name": "TokenInput",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/design-system",
+      "name": "ANNOUNCE_CLEAR_MS",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/design-system",
+      "name": "AnnouncerProvider",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/design-system",
+      "name": "Toast",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/design-system",
+      "name": "useAnnounce",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/design-system",
+      "name": "AgentProse",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/design-system",
+      "name": "ExternalText",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/design-system",
+      "name": "unwrapExternal",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/design-system",
+      "name": "ZoneProvider",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/design-system",
+      "name": "formatInZone",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/design-system",
+      "name": "formatRangeInZone",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/design-system",
+      "name": "useZone",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/design-system",
+      "name": "DEFAULT_READ_TIMEOUT_MS (./live)",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/design-system",
+      "name": "renderCostProbe (./testing)",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/runtime-pg",
+      "name": "forwardGroup",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/runtime-pg",
+      "name": "pgOneTransaction",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/runtime-pg",
+      "name": "guardPool",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/runtime-pg",
+      "name": "isPoolExhausted",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/runtime-pg",
+      "name": "openConnection",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/runtime-pg",
+      "name": "POOL_WAIT_TIMEOUT_MESSAGE",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/runtime-pg",
+      "name": "poolExhausted",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/runtime-pg",
+      "name": "SERVER_FULL_SQLSTATE",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/runtime-pg",
+      "name": "claimSubject",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/runtime-pg",
+      "name": "jobSubjectLeaseGrants",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/runtime-pg",
+      "name": "SWEEP_LIMIT",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/runtime-pg",
+      "name": "lockSubject",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/conformance",
+      "name": "configs.reactHooks",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/conformance",
+      "name": "checkPageSpecAxe",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/conformance",
+      "name": "checkViewportMeta",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/conformance",
+      "name": "RESIZES_CONTENT",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/conformance",
+      "name": "checkSignInJourney",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/conformance",
+      "name": "SIGN_IN_JOURNEY_TEST",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/conformance",
+      "name": "toolPrefixOf",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/agent-runtime",
+      "name": "INCOMPLETE_READ",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/agent-runtime",
+      "name": "CLOSING_ROUND_NOTE",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/agent-runtime",
+      "name": "boundReply",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/agent-runtime",
+      "name": "boundReplyFindings",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/agent-runtime",
+      "name": "whatWasDone",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/agent-runtime",
+      "name": "checkToolNames",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/agent-runtime",
+      "name": "toolNameOf",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/agent-runtime",
+      "name": "MAX_ROUNDS_REFUSED",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/agent-runtime",
+      "name": "MIN_MAX_ROUNDS",
+      "change": "added"
+    }
+  ],
+  "fixtures": [
+    {
+      "what": "The log catalogue test reads each call's fields from its source: a computed count, duration, status or flag a call sends is listed in its entry's numbers (OBS-09b), and an adopter catalogue that names an event the packages now log carries the numbers they send.",
+      "grep": "rg -n 'fields:' --glob '**/log-events.ts'"
+    },
+    {
+      "what": "A dashboard or screen refusal shows a sentence for its code and never the refusal's detail: a UI test that expects the detail text expects the sentence.",
+      "grep": "rg -n 'detail' --glob '**/ui/**/*.test.tsx'"
+    },
+    {
+      "what": "The eval runner refuses max_rounds under 2, as production does.",
+      "grep": "rg -n 'max_rounds:\\s*1\\b'"
+    }
+  ],
+  "log_events": [
+    {
+      "event": "pool_exhausted",
+      "change": "added",
+      "what": "a full pool answers 503 with Retry-After, in runtime-pg and the kernel"
+    },
+    {
+      "event": "model_call_timed",
+      "change": "changed",
+      "what": "its numbers are listed: round, duration_ms, ttft_ms and the four *_units"
+    },
+    {
+      "event": "auth_failed",
+      "change": "changed",
+      "what": "fields gain detail and oauth_error"
+    },
+    {
+      "event": "surface_error",
+      "change": "changed",
+      "what": "lists the numbers its calls send (OBS-09b)"
+    },
+    {
+      "event": "invocation_unwound_incompletely",
+      "change": "changed",
+      "what": "lists the numbers its calls send (OBS-09b)"
+    },
+    {
+      "event": "connector_call_failed",
+      "change": "changed",
+      "what": "lists the numbers its calls send (OBS-09b)"
+    },
+    {
+      "event": "reconciliation_drain_finished",
+      "change": "changed",
+      "what": "lists the numbers its calls send (OBS-09b)"
+    },
+    {
+      "event": "mitigation_drain_finished",
+      "change": "changed",
+      "what": "lists the numbers its calls send (OBS-09b)"
+    }
+  ],
+  "workflow_tools": [
+    {
+      "path": "templates/workflow/drift",
+      "what": "re-copy it with test-drift.sh, pr-guards' test and worktree.sh; review the diff"
+    },
+    {
+      "path": "templates/connection-budget.test.ts",
+      "what": "new template: copy it with deploy-principal, job-claim, agent-bound-reply, ui-bundle and ui-render-cost, and re-copy conformance, log-events and agent-prompt-prefix"
+    }
+  ],
+  "traps": [
+    {
+      "what": "fetch-with-deadline errors from 7.0.0 with no warning minor, in every package's source and the kernel's: an outbound call goes through fetchWithDeadline, or takes an allow entry whose reason names its bound."
+    },
+    {
+      "what": "checkRepository gains checkViewportMeta (a page shell holds the resizing viewport meta), checkPageSpecAxe (a page spec runs an axe pass) and checkSignInJourney (an app with a web surface runs the sign-in journey); each fails on a tree 6.0 passed until the app meets it."
+    }
+  ]
+}

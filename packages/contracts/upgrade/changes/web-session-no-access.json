@@ -1,0 +1,21 @@
+{
+  "steps": [
+    {
+      "when": "an app on createWebSession that requests kernel.scopes",
+      "do": "Nothing to change in the app. A document is now served only to a person whose verified token holds at least one of the app's kernel.scopes: anyone else gets the kit's 403 no-access page with a same-origin sign-out form, and the kit logs page_access_denied with reason missing_scope. An app that drew its own no-access screen for a signed-in person with no scope can delete it. API calls are unchanged."
+    }
+  ],
+  "exports": [
+    {
+      "package": "@yourfriendaaron/capability",
+      "name": "WebSessionNoAccess (./web-session)",
+      "change": "added"
+    }
+  ],
+  "fixtures": [
+    {
+      "what": "A test that signs in a person whose token holds none of the app's kernel.scopes and then requests a page as a document now gets 403 with the no-access page instead of the page. Give that person one of the app's scopes, or request it as an API call.",
+      "grep": "scopes: \\[\\]|sec-fetch-dest\": \"document"
+    }
+  ]
+}

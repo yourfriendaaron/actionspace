@@ -1,0 +1,21 @@
+{
+  "steps": [
+    {
+      "when": "an app with its own route beside mountRest (a hand-written POST, a page) that resolves a web-session caller and mints its correlation id itself",
+      "do": "Take the id from requestCorrelationId(c, newCorrelationId) of @yourfriendaaron/capability/rest instead: it is the client's x-correlation-id, else the id createWebSession's middleware logged under, else a minted one, so the route's answer joins the kit's auth_failed line as mountRest's now does."
+    }
+  ],
+  "exports": [
+    {
+      "package": "@yourfriendaaron/capability",
+      "name": "requestCorrelationId (./rest)",
+      "change": "added"
+    }
+  ],
+  "fixtures": [
+    {
+      "what": "Under createWebSession, a REST answer to a request with no x-correlation-id now carries the id the kit minted and logged auth_failed under, not newCorrelationId's. A test that expects the REST minter's id on a session-resolved request reads the answer's x-correlation-id instead.",
+      "grep": "newCorrelationId"
+    }
+  ]
+}

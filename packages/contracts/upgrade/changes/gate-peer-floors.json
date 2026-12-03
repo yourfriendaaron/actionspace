@@ -1,0 +1,8 @@
+{
+  "workflow_tools": [
+    {
+      "path": "templates/workflow/adopter-gate",
+      "what": "the gate raises the packs' peer floors in both its runs: after the @yourfriendaaron pins move, each peer the installed packs declare that a package.json declares itself, installed below the floor the pack's peer range sets, is raised to that floor (an exact spec stays exact, ~ stays ~, else ^) with one pnpm add per package.json and field, then the install runs frozen; each raise is a gate.log line, and a stdout line under --finalize, and the candidate run's raises commit with the upgrade; a catalog: spec below a floor is refused, naming the pnpm-workspace.yaml entry to raise, and so is a raised peer an override still holds below its floor; a finalize that raised a floor runs the landing tiers rather than carry the candidate's verdict; then a @yourfriendaaron package with more than one snapshot in pnpm-lock.yaml (a split type tree) is refused, naming the package and the peer that differs; re-copy it (scripts/drift --write)"
+    }
+  ]
+}

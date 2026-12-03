@@ -1,0 +1,49 @@
+{
+  "steps": [
+    {
+      "when": "a repository whose scripts/thresholds holds a budget named *bytes with a tolerance of 0 (eager_js_gzip_bytes)",
+      "do": "Re-copy scripts/threshold (`sh scripts/drift --write`). It now exits 2 on a bytes budget of tolerance 0 within 1% of its measure, since a build's size moves by a few bytes between two builds of one tree. Give the line a tolerance of at least 1 (`eager_js_gzip_bytes 226810 1 max`), or set the budget at least 1% from the measure."
+    },
+    {
+      "when": "a repository with a Playwright configuration whose suite compares screenshots (toHaveScreenshot, toMatchSnapshot or expectNoDrift)",
+      "do": "Re-copy scripts/visual-docker.sh (`sh scripts/drift --write`). Its container run now sets WF_VISUAL_IMAGE to the pinned image. Have each Playwright configuration whose suite compares screenshots refuse to load without it, as a top-level guard: `if (process.env[\"WF_VISUAL_IMAGE\"] === undefined) throw new Error(\"run it in the pinned renderer: pnpm run visual:docker\")`. Keep each expect.toHaveScreenshot allowance at or under maxDiffPixels 100 or maxDiffPixelRatio 0.0001; 0 is allowed and is the usual value, since the pinned image renders a screen byte-identically. A suite that runs outside visual:docker, because it needs the host's servers, takes its browser from the same pinned image over Playwright's PW_TEST_CONNECT_WS_ENDPOINT and sets WF_VISUAL_IMAGE to that image for the run; the core's packages/kernel-fixture/journeys/browser-docker.sh is the pattern."
+    },
+    {
+      "when": "a repository with a visual-gate package (packages/visual-gate) whose Playwright configuration compares an app's pages to baselines",
+      "do": "Give packages/visual-gate's playwright.config.ts the WF_VISUAL_IMAGE guard above and run it through `pnpm run visual:docker` (or a browser served from the pinned image where it needs the host's servers), and hold its toHaveScreenshot allowance at or under the ceiling. checkRepository now reads the Playwright configurations under packages/ and their sources, so the gate's configuration is judged with the apps'."
+    }
+  ],
+  "goes_red": [
+    {
+      "id": "checkScreenshotRenderer",
+      "kind": "conformance",
+      "what": "checkRepository refuses a Playwright configuration under apps/ or packages/ whose suite compares screenshots (toHaveScreenshot, toMatchSnapshot or expectNoDrift) and loads without WF_VISUAL_IMAGE, and a screenshot allowance over maxDiffPixels 100 or maxDiffPixelRatio 0.0001 (WF-13, SEC-19)",
+      "silencer": "none: add the top-level WF_VISUAL_IMAGE guard and run the suite in the pinned image; lower the allowance to the ceiling or under"
+    }
+  ],
+  "workflow_tools": [
+    {
+      "path": "templates/workflow/threshold",
+      "what": "re-copy: a bytes budget of tolerance 0 within 1% of its measure exits 2 with the fix named"
+    },
+    {
+      "path": "templates/workflow/test-threshold.sh",
+      "what": "re-copy: the bytes-budget refusal's cases"
+    },
+    {
+      "path": "templates/workflow/visual-docker.sh",
+      "what": "re-copy: WF_VISUAL_IMAGE, the pinned image, is set in the container"
+    },
+    {
+      "path": "templates/workflow/test-visual-docker.sh",
+      "what": "re-copy: the WF_VISUAL_IMAGE case"
+    }
+  ],
+  "exports": [
+    {
+      "package": "@yourfriendaaron/conformance",
+      "name": "MAX_DIFF_PIXEL_RATIO, MAX_DIFF_PIXELS, RENDERER_VARIABLE, ScreenshotRendererFinding, ScreenshotRendererOptions, ScreenshotRendererVerdict",
+      "change": "added"
+    }
+  ]
+}

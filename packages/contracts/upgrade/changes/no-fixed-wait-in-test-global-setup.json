@@ -1,0 +1,11 @@
+{
+  "steps": [
+    {
+      "when": "a repository that carries an eslint-disable for no-fixed-wait-in-test in a vitest globalSetup file",
+      "do": "Delete the disable. The rule no longer reports a sleep or a poll in a module that exports setup, teardown or a default function and runs no test, suite or hook, because vi.waitFor and expect.poll throw outside a test there; a bounded until-loop is the wait. A fixed port in that module is still reported."
+    }
+  ],
+  "exports": [
+    { "package": "@yourfriendaaron/conformance/eslint", "name": "rules (no-fixed-wait-in-test)", "change": "changed" }
+  ]
+}

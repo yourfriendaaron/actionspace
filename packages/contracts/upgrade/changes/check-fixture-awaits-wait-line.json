@@ -1,0 +1,8 @@
+{
+  "workflow_tools": [
+    {
+      "path": "templates/workflow/test-check.sh",
+      "what": "the cases where a tier waits on a held lock, slot, queue or memory floor wait up to 60 s for the waiting line instead of a fixed 2 s, so a loaded machine no longer fails them before the line prints. Re-copy test-check.sh (scripts/drift --write)"
+    }
+  ]
+}

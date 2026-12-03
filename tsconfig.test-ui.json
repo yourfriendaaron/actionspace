@@ -1,0 +1,15 @@
+{
+  "$schema": "https://json.schemastore.org/tsconfig",
+  // Typechecks the app templates that run in a browser-like environment
+  // (`templates/ui-render-cost.test.tsx`, under happy-dom), which read the DOM,
+  // and the type fixtures that hand a package's structural shapes the DOM's
+  // own types (`packages/*/test/types/*-dom.ts`).
+  // The rest of the test tree stays without the DOM lib, so a node test that
+  // reaches for `document` still fails `tsconfig.test.json`.
+  "extends": "./tsconfig.test.json",
+  "compilerOptions": {
+    "lib": ["ES2023", "DOM", "DOM.Iterable"]
+  },
+  "include": ["templates/ui-render-cost.test.tsx", "packages/*/test/types/*-dom.ts"],
+  "exclude": []
+}

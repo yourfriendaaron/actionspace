@@ -1,0 +1,32 @@
+{
+  "steps": [
+    {
+      "when": "an app whose pass browsers load one fixed sign-in file (WF-23)",
+      "do": "Give every browser the pass launches a sign-in of its own: before each browser starts, run the fill broker to write a new sign-in file for that browser alone, under a name of its own in one user-only directory outside every repository, and load it there and nowhere else. A sign-in file loaded by two browsers or contexts, at once or one after the other, ends the sign-in for both once either redeems its refresh token past the access token's lifetime (JWT-16 reuse detection), and a walk that passed before that point did not prove the sign-in held. Remove the fixed sign-in file path from mise.local.toml and every environment variable set from it; name the broker command and the directory instead. Move the SEC-28c harness deny from the one file to that directory."
+    },
+    {
+      "when": "an app whose walks run in Playwright from a sign-in file",
+      "do": "Sign in once per worker, not once per run: a worker-scoped fixture runs the broker into its own file, creates one browser context from it (storageState) with the write guard installed, hands that one context's pages to the worker's walks one after another, and deletes the file in its teardown. Never create a second context from that file; a retry or a restarted worker signs in again. Make a walk that lands on the sign-in screen fail its test, and never sign in again inside a run. Delete any sign-in file left in the directory before the run starts. More than one worker stays allowed, since each holds its own sign-in."
+    },
+    {
+      "when": "an app whose operations doc describes its production pass",
+      "do": "Replace 'one sign-in file per app' with WF-23's text: each browser, each walk worker and each agent's playwright-cli session included, loads a sign-in file the broker wrote for it alone, and the file is deleted when that browser ends; a pass deletes any left before it starts. Name the directory, not one file, on the handover removal list (SEC-20f)."
+    }
+  ],
+  "rule_meanings": [
+    {
+      "rule": "WF-23",
+      "what": "Each browser a pass launches gets a sign-in of its own: the broker writes a sign-in file for that browser alone just before it starts, one browser context loads it once and is the only redeemer of its refresh family, a walk run keeps one context per worker for that worker's walks, and the file is deleted when its browser ends; a sign-in screen after loading its own file fails the item."
+    },
+    {
+      "rule": "SEC-20",
+      "what": "20d: each pass sign-in file lasts no longer than the one browser that loaded it; 20f: every pass sign-in file left is removed at handover."
+    }
+  ],
+  "workflow_tools": [
+    {
+      "path": "templates/skills/flow-verify/SKILL.md",
+      "what": "the broker writes a sign-in file per walk worker and per hand-drive browser, no file is loaded by a second browser, a sign-in screen fails the walk, and the pass deletes its sign-in files at start and finish; re-link the skill"
+    }
+  ]
+}

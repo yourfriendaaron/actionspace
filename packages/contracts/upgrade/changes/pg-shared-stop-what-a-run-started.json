@@ -1,0 +1,20 @@
+{
+  "workflow_tools": [
+    {
+      "path": "templates/workflow/pg.sh",
+      "what": "re-sync: `up`, and `shared` for a check run (WF_PG_FOR_CHECK=1), mark a shared server they start (<git-common-dir>/check/<name>.started); `stop --held` stops only a marked server, so one already running before the runs came to it (`scripts/pg.sh shared` in a shell) stays up for the next live run; `shared` by hand clears the mark, and `stop` stops whoever started it"
+    },
+    {
+      "path": "templates/workflow/check",
+      "what": "re-sync: with LIVE_DB_* unset, the create step runs `scripts/pg.sh shared` with LIVE_DB_HOST cleared, so it creates the server rather than printing the environment back, and marked as the run's to stop"
+    },
+    {
+      "path": "templates/workflow/test-pg.sh",
+      "what": "re-sync: covers the mark: a run's server stopped by the last run, a hand-started one left running"
+    },
+    {
+      "path": "templates/workflow/test-check.sh",
+      "what": "re-sync: covers the create step's environment"
+    }
+  ]
+}

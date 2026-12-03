@@ -1,0 +1,20 @@
+{
+  "steps": [
+    {
+      "when": "every adopter",
+      "do": "Re-copy the adopt skill where it is copied rather than linked (templates/skills/adopt/SKILL.md): its opening points at WF-13g for how a stable arrives adopted instead of retelling it. actionspace-candidate pack takes --published <tarball>, the published contracts pack its manifest build copies the older manifests from, so a pack needs no registry token in its environment and its build scripts see none."
+    }
+  ],
+  "workflow_tools": [
+    {
+      "path": "templates/workflow/adopter-gate",
+      "what": "--finalize <version> takes --carry <packs dir>, the candidate packs the green verdict ran on: finalize fetches each package's stable from the registry the checkout's .npmrc names and, when every one holds the same files as its pack byte for byte, package.json differing only in its version and the @yourfriendaaron/* ranges that move with it, carries the verdict in place of running the landing tiers. Any other difference, packs of another tree, or a pinned package with no pack runs the tiers as before. A `tiers:` line and the `Adopt actionspace <version>` bead say which ran and why. A carried verdict writes no pass at the re-pinned tree, so the landing tiers still run on the staged tree before it lands (WF-13g). --carry without --finalize is a usage error (exit 2). Re-copy it (scripts/drift --write)"
+    }
+  ],
+  "rule_meanings": [
+    {
+      "rule": "WF-13",
+      "what": "WF-13g: finalize carries the downstream gate verdict in place of rerunning the adopter tiers when every stable pack is the candidate pack the verdict ran on, byte for byte, package.json differing only in the versions that move with the release; it says which it did and why, and the adopter landing tiers still run on the staged tree"
+    }
+  ]
+}

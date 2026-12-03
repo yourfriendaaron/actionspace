@@ -1,0 +1,14 @@
+{
+  "steps": [
+    {
+      "when": "an adopter that places work requests by SCOPE-01",
+      "do": "Place every new work request before its bead opens, the director's and an agent's own included, not only an adopter's ask. Record a defect (the core contradicting its own contract, guide or documented behaviour) as 1a; take a change through 1b to 1e, naming where the gap comes from and what keeping the stand-in costs, and choosing the cheapest form that delivers. A director's request that fails waits for their word with the recommended form; an override is recorded as theirs."
+    }
+  ],
+  "rule_meanings": [
+    {
+      "rule": "SCOPE-01",
+      "what": "placement covers every new work request whoever asks; a defect is fixed without the other tests and anything else is a change (1a); 1b names the gap's source and the stand-in's cost; 1e picks the cheapest form: pointer, guide, mechanism, instance, binding rule; a director's failing request waits for their word"
+    }
+  ]
+}

@@ -1,0 +1,78 @@
+{
+  "steps": [
+    {
+      "when": "an app that committed the notifications migration before the preferences' row-level policy",
+      "do": "Render renderNotificationPreferencesPolicyMigration({ schema }) from @yourfriendaaron/runtime-pg, in the schema its notifications migration used (and the subjectSetting and bypassSetting its createPgVisibilitySession was given, where it changed them), and commit it as the app's next numbered migration: it enables row-level security on the preferences and adds the policy preferences_subject, so a preference role reads, inserts and updates only the rows of the subject the visibility session set, or any row under its bypass, and the drain and the prune read every row. Do not edit the migration already applied; renderNotificationsMigration ends with the same statements for an app that has not committed one."
+    },
+    {
+      "when": "an app that pastes notificationTableGrants into role-split.sql",
+      "do": "Paste notificationTableGrants(...) again. The notifications role now holds SELECT, INSERT and UPDATE (opted_out, updated_at) on the preferences and no DELETE on either table; the prune role gains SELECT (recipient_sub) on the notifications table and SELECT (user_sub), DELETE on the preferences, since a subject's erasure deletes as it. Then remove every grant a staging domain's role holds on the preferences, and any DELETE or SELECT (recipient_sub) it holds on the notifications table for the erasure path: the app's role-split.sql grants an app domain role nothing on the preferences. Re-running the role split only adds grants, so a database it already ran on keeps the dropped ones: append these REVOKE statements to role-split.sql, in the schema and role names it uses, where they run as the login that made the grants and are safe to repeat. A table-level REVOKE ALL takes that role's column grants on the table with it. For the notifications role: REVOKE DELETE ON TABLE notifications.notifications FROM <notifications role>; and REVOKE DELETE ON TABLE notifications.preferences FROM <notifications role>;. For each staging domain role: REVOKE ALL ON TABLE notifications.preferences FROM <domain role>; then REVOKE DELETE ON TABLE notifications.notifications FROM <domain role>; and REVOKE SELECT (recipient_sub) ON TABLE notifications.notifications FROM <domain role>;, the erasure path's grants (its staging INSERT stays). Then read back what is left, as the administrator, over the group roles alone (a login reaches its roles' privileges, and on a shared cluster other apps' logins and the built-in pg_read_all_data and pg_write_all_data would be listed too): SELECT rolname FROM pg_roles WHERE NOT rolcanlogin AND rolname NOT LIKE 'pg\\_%' AND (has_any_column_privilege(oid, 'notifications.preferences', 'SELECT, INSERT, UPDATE') OR has_table_privilege(oid, 'notifications.preferences', 'DELETE')) ORDER BY rolname; returns one row each for the notifications, read-only, drain and prune roles, and for the migration owner where it is a role without login, and no staging domain role; with has_table_privilege(oid, 'notifications.notifications', 'DELETE') alone it returns the prune role, and the owner where it is a role without login."
+    },
+    {
+      "when": "an app with a capability that reads or sets a person's notification preferences (createPgNotificationPreferences)",
+      "do": "Give the capability a resource_type in the notifications domain (notifications.preference), so its unit is a notifications unit, and have the composition root's roleFor answer the notifications domain with the notifications role, and with the read-only notifications role when the unit reads. Wire ports.visibilitySession (createPgVisibilitySession) if the app does not yet: the policy keys on the subject it writes, and createPgNotificationPreferences refuses list and set on a unit with no subject set, naming the session. Give it subjectSetting where createPgVisibilitySession was given one. Moving resource_type moves the capability's default audit_action with it (<domain>.<name>; an explicit audit_action must name the same domain, so it moves too), and both change in the capability snapshot: regenerate it. The audit rows already written keep the app-domain action and resource_type; nothing rewrites them. The kernel's admin pages word an action by its exact name, from the recording app's actionLabels (read only for that app's own rows, whatever domain names the action), so an app that worded the old action keeps a label for the old action name, however its labels are keyed, since that label still words its old rows, and adds the same words for the new name: for example, beside the words for \"talent.set_notification_preference\" give the same words to \"notifications.set_notification_preference\". An app with no entry for it loses nothing: both names read as a sentence about the app. A query or report that filters the audit log by the old action or resource_type names both."
+    },
+    {
+      "when": "an app whose checkRoleSplit options list notifications in controlSchemas",
+      "do": "Drop it there once the registry names the notifications domain: checkRoleSplit refuses a registry domain in controlSchemas with control_schema_domain (DATA-05a), 'the controlSchemas option names notifications, which is a registry domain; a domain's schema is always held to the rule', and holds the notifications schema to the domain rules and the preference checks instead."
+    },
+    {
+      "when": "an app with an erasure path that calls eraseNotificationSubject",
+      "do": "Pass the notification prune role: eraseNotificationSubject({ handleOf, role: <prune role> }, tx, sub). The two deletes run as that role inside the erasure's unit and the unit takes its own role back after them, so the role the unit's connection logs in as must be a member of the prune role (as it is of every runtime role it sets). The call refuses with no role."
+    }
+  ],
+  "migrations": [
+    {
+      "package": "@yourfriendaaron/runtime-pg",
+      "files": [
+        "migration-templates/notifications-preferences-policy.sql"
+      ],
+      "grants": "notificationTableGrants (packages/runtime-pg/src/grants.ts), pasted again into role-split.sql; an app domain role keeps only its staging INSERT on the notifications table"
+    }
+  ],
+  "exports": [
+    {
+      "package": "@yourfriendaaron/runtime-pg",
+      "name": "renderNotificationPreferencesPolicyMigration",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/runtime-pg",
+      "name": "NOTIFICATION_PREFERENCES_POLICY_TEMPLATE",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/runtime-pg",
+      "name": "NotificationPreferencesPolicyOptions",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/runtime-pg",
+      "name": "eraseNotificationSubject",
+      "change": "changed"
+    },
+    {
+      "package": "@yourfriendaaron/runtime-pg",
+      "name": "notificationTableGrants",
+      "change": "changed"
+    },
+    {
+      "package": "@yourfriendaaron/runtime-pg",
+      "name": "renderNotificationsMigration",
+      "change": "changed"
+    },
+    {
+      "package": "@yourfriendaaron/runtime-pg",
+      "name": "createPgNotificationPreferences",
+      "change": "changed"
+    }
+  ],
+  "traps": [
+    {
+      "what": "Deploy the policy migration and the re-pasted grants together. In the window between them, a role that still holds the old DELETE on the preferences (the notifications role, or an app domain role granted it for erasure), or UPDATE on the notifications table's status, is exempt from the policy and reads every person's preference rows, not only the caller's. And with the grants re-pasted before the erasure passes the prune role, eraseNotificationSubject without a role is refused naming the notification prune role, and with a role that may not delete it rejects with the delete's own error, 'permission denied for table notifications', and the erasure's unit rolls back."
+    },
+    {
+      "what": "checkRoleSplit now reports preference_bypass (DATA-05a) for a role split in which a role other than the drain's holds UPDATE on the notifications table's status, a second role holds DELETE on the preferences, the drain's or the prune's role holds INSERT or UPDATE on the preferences, one role holds both UPDATE on status and DELETE on the preferences (the drain and the prune merged), a second role holds DELETE on the notifications table, or the DELETE on the notifications table and the DELETE on the preferences are held by two different roles. The policy exempts those privileges and checks only the new row, so each would let a role read, or rewrite, every person's preferences, or delete any notification. Each counts a role's own grants and every role it is a member of, NOINHERIT membership included, since SET ROLE reaches the exemption; a NOINHERIT member of the drain's role that holds grants of its own is also reported as notification_reader, a second role reading notifications whole. A login that holds no grant of its own is the role it is a member of. A role split pasted from notificationTableGrants passes; a grant added beside it for an erasure or a combined job role is the one to remove. A job's prune role that also deletes in another domain, holding only SELECT and DELETE there, may hold the notifications prune's grants beside them: DELETE and SELECT (ctid, outcome_at, recipient_sub) on the notifications table, and DELETE and SELECT (user_sub) on the preferences. With any write beside them, the staging INSERT included, or a read of any other column, the role is refused as two_schemas."
+    }
+  ]
+}

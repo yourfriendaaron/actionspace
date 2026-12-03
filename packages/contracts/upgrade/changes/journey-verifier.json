@@ -1,0 +1,21 @@
+{
+  "steps": [
+    {
+      "when": "an app that copied templates/sign-in-journey.test.ts (IDN-09b)",
+      "do": "Re-copy it. Its builder now takes `verifier: KernelVerifier` (the template passes `kernel.verifier`, the fake kernel's verifier) instead of a `verify` function: change the composition's option to `verifier: KernelVerifier`, hand `session.authenticate` a function that returns `options.verifier.verify(token, \"fresh\", ...)`, and the entry passes the verifier createKernelVerifier built. no-identity-sdk-outside-kernel then accepts the authenticate with no authenticateExempt entry."
+    }
+  ],
+  "exports": [
+    {
+      "package": "@yourfriendaaron/capability",
+      "name": "FakeKernelOAuth.verifier (./testing)",
+      "change": "added"
+    }
+  ],
+  "workflow_tools": [
+    {
+      "path": "templates/sign-in-journey.test.ts",
+      "what": "re-copy: the composition takes verifier: KernelVerifier, passed kernel.verifier"
+    }
+  ]
+}

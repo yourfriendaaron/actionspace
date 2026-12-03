@@ -1,0 +1,8 @@
+{
+  "steps": [
+    {
+      "when": "an app that thins a MetricChart's x-axis tick labels with its own CSS (every 7th day, every 14th below md)",
+      "do": "Delete that CSS. MetricChart now thins its bottom axis's labels to the chart's measured width and relabels on a resize: a daily series labels each day, every other day, each week or each fortnight as the width allows, and every bucket keeps its bar or point, its tooltip and its table row. CSS left on top would hide labels the chart already chose to show."
+    }
+  ]
+}

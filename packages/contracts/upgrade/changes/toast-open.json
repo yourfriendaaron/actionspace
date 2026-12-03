@@ -1,0 +1,21 @@
+{
+  "exports": [
+    { "package": "@yourfriendaaron/design-system", "name": "Toast", "change": "changed" },
+    { "package": "@yourfriendaaron/design-system", "name": "ToastProps", "change": "changed" },
+    {
+      "package": "@yourfriendaaron/design-system",
+      "name": "baselines/feedback-toast--cleared-by-its-screen--<theme>.png (white, g10, g100)",
+      "change": "added"
+    }
+  ],
+  "steps": [
+    {
+      "when": "an app that clears a Toast by unmounting it (a screen's Back, or a state set to null), or keeps its own usePresence around Carbon's toast so a cleared one plays an exit",
+      "do": "Keep the Toast mounted and pass open={false} instead: it plays its exit and then calls onClose, as its own close does, and open={true} during the exit reopens it. Delete the app's own presence wrapper."
+    },
+    {
+      "when": "an app with a visual gate",
+      "do": "Copy the new feedback-toast--cleared-by-its-screen--* baselines from baselinesDirectory on the bump."
+    }
+  ]
+}

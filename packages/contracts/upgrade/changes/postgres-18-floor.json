@@ -1,0 +1,22 @@
+{
+  "steps": [
+    {
+      "when": "an adopter whose database host runs a PostgreSQL older than 18",
+      "do": "Move the database host to PostgreSQL 18 at its current minor (18.6 or later) before taking this release; the live tier, runtime-pg's new metric-subscriptions-uuidv7 migration template and the schema baseline (not-null constraints in pg_constraint) assume 18. Read the 18.6 release notes' GIN entry, about reltuples on tables with a GIN index, which applies to the search migration's tsvector index. Azure, RDS and Cloud SQL offer 18 with pgvector and an in-place upgrade. A production database change waits for your own word."
+    },
+    {
+      "when": "an adopter that committed runtime-pg's metric-subscriptions migration",
+      "do": "After the database host runs PostgreSQL 18, render renderMetricSubscriptionsUuidv7Migration({ schema }) and commit it as the app's next numbered migration: it sets the subscriptions table's id default to uuidv7(), so new subscriptions get time-ordered ids and existing rows keep theirs. Do not edit the migration already applied. An app that commits renderMetricSubscriptionsMigration now commits this one after it."
+    },
+    {
+      "when": "an adopter whose CI starts the live tier's PostgreSQL from templates/workflow/ci.yml or a WF_PG_IMAGE line",
+      "do": "Take the template's pgvector/pgvector 0.8.7-pg18-trixie image and digest in place of the pg17 one, and re-copy templates/workflow/renovate.json (`sh scripts/drift --write`), whose pgvector rule now keeps the -pg18- tags: a pg17-era copy would hold the pin back."
+    }
+  ],
+  "workflow_tools": [
+    {
+      "path": "templates/workflow/renovate.json",
+      "what": "a pgvector rule for the live tier's PostgreSQL image in .github/workflows/ci.yml, keeping the -pg18- tags now the template's image is pg18; re-copy it"
+    }
+  ]
+}

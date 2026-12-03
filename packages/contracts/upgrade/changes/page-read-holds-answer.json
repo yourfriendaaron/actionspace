@@ -1,0 +1,10 @@
+{
+  "traps": [
+    {
+      "what": "The metrics example's page calls (packages/capability/src/examples/metrics/page.ts) add answerOf, PageRefused, PageWithdrawn and heldOutcome: a read run through a query cache goes through answerOf, which rejects a passing refusal (unreached, a 5xx, a timeout, a rate limit) as a PageRefused, so the cache keeps the answer it shows, and resolves a refusal saying the reader may no longer read it as a PageWithdrawn, which replaces that answer and stays through later passing failures until a read answers again. A refusal withdraws by its status (401, 403, 404 or 410, whatever the body: a gateway's own page with no problem document reads as invalid_token, forbidden, not_found or gone) or by its code at any status (invalid_token, forbidden, not_found, gone). The screen reads its query through heldOutcome, which shows a first read its caller aborted as still loading. PageRefused and PageWithdrawn answer instanceof by a mark from the global symbol registry, so a bundle holding two copies of the module reads either copy's. The described dashboard page story reads each panel this way. An app that copied the example's query functions, which resolved a refusal as data, swaps a shown panel or page for a refusal whenever one background refetch fails: wrap each read's query function in answerOf and render through heldOutcome."
+    },
+    {
+      "what": "The metrics and dashboard page calls take the query's AbortSignal (count, subscriptions, describe and panel) and settle a read the fetch's deadline aborts as gateway_timeout_upstream, as the app runtime's api.ts does; a read its own caller aborted rejects instead of showing a refusal. The deadline is the fetch's: pass useLiveFetch() or withDeadline(fetch) as options.fetch (DSN-20). An app that passes a bare fetch and drops the signal leaves a superseded read running and a hung read loading for ever: pass the signal from the query function and give the client a deadline-carrying fetch."
+    }
+  ]
+}

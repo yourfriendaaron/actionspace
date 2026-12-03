@@ -1,0 +1,29 @@
+{
+  "exports": [
+    {
+      "package": "@yourfriendaaron/capability",
+      "name": "EmbedRole",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/capability",
+      "name": "EmbedContext.role",
+      "change": "changed"
+    },
+    {
+      "package": "@yourfriendaaron/capability/testing",
+      "name": "TestEmbedder.roles",
+      "change": "changed"
+    }
+  ],
+  "steps": [
+    {
+      "when": "every app that binds no embedder, or whose embedder's provider embeds a query and a document alike (OpenAI's embedding models, for one)",
+      "do": "Nothing. Search names ctx.role on every embed call, and a binding that reads no role is unchanged."
+    },
+    {
+      "when": "an app whose embedder's provider takes a query or document option",
+      "do": "Map ctx.role to it in the binding: Voyage input_type \"query\" or \"document\", Cohere search_query or search_document, Gemini RETRIEVAL_QUERY or RETRIEVAL_DOCUMENT. Give the binding a new model_id in the same change, so the fill re-embeds every entry as a document and no stored vector is compared against a query of the other kind."
+    }
+  ]
+}

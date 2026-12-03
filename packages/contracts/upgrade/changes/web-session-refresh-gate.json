@@ -1,0 +1,31 @@
+{
+  "steps": [
+    {
+      "when": "an app on createWebSession whose page fans out concurrent API calls on a serverless host, where each call can land on its own copy",
+      "do": "Copy templates/session-gate.ts into the app's UI and wrap the fetch its API client calls with gateSessionFetch(fetch). While the session's refresh is due, or before any answer has said when it is, one call goes alone and the rest wait for it, so a burst redeems the refresh token once instead of once per copy; the kernel mints at most REFRESH_OVERLAP.successors more inside its overlap window (JWT-16) and ends the sign-in past that. A host whose copies are few and long-lived redeems once per copy and needs no change."
+    }
+  ],
+  "exports": [
+    {
+      "package": "@yourfriendaaron/capability",
+      "name": "SESSION_DUE_HEADER (./web-session)",
+      "change": "added"
+    }
+  ],
+  "workflow_tools": [
+    {
+      "path": "templates/session-gate.ts",
+      "what": "new: the page's fetch wrapper that sends one call alone while the web session's refresh is due"
+    }
+  ],
+  "fixtures": [
+    {
+      "what": "Every answer the web session commits for a live session now carries x-session-due-in. A test that compares a response's whole header set, or asserts the kit leaves a response untouched when it sets no cookie, sees the extra header.",
+      "grep": "x-session-due-in|headers\\.entries\\(|toEqual\\(.*headers"
+    },
+    {
+      "what": "Every answer the web session commits for a live session is now marked Cache-Control private, not only one that sets a cookie, since it carries that session's due time: an app's no-store reads 'private, no-store' and a public directive is dropped. A test that asserts a signed-in answer's cache-control exactly sees the change.",
+      "grep": "cache-control|cacheControl"
+    }
+  ]
+}

@@ -1,0 +1,8 @@
+{
+  "fixtures": [
+    {
+      "what": "The kernel serves GET /admin/settings, the settings page the header's gear opens, which holds the theme form (it posts to POST /admin/theme as before). A test that walks every kernel route meets GET /admin/settings as an admin page: without a session it starts sign-in returning there, or, with no sign-in configured, answers 401 with the signed-out page as text/html and an x-correlation-id header, not a problem document, as admin home does; a person without the admin grant gets 403 with Home's refusal page. Add it to the admin pages such a test expects to answer HTML.",
+      "grep": "/admin/|problem document|application/problem\\+json"
+    }
+  ]
+}

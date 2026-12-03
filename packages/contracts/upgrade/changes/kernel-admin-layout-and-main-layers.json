@@ -1,0 +1,22 @@
+{
+  "steps": [
+    {
+      "when": "an app that renders a fixed control outside main, beside AppHeader, that must sit under the page's own lists, menus and popovers, such as a floating button docked at the foot",
+      "do": "Render it inside main, after the page. styles.scss makes main its own stacking context, so a fixed control outside it draws over every list or popover the page opens, whatever their z-index; inside main it stacks with them by its own level. A layer meant to draw over AppHeader, such as a toast region, still goes outside main."
+    },
+    {
+      "when": "an app whose README writeSurfaceRecord left ending in a blank line, after the last omission in an appended surface record went away",
+      "do": "Delete the trailing blank line once. writeSurfaceRecord now removes a record at the README's end leaving one final newline, and leaves a README that holds no record as it finds it."
+    }
+  ],
+  "fixtures": [
+    {
+      "what": "Every kernel admin page reflows, so a screenshot baseline of one moves: each section below the title sits in one frame with its heading inside, on one key line (64px from md, 16px on a phone). Home's spend rail is a table, one row per person and a column per bucket, with a limit every listed person shares in the column header (\"of $150.00\") instead of \"$1.84 of $150.00 a day\" per item. The spend page's tables lead each row with the person and put the app, bucket, limit and actor as quiet lines under it; a zero override reads \"Paused · override\" and a default limit carries no \"No override\" text. An empty kill-switch section is one quiet line in its frame, with no data-state=\"empty\" block: \"No freezes in force: every capability is running, and a freeze set above stops one for every caller.\" and \"No agent clients: none is registered, so there is nothing to suspend.\" An audit record's fields keep their labels but not their positions: read a field by its dt label, not by dd index.",
+      "grep": "a day|spending paused|No override|Every capability is running|No agent clients|data-state=\"empty\"|Spend today by person|Usage and limits by person|Limits by person|Limits status|Who acted|dl dd"
+    },
+    {
+      "what": "@carbon/styles 1.119 lays a clickable ContainedListItem that carries an action out as a grid: the action takes its own column instead of sitting over the row, and the content gains inline-end padding of Carbon's density padding (16px at normal density, 8px condensed). Its text wraps sooner and a screenshot baseline of such a list moves; a ContainedListItem with no onClick, or with no action, is unchanged.",
+      "grep": "ContainedListItem"
+    }
+  ]
+}

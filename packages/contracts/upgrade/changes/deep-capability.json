@@ -1,0 +1,12 @@
+{
+  "steps": [
+    {
+      "when": "an app with a test or a client that reads the answer to a refusal after its handler ran",
+      "do": "A refusal that follows a handler which marked an unobserved call with ctx.markIndeterminate now answers 504 indeterminate with the mark on its row, whatever the refusal: an own-account act that staged an effect, a notification or a contact message answers so too, as the owner-form 404 and the agent lease refusal already did (ERR-03a, AUD-17). Expect indeterminate there, not 403 out_of_scope."
+    },
+    {
+      "when": "an app with a log alert or test on searchable_write_without_unit_handle",
+      "do": "A unit whose handle another run in flight still holds is refused as unit_handle_shared for every capability, a write on a searchable resource type included; searchable_write_without_unit_handle now names only a handle that is no object."
+    }
+  ]
+}

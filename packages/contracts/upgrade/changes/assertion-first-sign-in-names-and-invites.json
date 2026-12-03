@@ -1,0 +1,30 @@
+{
+  "steps": [
+    {
+      "when": "a kernel with identityAssertion and an accountDirectory whose provider holds display names",
+      "do": "Nothing to configure. Once an auto-connect exchange is accepted, a person the kernel holds no display name for takes the one the directory holds, so people whose first sign-in was an identity assertion show their name on the Authorization page from their next auto-connect; a provider sign-in's name still wins and replaces it. A directory that does not answer within ALIAS_LOOKUP_DEADLINE_MS is logged as directory_name_unavailable and the exchange goes on. createEntraAccountDirectory reads displayName with the User.Read.All permission it already has. A hand-written accountDirectory names people only when it adds displayNameOf. Prove it with one auto-connect by a person the page lists by address alone."
+    },
+    {
+      "when": "a kernel with identityAssertion.aliasDomains and automaticGrants, and no onSignedIn of its own",
+      "do": "Nothing to configure. An identity assertion's first sign-in now also redeems each invite held for the address the person signs in with, in the same transaction, each with a kernel.redeem_invite row on surface rest. A person created by assertion before this release keeps their held invite until their first provider sign-in, or an administrator grants the role on the Authorization page. A composition with its own onSignedIn owns invites, and its hook still waits for a provider sign-in."
+    },
+    {
+      "when": "a kernel showing the Authorization page",
+      "do": "Nothing to configure. Each cell's select is as wide as its column's longest label, so no label is cut short, and an automatic grant's Automatic tag sits under its select instead of on it."
+    }
+  ],
+  "exports": [
+    { "package": "@yourfriendaaron/kernel", "name": "AccountDirectory.displayNameOf (./identity/account-standing)", "change": "added" },
+    { "package": "@yourfriendaaron/kernel", "name": "IdentityAssertionAccess.nameUnnamed (./protocol/token-types)", "change": "added" },
+    { "package": "@yourfriendaaron/kernel", "name": "fillMissingDisplayName (./db/identity/users)", "change": "added" },
+    { "package": "@yourfriendaaron/kernel", "name": "createAssertionNameFill (./runtime)", "change": "added" },
+    { "package": "@yourfriendaaron/kernel", "name": "createAssertionFirstSignIn (./runtime)", "change": "changed" },
+    { "package": "@yourfriendaaron/kernel", "name": "InviteRedemptionRow.surface (./domain/audit)", "change": "added" }
+  ],
+  "rule_meanings": [
+    {
+      "rule": "JWT-16",
+      "what": "an identity assertion's first sign-in also redeems the invites held for the address the person signs in with, and a person the kernel holds no name for takes the directory's"
+    }
+  ]
+}

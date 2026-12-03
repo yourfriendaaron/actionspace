@@ -1,0 +1,18 @@
+{
+  "steps": [
+    {
+      "when": "an adopter whose scripts/pg.sh is a copy of templates/workflow/pg.sh and that starts servers with `scripts/pg.sh fresh`",
+      "do": "Re-copy templates/workflow/pg.sh (`sh scripts/drift --write`): under load on rootless podman, `fresh` could fail with 'rootlessport ... bind: address already in use'; it now removes the half-created container and retries the start up to three times, and any other docker error still fails at once."
+    }
+  ],
+  "workflow_tools": [
+    {
+      "path": "templates/workflow/pg.sh",
+      "what": "`fresh` retries a start that loses the race for its free loopback port ('address already in use'), up to three tries; re-copy it"
+    },
+    {
+      "path": "templates/workflow/test-pg.sh",
+      "what": "fixtures for the port-race retry and for another docker error failing after one try; re-copy it"
+    }
+  ]
+}

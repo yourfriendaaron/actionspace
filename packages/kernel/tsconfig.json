@@ -1,0 +1,15 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "rootDir": "./src",
+    "outDir": "./dist",
+    // The admin, consent and sign-out pages are React trees rendered on the
+    // server with `renderToString`; the automatic runtime matches the test
+    // runner's transform.
+    "jsx": "react-jsx"
+  },
+  "include": ["src/**/*.ts", "src/**/*.tsx"],
+  // `tsc --build` emits a referenced package before this one; TypeScript 7
+  // builds unreferenced projects in parallel.
+  "references": [{ "path": "../capability" }, { "path": "../design-system" }, { "path": "../runtime-pg" }]
+}

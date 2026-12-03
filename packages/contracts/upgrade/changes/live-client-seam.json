@@ -1,0 +1,28 @@
+{
+  "exports": [
+    { "package": "@yourfriendaaron/design-system", "name": "createLiveClient (./live)", "change": "added" },
+    { "package": "@yourfriendaaron/design-system", "name": "LiveClient (./live)", "change": "added" },
+    { "package": "@yourfriendaaron/design-system", "name": "LiveClientEvent (./live)", "change": "added" },
+    { "package": "@yourfriendaaron/design-system", "name": "LiveClientListener (./live)", "change": "added" },
+    { "package": "@yourfriendaaron/design-system", "name": "LiveClientOptions (./live)", "change": "added" },
+    { "package": "@yourfriendaaron/design-system", "name": "LiveEvent (./live)", "change": "added" },
+    { "package": "@yourfriendaaron/design-system", "name": "LiveFetch (./live)", "change": "added" },
+    { "package": "@yourfriendaaron/design-system", "name": "LiveQueryClient (./live)", "change": "added" },
+    { "package": "@yourfriendaaron/design-system", "name": "LiveEventListener (./live)", "change": "added" },
+    { "package": "@yourfriendaaron/design-system", "name": "LiveEventTarget (./live)", "change": "added" },
+    { "package": "@yourfriendaaron/design-system", "name": "LiveListenerOptions (./live)", "change": "added" },
+    { "package": "@yourfriendaaron/design-system", "name": "LiveQuery (./live)", "change": "added" },
+    { "package": "@yourfriendaaron/design-system", "name": "LiveQueryEvent (./live)", "change": "added" },
+    { "package": "@yourfriendaaron/design-system", "name": "DraftForm (./live)", "change": "added" },
+    { "package": "@yourfriendaaron/design-system", "name": "DraftRegistry (./live)", "change": "added" },
+    { "package": "@yourfriendaaron/design-system", "name": "DraftStorage (./live)", "change": "added" },
+    { "package": "@yourfriendaaron/design-system", "name": "ReloadClock (./live)", "change": "added" },
+    { "package": "@yourfriendaaron/design-system", "name": "ReloadReason (./live)", "change": "added" }
+  ],
+  "steps": [
+    {
+      "when": "an app whose screens read through its own data hook, not TanStack Query",
+      "do": "Adapt the hook's cache to the LiveQueryClient slice (getQueryCache().getAll() lists its queries, keys starting with their resource_type; getMutationCache().subscribe() reports its own successful writes; invalidateQueries({ predicate }) refetches the matching ones) and drive createLiveClient from @yourfriendaaron/design-system/live with it, as packages/design-system/GUIDE.md \"`./live`: the data-layer seam\" shows. Send every request through the client's fetch and call start() once at startup."
+    }
+  ]
+}

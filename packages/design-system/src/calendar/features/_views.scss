@@ -1,0 +1,221 @@
+// The `views` and `zones` features' styles (lane C,
+// `research/calendar/FEATURES.md` "views" and "zones"), `@use`d by
+// `calendar.scss`. Their classes are `as-ds-calendar-views__*` and
+// `as-ds-calendar-zones__*`.
+@use '@carbon/react/scss/type';
+@use '@carbon/react/scss/spacing' as *;
+@use '@carbon/react/scss/motion' as *;
+
+// The agenda: each day a heading row, its events listed under it, time
+// first, then the title and the app's second line.
+.as-ds-calendar-views__agenda {
+  display: flex;
+  flex-direction: column;
+}
+
+.as-ds-calendar-views__agenda-day {
+  border-block-end: 1px solid var(--cds-border-subtle-01);
+}
+
+.as-ds-calendar-views__agenda-day-header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: $spacing-03;
+  padding: $spacing-03 $spacing-05;
+  background-color: var(--cds-layer-02);
+  color: var(--cds-text-primary);
+
+  > :first-child {
+    @include type.type-style('heading-compact-01');
+  }
+
+  > :last-child {
+    @include type.type-style('body-compact-01');
+
+    color: var(--cds-text-secondary);
+  }
+}
+
+// Today's heading carries the interactive edge the month marks today with.
+.as-ds-calendar-views__agenda-day-header--today {
+  box-shadow: inset 3px 0 0 var(--cds-border-interactive);
+}
+
+.as-ds-calendar-views__agenda-event {
+  display: block;
+  padding: $spacing-03 $spacing-05;
+  // The event's colour as an edge, the list's swatch.
+  box-shadow: inset 3px 0 0 var(--fc-event-color);
+  background-color: var(--cds-layer-01);
+  color: var(--cds-text-primary);
+  cursor: pointer;
+
+  &:hover {
+    background-color: var(--cds-layer-hover-01);
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--cds-focus);
+    outline-offset: -2px;
+  }
+
+  // The time stands in a column of its own, the title and its second line beside it.
+  .as-ds-calendar__event {
+    @include type.type-style('body-compact-01');
+
+    display: grid;
+    grid-template-areas:
+      'time title'
+      'time secondary';
+    grid-template-columns: 9rem minmax(0, 1fr);
+    column-gap: $spacing-05;
+    color: inherit;
+  }
+
+  .as-ds-calendar__event-line {
+    display: flex;
+    align-items: center;
+    gap: $spacing-02;
+    grid-area: time;
+    align-self: start;
+  }
+
+  .as-ds-calendar__event-time {
+    color: var(--cds-text-secondary);
+  }
+
+  .as-ds-calendar__event-title,
+  // A layered event's title shares its line with its category dot.
+  .as-ds-calendar__event-line:has(> .as-ds-calendar__event-title) {
+    grid-area: title;
+    white-space: normal;
+  }
+
+  // An all-day event's dot stands before its title, as a timed one's does in its line.
+  .as-ds-calendar__event--short > .as-ds-calendar__event-dot {
+    grid-area: title;
+    align-self: center;
+  }
+
+  .as-ds-calendar__event--short:has(> .as-ds-calendar__event-dot) > .as-ds-calendar__event-title {
+    padding-inline-start: calc(#{$spacing-03} + #{$spacing-02});
+  }
+
+  .as-ds-calendar__event-secondary {
+    @include type.type-style('label-01');
+
+    grid-area: secondary;
+    color: var(--cds-text-secondary);
+  }
+
+  .as-ds-calendar__event-icon {
+    fill: currentcolor;
+  }
+}
+
+// An all-day event's face names no time: the column says so, unread, as its spoken name already does.
+.as-ds-calendar-views__agenda-event--all-day .as-ds-calendar__event::before {
+  grid-area: time;
+  color: var(--cds-text-secondary);
+  content: 'All day' / '';
+}
+
+// An all-day series' repeat mark ends the time column, as a timed one's follows its time.
+.as-ds-calendar-views__agenda-event--all-day .as-ds-calendar__event > .as-ds-calendar__event-icon {
+  grid-area: time;
+  justify-self: end;
+}
+
+// The core's empty state stands in the grid when the week holds nothing.
+.as-ds-calendar-views__agenda-empty {
+  display: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .as-ds-calendar-views__agenda-event {
+    transition: background-color $duration-fast-01 motion(standard, productive);
+  }
+}
+
+// On a phone the time sits over the title, so the title keeps the width.
+@container as-ds-calendar (width < 42rem) {
+  .as-ds-calendar-views__agenda-event .as-ds-calendar__event {
+    grid-template-areas:
+      'time'
+      'title'
+      'secondary';
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+// The year: months in up to three columns, one per row on a phone, each
+// day's number a button and, under it, a mark when the day holds events.
+.as-ds-calendar-views__month {
+  padding: $spacing-03;
+}
+
+.as-ds-calendar-views__month-header {
+  @include type.type-style('heading-compact-01');
+
+  padding: $spacing-03 $spacing-03 $spacing-02;
+  color: var(--cds-text-primary);
+}
+
+.as-ds-calendar-views__month {
+  // A year's day is too small for event blocks; FullCalendar's skeleton sets the more link's display `!important`.
+  .as-ds-calendar__day-events,
+  .as-ds-calendar__more {
+    display: none !important;
+  }
+
+  .as-ds-calendar__day-button {
+    @include type.type-style('label-01');
+  }
+
+  // The day's count is in its button's name; on screen, a mark under the number.
+  .as-ds-calendar__count:not(:empty) {
+    position: absolute;
+    inset-block-end: 0;
+    inset-inline-start: 50%;
+    display: block;
+    inline-size: $spacing-02;
+    block-size: $spacing-02;
+    overflow: hidden;
+    background-color: var(--cds-border-interactive);
+    color: transparent;
+    transform: translateX(-50%);
+  }
+}
+
+// The time axis in two zones: the team's hour, then the second zone's under
+// it, quieter, and over them both zones' short names.
+.as-ds-calendar-zones__slot,
+.as-ds-calendar-zones__header {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  line-height: 1.25;
+}
+
+.as-ds-calendar-zones__header {
+  @include type.type-style('label-01');
+
+  color: var(--cds-text-primary);
+}
+
+.as-ds-calendar-zones__time--second,
+.as-ds-calendar-zones__name--second {
+  color: var(--cds-text-helper);
+}
+
+// FullCalendar names the header cell for a week number; the cell holds the zones, so that name is dropped.
+[role='columnheader'] > :not([aria-hidden]):has(+ [aria-hidden] .as-ds-calendar-zones__header) {
+  display: none;
+}
+
+.as-ds-calendar-zones__line {
+  @include type.type-style('helper-text-01');
+
+  color: var(--cds-text-secondary);
+}

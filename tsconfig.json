@@ -1,0 +1,13 @@
+{
+  "files": [],
+  "references": [
+    { "path": "./packages/capability" },
+    { "path": "./packages/agent-runtime" },
+    { "path": "./packages/conformance" },
+    { "path": "./packages/design-system" },
+    { "path": "./packages/dev-stack" },
+    { "path": "./packages/runtime-pg" },
+    { "path": "./packages/kernel" },
+    { "path": "./packages/kernel-fixture" }
+  ]
+}

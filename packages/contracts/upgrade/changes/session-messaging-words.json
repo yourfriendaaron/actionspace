@@ -1,0 +1,8 @@
+{
+  "steps": [
+    {
+      "when": "every adopter",
+      "do": "Nothing to change where the adopt and flow-ship skills are linked from the installed package; re-copy templates/skills/adopt/SKILL.md and templates/skills/flow-ship/SKILL.md where they are copied. They name the session messaging tool and no commands of it: say in your own instructions which tool your sessions message each other with, and how."
+    }
+  ]
+}

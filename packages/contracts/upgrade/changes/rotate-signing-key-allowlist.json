@@ -1,0 +1,8 @@
+{
+  "steps": [
+    {
+      "when": "a composition whose operator commands run through an allowlist (an ops function's command list and any script that mirrors it)",
+      "do": "Add rotate-signing-key to that allowlist beside revoke-service-principal. Without it the command the kill switch runbook names is refused when no kernel administrator can reach the kill switch page."
+    }
+  ]
+}

@@ -1,0 +1,20 @@
+{
+  "fixtures": [
+    {
+      "what": "securityHeaders serves Referrer-Policy: same-origin instead of no-referrer on every profile, so Safari 17's own form POSTs carry Sec-Fetch-Site: same-origin; a test asserting the old value now fails",
+      "grep": "no-referrer"
+    }
+  ],
+  "log_events": [
+    {
+      "event": "kernel.protocol.refused",
+      "change": "changed",
+      "what": "reason fetch_site_not_same_origin is now fetch_site_same_site, fetch_site_cross_site, fetch_site_none or fetch_site_other"
+    },
+    {
+      "event": "admin_page_refused",
+      "change": "changed",
+      "what": "reason fetch_site_not_same_origin is now fetch_site_same_site, fetch_site_cross_site, fetch_site_none or fetch_site_other"
+    }
+  ]
+}

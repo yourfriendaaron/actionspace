@@ -1,0 +1,18 @@
+{
+  "exports": [
+    { "package": "@yourfriendaaron/design-system", "name": "THEME_FADE_CLASS", "change": "added" },
+    { "package": "@yourfriendaaron/design-system", "name": "ThemeChoiceProvider", "change": "changed" }
+  ],
+  "steps": [
+    {
+      "when": "an app that cross-fades a theme change with its own stand-in (a wrapper around the header's Theme control or ThemeChoiceProvider's choose that calls document.startViewTransition, or its own ::view-transition rules for the root)",
+      "do": "Delete the stand-in and its stylesheet rules: ThemeChoiceProvider now applies a choice made with the header's Theme control inside document.startViewTransition, the root cross-fading at Carbon's $duration-moderate-01, and at once under prefers-reduced-motion: reduce or without the API. Keep the stand-in and the fade runs twice."
+    }
+  ],
+  "fixtures": [
+    {
+      "what": "Picking Light, Dark or Match device in the header's Theme control now applies the theme a frame later, inside a view transition, where the browser has document.startViewTransition and the viewer allows motion. A browser test that reads the theme right after the click waits for it (expect.poll, or an assertion that retries) or runs with reducedMotion: \"reduce\"; a happy-dom test, which has no startViewTransition, sees it at once as before.",
+      "grep": "Theme\"|THEME_CHOICE|ThemeChoiceProvider"
+    }
+  ]
+}

@@ -1,0 +1,8 @@
+{
+  "steps": [
+    {
+      "when": "a kernel that grants kernel:user_address.read or kernel:app_role.read to an app's service principal",
+      "do": "Name each such scope in the kernelMachineScopes the composition passes to declaredKernelApps, keeping every scope the list already holds; the default, DEFAULT_KERNEL_MACHINE_SCOPES, allows only kernel:audit.write and kernel:audit.settle, and declaredKernelApps refuses an app's declaration naming any other kernel scope."
+    }
+  ]
+}

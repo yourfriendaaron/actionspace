@@ -1,0 +1,8 @@
+{
+  "steps": [
+    {
+      "when": "a repository that keeps the flow skills and has scripts/semver-gate.mjs",
+      "do": "Nothing required. flow-ship's ship step now runs the semver gate on a built tree before the push, so a type change no change file names fails locally instead of in CI. A repository without the script skips the step."
+    }
+  ]
+}

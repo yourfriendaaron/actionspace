@@ -1,0 +1,76 @@
+# Weekly dependency audit (`SEC-19`).
+#
+# `pnpm audit` reads pnpm-lock.yaml against the registry's advisories, so
+# nothing is installed. It reads the whole lockfile, not `--prod`: the packages
+# declare their runtime as peerDependencies, which this workspace installs as
+# devDependencies, so the production set alone leaves out what an adopter
+# installs.
+#
+# Never a required check. A finding fails the run. Tuesday, so Monday's
+# Renovate batch and lock file maintenance (renovate.json) have merged first
+# and the run reports what they could not move.
+#
+# `report` keeps one open issue labelled `audit` while the audit is red: a red
+# or unrun audit opens it, or comments on the one already open, with the run's
+# link; a green one closes it. A cancelled run says nothing. It checks nothing
+# out, and its token writes issues only.
+#
+# Both jobs run on the owner's machine, as ci.yml's do.
+name: audit
+
+on:
+  schedule:
+    - cron: "17 11 * * 2"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  COREPACK_ENABLE_DOWNLOAD_PROMPT: "0"
+
+jobs:
+  audit:
+    runs-on: [self-hosted, local-ci]
+    timeout-minutes: 15
+    steps:
+      # Actions are pinned to commits, never moving tags (`SEC-19`).
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+      # Node 25 and later bundle no corepack: the exact-version bootstrap (SEC-28d).
+      - run: |
+          command -v corepack >/dev/null 2>&1 || npm install -g --no-audit --no-fund --silent corepack@0.36.0
+          corepack enable && corepack install
+      - run: pnpm audit
+
+  report:
+    needs: [audit]
+    if: ${{ always() && needs.audit.result != 'cancelled' }}
+    runs-on: [self-hosted, local-ci]
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      RESULT: ${{ needs.audit.result }}
+      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+    steps:
+      - run: |
+          open="$(gh issue list --label audit --state open --limit 1 --json number --jq '.[0].number // empty')"
+          if [ "$RESULT" = success ]; then
+            [ -z "$open" ] || gh issue close "$open" --comment "The dependency audit passed: $RUN_URL"
+            exit 0
+          fi
+          what="The dependency audit is $RESULT: $RUN_URL. Move each package it names past its advisory (SEC-19); renovate.json's security-fix lane takes most."
+          if [ -n "$open" ]; then
+            gh issue comment "$open" --body "$what"
+          else
+            gh label create audit --color B60205 --description "The weekly dependency audit is red" >/dev/null 2>&1 || :
+            gh issue create --title "The weekly dependency audit is red" --label audit --body "$what"
+          fi

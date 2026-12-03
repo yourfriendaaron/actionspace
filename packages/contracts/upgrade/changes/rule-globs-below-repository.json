@@ -1,0 +1,11 @@
+{
+  "steps": [
+    {
+      "when": "a repository that turned off or ignored a conformance rule for a checkout whose path above the repository matches the rule's glob (a worktree at .worktrees/sign-connector firing connector-failure-logged on every file)",
+      "do": "Delete that override. Every conformance rule matches its path globs, and the import targets it resolves, against the path below the eslint working directory, so a directory above the repository no longer matches. When eslint runs from inside an app or package and the path below the working directory sits in neither, the path is read from the directory holding apps/ or packages/. A path outside the working directory is matched whole."
+    }
+  ],
+  "exports": [
+    { "package": "@yourfriendaaron/conformance/eslint", "name": "rules (every path-scoped rule)", "change": "changed" }
+  ]
+}

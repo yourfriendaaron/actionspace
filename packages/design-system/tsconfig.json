@@ -1,0 +1,19 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "rootDir": "./src",
+    "outDir": "./dist",
+    // The one React package: JSX and the DOM libs.
+    "jsx": "react-jsx",
+    "lib": ["ES2023", "DOM", "DOM.Iterable"]
+  },
+  // `src/stories/` ships, compiled, as the `./stories` export. The example
+  // page stories beside the components draw on the capability package's
+  // examples and stay out of the package; `tsconfig.storybook.json`
+  // typechecks them.
+  "include": ["src/**/*.ts", "src/**/*.tsx"],
+  "exclude": ["src/*.stories.ts", "src/*.stories.tsx"],
+  // `tsc --build` emits a referenced package before this one; TypeScript 7
+  // builds unreferenced projects in parallel.
+  "references": [{ "path": "../capability" }]
+}

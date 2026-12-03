@@ -1,0 +1,49 @@
+[
+  {
+    "name": "list_entries",
+    "resource_type": "ledger.entry",
+    "title": "List entries",
+    "surfaces": [
+      "cli",
+      "job",
+      "mcp",
+      "rest"
+    ],
+    "side_effects": [
+      "read"
+    ],
+    "rate_limit": {
+      "per_principal": "600/minute"
+    },
+    "visibility": null,
+    "rest": {
+      "method": "GET",
+      "path": "/v1/entries",
+      "success": 200
+    }
+  },
+  {
+    "name": "sync_entries",
+    "resource_type": "ledger.entry",
+    "title": "Sync entries",
+    "surfaces": [
+      "cli",
+      "job",
+      "mcp",
+      "rest"
+    ],
+    "side_effects": [
+      "read",
+      "external"
+    ],
+    "rate_limit": {
+      "per_principal": "600/minute"
+    },
+    "visibility": null,
+    "rest": {
+      "method": "POST",
+      "path": "/v1/entries/sync",
+      "success": 200
+    }
+  }
+]

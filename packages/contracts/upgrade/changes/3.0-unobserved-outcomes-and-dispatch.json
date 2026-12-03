@@ -1,0 +1,26 @@
+{
+  "release": "3.0.0",
+  "steps": [
+    {
+      "when": "an app with a capability that can cause a destructive capability to run",
+      "do": "Declare invokes_destructive on it (CAP-08); the committed capability snapshot carries the field, and its notOwed entry for destructive is stale and goes."
+    },
+    {
+      "when": "an app with a handler that returns with a call inside it sent and not confirmed",
+      "do": "Mark that call with ctx.markIndeterminate (AUD-17). A hand-built context double gains that member and ctx.auditExtra. An idempotency store of the app's own keeps and returns unobserved."
+    },
+    {
+      "when": "an app with scripts under apps/<app>/scripts/",
+      "do": "checkLocalOnlyScripts holds every such script to an assertLocalOnly call or an entry in apps.<app>.scripts (SEC-20); the scripts.directories option adds directories outside it."
+    }
+  ],
+  "migrations": [
+    {
+      "package": "@yourfriendaaron/runtime-pg",
+      "files": [
+        "0002_idempotency_unobserved.sql"
+      ],
+      "grants": "paste controlTableGrants into role-split.sql again: the idempotency store keeps the mark in a column it names"
+    }
+  ]
+}

@@ -1,0 +1,779 @@
+// The calendar stylesheet, shipped as source through the package's
+// `./calendar.scss` export and compiled by the consuming app's bundler like
+// `styles.scss`. A screen that draws a `Calendar` (`./calendar`) imports it
+// after `styles.scss`; an app that draws no calendar never does:
+//
+//   import "@yourfriendaaron/design-system/styles.scss";
+//   import "@yourfriendaaron/design-system/calendar.scss";
+//
+// An app built by `buildAppUi` (`./build`) carries it in `app.<hash>.css` when
+// it passes `calendar: true`.
+//
+// Opt-in because only a calendar reads it, and kept out of `styles.scss` so
+// FullCalendar's stylesheets are specifiers an app's own Sass importer never
+// has to resolve unless the app draws a calendar.
+//
+// FullCalendar's skeleton and its forma theme, both plain CSS with no font
+// face and no remote URL (`DSN-14`). The theme reads `--fc-forma-*` colours,
+// which its palettes set on `:root`; no palette is loaded here. Each is set
+// below to a Carbon token instead (`DSN-01`), so the calendar follows the
+// `--cds-*` theme `styles.scss` emits, light or dark.
+@use '@fullcalendar/react/skeleton.css';
+@use '@fullcalendar/react/themes/forma/theme.css';
+@use 'sass:list';
+@use '@carbon/react/scss/colors' as c;
+@use '@carbon/react/scss/type';
+@use '@carbon/react/scss/spacing' as *;
+@use '@carbon/react/scss/utilities/button-reset';
+@use '@carbon/react/scss/utilities/z-index' as z;
+@use '@carbon/react/scss/motion' as *;
+// Each opt-in feature's styles, a partial its lane owns (`research/calendar/FEATURES.md` "Styles").
+@use 'src/calendar/features/editing';
+@use 'src/calendar/features/views';
+@use 'src/calendar/features/rail';
+
+// The "+N more" popover is drawn at the end of the page's body, outside the
+// calendar, so it takes the same colours by its own class. An event's popup is
+// drawn inside the calendar and inherits them.
+.as-ds-calendar,
+.as-ds-calendar__popover {
+  // Forma's colours, as Carbon's. The event fill is the primary button's,
+  // which holds 4.5:1 under white text in every Carbon theme.
+  --fc-forma-primary: var(--cds-button-primary);
+  --fc-forma-primary-over: var(--cds-button-primary-hover);
+  --fc-forma-primary-down: var(--cds-button-primary-active);
+  --fc-forma-primary-foreground: var(--cds-text-on-color);
+  --fc-forma-event: var(--cds-button-primary);
+  --fc-forma-event-contrast: var(--cds-text-on-color);
+  --fc-forma-background-event: var(--cds-highlight);
+  --fc-forma-highlight: var(--cds-highlight);
+  --fc-forma-background: var(--cds-layer-01);
+  --fc-forma-faint: var(--cds-layer-02);
+  --fc-forma-muted: var(--cds-layer-hover-01);
+  --fc-forma-strong: var(--cds-layer-selected-01);
+  --fc-forma-stronger: var(--cds-layer-selected-hover-01);
+  --fc-forma-strongest: var(--cds-layer-accent-active-01);
+  --fc-forma-foreground: var(--cds-text-primary);
+  --fc-forma-faint-foreground: var(--cds-text-helper);
+  --fc-forma-muted-foreground: var(--cds-text-secondary);
+  --fc-forma-border: var(--cds-border-subtle-01);
+  --fc-forma-muted-border: var(--cds-border-subtle-01);
+  --fc-forma-strong-border: var(--cds-border-strong-01);
+
+  @include type.font-family('sans');
+}
+
+// The category colours a layer with no colour of its own marks its events
+// with (`layerMarks` in `src/calendar/days.ts`): Carbon's categorical
+// data-visualisation palette of fourteen, in its order, as Carbon Charts draws
+// it (`@carbon/charts` `_color-palette.scss`, palette 14), and the dark
+// themes' own set. Each is a Carbon colour token (`DSN-01`). A dot in one
+// always sits beside text naming its layer, the legend's or the event's name,
+// so colour is never the only way to tell layers apart.
+$category-light: (
+  c.$purple-70, c.$cyan-50, c.$teal-70, c.$magenta-70, c.$red-50, c.$red-90, c.$green-60,
+  c.$blue-80, c.$magenta-50, c.$yellow-50, c.$teal-50, c.$cyan-90, c.$orange-70, c.$purple-50
+);
+$category-dark: (
+  c.$purple-60, c.$cyan-40, c.$teal-60, c.$magenta-40, c.$red-50, c.$red-10, c.$green-30,
+  c.$blue-50, c.$magenta-60, c.$yellow-40, c.$teal-40, c.$cyan-20, c.$orange-60, c.$purple-30
+);
+
+@mixin categories($palette) {
+  @for $index from 1 through list.length($palette) {
+    --as-ds-calendar-category-#{$index}: #{list.nth($palette, $index)};
+  }
+}
+
+.as-ds-calendar,
+.as-ds-calendar__popover {
+  @include categories($category-light);
+}
+
+:is(.cds--g90, .cds--g100) :is(.as-ds-calendar, .as-ds-calendar__popover),
+.as-ds-calendar__popover:is(.cds--g90, .cds--g100) {
+  @include categories($category-dark);
+}
+
+@media (prefers-color-scheme: dark) {
+  [data-theme='system'] :is(.as-ds-calendar, .as-ds-calendar__popover) {
+    @include categories($category-dark);
+  }
+}
+
+// An element marked with a category takes its colour: the calendar's own dot
+// and the legend's swatch fill with it, and FullCalendar's dot on a month's
+// timed line reads it as its event colour.
+@for $index from 1 through list.length($category-light) {
+  .as-ds-calendar__category--#{$index} {
+    --as-ds-calendar-category: var(--as-ds-calendar-category-#{$index});
+    --fc-event-color: var(--as-ds-calendar-category-#{$index});
+  }
+}
+
+:is(.as-ds-calendar__event-dot, .as-ds-calendar-layers__swatch)[class*='as-ds-calendar__category--'] {
+  background-color: var(--as-ds-calendar-category);
+}
+
+// The size of FullCalendar's own dot, which a month's timed line draws
+// instead; an agenda row draws the calendar's, beside the title, its edge
+// staying in the event's own colour as a block's fill does.
+.as-ds-calendar__event-dot {
+  flex: none;
+  inline-size: $spacing-03;
+  block-size: $spacing-03;
+  border-radius: 50%;
+}
+
+.as-ds-calendar__list-item:not(.as-ds-calendar-views__agenda-event) .as-ds-calendar__event-dot {
+  display: none;
+}
+
+.as-ds-calendar {
+  // The compact layout below answers the calendar's own width, so it holds in
+  // a side panel as on a phone.
+  container: as-ds-calendar / inline-size;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: $spacing-05;
+  color: var(--cds-text-primary);
+}
+
+// Carbon's corners are square. Forma's one fully round class (`fc-forma-AAA`
+// in the pinned 7.1.5: the today mark and an event's dot) keeps its circle.
+.as-ds-calendar [class*='fc-forma-']:not(.fc-forma-AAA),
+.as-ds-calendar__popover,
+.as-ds-calendar__popover [class*='fc-forma-']:not(.fc-forma-AAA) {
+  border-radius: 0;
+}
+
+// The "+N more" popover is no wider than a set width, whatever its longest
+// title: sized by its content alone it spread across the days beside it and,
+// near the page's edge, ran past it. FullCalendar keeps the box inside the
+// viewport by the width it measures, 10px from each edge, so the bound leaves
+// that room. Its events wrap their titles in it rather than clipping them.
+.as-ds-calendar__popover {
+  max-inline-size: min(18rem, calc(100vw - 20px));
+}
+
+.as-ds-calendar__popover :is(.as-ds-calendar__event--short, .as-ds-calendar__event-line) {
+  align-items: baseline;
+  white-space: normal;
+}
+
+// A wrapped event's dot stays on its first line: FullCalendar's dot, the
+// line's first child, is centred on its time's line.
+.as-ds-calendar__popover .as-ds-calendar__list-item {
+  align-items: flex-start;
+}
+
+.as-ds-calendar__popover .as-ds-calendar__list-item > :first-child {
+  margin-block-start: $spacing-02 + $spacing-01;
+}
+
+.as-ds-calendar__popover .as-ds-calendar__event--short .as-ds-calendar__event-title {
+  overflow: visible;
+  overflow-wrap: anywhere;
+}
+
+// Forma's own type sizes, each replaced by its nearest Carbon type token. The
+// calendar's tests hold this list to the pinned theme.css.
+:is(.as-ds-calendar, .as-ds-calendar__popover) :is(.fc-forma-n5m, .fc-forma-9yp) {
+  @include type.type-style('body-compact-01');
+}
+
+:is(.as-ds-calendar, .as-ds-calendar__popover) :is(.fc-forma-vQz, .fc-forma-a3B) {
+  @include type.type-style('label-01');
+}
+
+// The column header's day number: a heading over its weekday; a narrow column
+// takes the compact heading.
+:is(.as-ds-calendar, .as-ds-calendar__popover) :is(.fc-forma-9ZS, .fc-forma-2rA) {
+  @include type.type-style('heading-03');
+}
+
+:is(.as-ds-calendar, .as-ds-calendar__popover) .fc-forma-1Po {
+  @include type.type-style('heading-compact-02');
+}
+
+// The time grid's hour labels sit in compact rows: forma's label margin is
+// trimmed so a half hour's row is the grid's `slotMinHeight`, not the label's.
+.as-ds-calendar .fc-forma-bvX:is(.fc-forma-a3B, .fc-forma-vQz):not(.fc-forma-2HE) {
+  margin-block: $spacing-01;
+}
+
+.as-ds-calendar__toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: $spacing-03;
+}
+
+.as-ds-calendar__nav {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: $spacing-03;
+  min-inline-size: 0;
+}
+
+.as-ds-calendar__title {
+  @include type.type-style('heading-03');
+
+  margin-inline-start: $spacing-03;
+}
+
+// Focus lands on the title after Today, Previous or Next by key, so a screen
+// reader hears where the move went; the title is no control, so it draws no ring.
+.as-ds-calendar__title:focus {
+  outline: none;
+}
+
+// The app's own controls, at the toolbar's end.
+.as-ds-calendar__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: $spacing-03;
+}
+
+// Wide enough that each view's name shows whole.
+.as-ds-calendar__views {
+  min-inline-size: 28rem;
+}
+
+.as-ds-calendar__views-compact {
+  display: none;
+}
+
+// The focused-day control sits where forma draws the day number.
+.as-ds-calendar__day-button {
+  @include button-reset.reset($width: false);
+
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: $spacing-02;
+  min-inline-size: $spacing-07;
+  min-block-size: $spacing-07;
+  padding: 0 $spacing-02;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+
+  &:focus-visible {
+    outline: 2px solid var(--cds-focus);
+    outline-offset: -2px;
+  }
+}
+
+// The day's top slot holds the button and, beside it, the compact count.
+.as-ds-calendar :has(> .as-ds-calendar__day-button) {
+  position: relative;
+}
+
+.as-ds-calendar__count {
+  display: none;
+}
+
+// Days already gone, when the app asks: a faint fill under the selection's.
+.as-ds-calendar__day--past {
+  background-color: var(--cds-layer-02);
+}
+
+.as-ds-calendar__day--selected {
+  background-color: var(--cds-highlight);
+}
+
+// The ends of a selection carry an edge, so the run reads without colour.
+.as-ds-calendar__day--range-start {
+  box-shadow: inset 3px 0 0 var(--cds-border-interactive);
+}
+
+.as-ds-calendar__day--range-end {
+  box-shadow: inset -3px 0 0 var(--cds-border-interactive);
+}
+
+.as-ds-calendar__day--range-start.as-ds-calendar__day--range-end {
+  box-shadow:
+    inset 3px 0 0 var(--cds-border-interactive),
+    inset -3px 0 0 var(--cds-border-interactive);
+}
+
+.as-ds-calendar__day--other .as-ds-calendar__day-number {
+  color: var(--cds-text-helper);
+}
+
+.as-ds-calendar__event {
+  @include type.type-style('label-01');
+
+  min-inline-size: 0;
+  overflow: hidden;
+}
+
+// A block with room: the title first, on up to two lines, then its time.
+.as-ds-calendar__event--full {
+  display: flex;
+  flex-direction: column;
+  row-gap: $spacing-01;
+}
+
+// A block too short for every line keeps its title whole and clips from the bottom.
+.as-ds-calendar__event--full > * {
+  flex: none;
+}
+
+.as-ds-calendar__event--full .as-ds-calendar__event-title {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+
+// A short block, an all-day chip or a month's line: one line, clipped.
+.as-ds-calendar__event--short {
+  display: flex;
+  align-items: center;
+  column-gap: $spacing-02;
+  white-space: nowrap;
+}
+
+.as-ds-calendar__event-line {
+  display: flex;
+  align-items: center;
+  gap: $spacing-02;
+  min-inline-size: 0;
+}
+
+.as-ds-calendar__event-time,
+.as-ds-calendar__event-icon {
+  flex: none;
+}
+
+.as-ds-calendar__event-title {
+  min-inline-size: 0;
+  font-weight: type.font-weight('semibold');
+}
+
+.as-ds-calendar__event--short .as-ds-calendar__event-title {
+  flex: 0 1 auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+// On one line the secondary text takes only the room the time and title leave.
+.as-ds-calendar__event--short .as-ds-calendar__event-secondary {
+  flex: 1 1 0;
+}
+
+.as-ds-calendar__event-secondary {
+  flex-basis: 100%;
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+// Hidden until a keyboard reaches it, then shown in place.
+.as-ds-calendar__skip {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+
+  &:focus {
+    position: static;
+    inline-size: auto;
+    block-size: auto;
+    clip-path: none;
+    outline: 2px solid var(--cds-focus);
+    color: var(--cds-link-primary);
+  }
+}
+
+// Under the grid: the zone the times are in, then the keys. The skip link
+// lands here.
+.as-ds-calendar__after {
+  display: flex;
+  flex-direction: column;
+  gap: $spacing-02;
+}
+
+.as-ds-calendar__after:focus {
+  outline: none;
+}
+
+.as-ds-calendar__zone,
+.as-ds-calendar__help {
+  @include type.type-style('helper-text-01');
+
+  color: var(--cds-text-secondary);
+}
+
+// While its events are read the grid stays laid out, out of flow, unseen and
+// with no height of its own, at the calendar's width: FullCalendar has
+// measured itself by the time it shows, so nothing moves as it replaces the
+// skeleton.
+.as-ds-calendar__grid[hidden] {
+  position: absolute;
+  inset-inline: 0;
+  display: block;
+  block-size: 0;
+  overflow: hidden;
+  visibility: hidden;
+}
+
+// The skeleton takes the shape of the view it stands for, so the page does not
+// move when the events arrive (`DSN-22`). For its first moment it holds that
+// place unseen, so a quick read flashes nothing.
+// The reveal is a step, not motion: held hidden for the wait left (set on the
+// element), then shown, so it runs under reduced motion too, and a capture that
+// waits on running animations waits for it.
+.as-ds-calendar__skeleton {
+  animation: as-ds-calendar-reveal 0s linear both;
+}
+
+@keyframes as-ds-calendar-reveal {
+  from {
+    visibility: hidden;
+  }
+}
+
+.as-ds-calendar__skeleton .cds--skeleton__placeholder {
+  inline-size: 100%;
+  block-size: 100%;
+}
+
+.as-ds-calendar__skeleton[data-view='month'] .cds--skeleton__placeholder {
+  block-size: auto;
+  aspect-ratio: 1.6;
+}
+
+.as-ds-calendar__skeleton-head {
+  block-size: $spacing-10;
+  margin-block-end: $spacing-02;
+}
+
+// One row per half hour shown, each the grid's own row height.
+.as-ds-calendar__skeleton-slots {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+}
+
+.as-ds-calendar__skeleton-slots > .cds--skeleton__placeholder {
+  position: absolute;
+  inset: 0;
+}
+
+.as-ds-calendar__skeleton-slot {
+  block-size: $spacing-06;
+}
+
+// The toolbar's shape, drawn before the calendar's chunk has loaded.
+.as-ds-calendar__skeleton-today,
+.as-ds-calendar__skeleton-icon,
+.as-ds-calendar__skeleton-title,
+.as-ds-calendar__skeleton-views,
+.as-ds-calendar__skeleton-actions {
+  display: block;
+  block-size: $spacing-07;
+
+  .cds--skeleton__placeholder {
+    inline-size: 100%;
+    block-size: 100%;
+  }
+}
+
+.as-ds-calendar__skeleton-today {
+  inline-size: $spacing-11;
+}
+
+.as-ds-calendar__skeleton-icon {
+  inline-size: $spacing-07;
+}
+
+.as-ds-calendar__skeleton-title {
+  inline-size: $spacing-13;
+  margin-inline-start: $spacing-03;
+}
+
+.as-ds-calendar__skeleton-views {
+  inline-size: 28rem;
+}
+
+.as-ds-calendar__skeleton-actions {
+  inline-size: $spacing-12;
+}
+
+// An event's popup. A box laid over the opened event is the Carbon
+// `Popover`'s anchor, so the popover sits beside the event while FullCalendar
+// keeps the event's element; it is inside the calendar, so it scrolls with it.
+.as-ds-calendar__popup-anchor {
+  position: absolute;
+  z-index: z.z('floating');
+  pointer-events: none;
+}
+
+// The popover's own box fills the anchor, so it aligns to the event's edges.
+.as-ds-calendar__popup-box,
+.as-ds-calendar__popup-trigger {
+  display: block;
+  inline-size: 100%;
+  block-size: 100%;
+}
+
+// An event's hint, in Carbon's tooltip type and size, never wider than the
+// page less its margins, so it fits on screen at any width.
+.as-ds-calendar__hint {
+  @include type.type-style('body-01');
+
+  display: block;
+  padding: $spacing-03 $spacing-05;
+  max-inline-size: min(18rem, calc(100vw - 20px));
+  inline-size: max-content;
+  overflow-wrap: break-word;
+}
+
+.as-ds-calendar__popup {
+  @include type.type-style('body-compact-01');
+
+  display: flex;
+  flex-direction: column;
+  gap: $spacing-03;
+  inline-size: min(20rem, calc(100vw - #{$spacing-07}));
+  max-block-size: min(32rem, calc(100dvh - #{$spacing-11}));
+  padding: $spacing-05;
+  overflow-y: auto;
+  pointer-events: auto;
+}
+
+.as-ds-calendar__popup:focus {
+  outline: none;
+}
+
+.as-ds-calendar__popup-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: $spacing-03;
+}
+
+.as-ds-calendar__popup-title {
+  @include type.type-style('heading-compact-02');
+
+  overflow-wrap: anywhere;
+}
+
+.as-ds-calendar__popup-line {
+  display: flex;
+  align-items: center;
+  gap: $spacing-03;
+  color: var(--cds-text-secondary);
+}
+
+.as-ds-calendar__popup-panel {
+  padding-block-start: $spacing-04;
+  border-block-start: 1px solid var(--cds-border-subtle-01);
+}
+
+// Motion only where the reader has not asked for less (`DSN-22`): another
+// range crossfades in, and the popup opens as Carbon's contextual surface does.
+@media (prefers-reduced-motion: no-preference) {
+  ::view-transition-old(.as-ds-calendar-grid),
+  ::view-transition-new(.as-ds-calendar-grid) {
+    animation-duration: $duration-fast-02;
+    animation-timing-function: motion(standard, productive);
+  }
+
+  .as-ds-calendar__popup {
+    animation: as-ds-calendar-popup $duration-fast-02 motion(entrance, productive);
+  }
+
+  @keyframes as-ds-calendar-popup {
+    from {
+      opacity: 0;
+    }
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-old(.as-ds-calendar-grid),
+  ::view-transition-new(.as-ds-calendar-grid) {
+    animation: none;
+  }
+}
+
+.as-ds-calendar__day-list {
+  display: none;
+}
+
+.as-ds-calendar__day-list-title {
+  @include type.type-style('heading-compact-02');
+
+  margin-block-end: $spacing-03;
+}
+
+.as-ds-calendar__day-list-items {
+  display: flex;
+  flex-direction: column;
+  gap: $spacing-03;
+}
+
+.as-ds-calendar__day-list-item {
+  @include type.type-style('body-compact-01');
+
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: $spacing-03;
+  padding-block: $spacing-03;
+  border-block-end: 1px solid var(--cds-border-subtle-01);
+}
+
+.as-ds-calendar__day-list-empty {
+  @include type.type-style('body-compact-01');
+
+  color: var(--cds-text-secondary);
+}
+
+// From 66rem the toolbar is one row, and a long title gives way first, clipped.
+@container as-ds-calendar (width >= 66rem) {
+  .as-ds-calendar__toolbar,
+  .as-ds-calendar__nav {
+    flex-wrap: nowrap;
+  }
+
+  .as-ds-calendar__nav {
+    flex: 1 1 auto;
+  }
+
+  .as-ds-calendar__title {
+    min-inline-size: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}
+
+// Under 42rem the month shows how many events each day holds, the events
+// themselves hidden, and lists the focused day's below the grid (`DSN-21`).
+@container as-ds-calendar (width < 42rem) {
+  .as-ds-calendar__views {
+    display: none;
+  }
+
+  .as-ds-calendar__views-compact {
+    display: block;
+  }
+
+  .as-ds-calendar__title {
+    @include type.type-style('heading-02');
+
+    margin-inline-start: 0;
+    flex-basis: 100%;
+  }
+
+  .as-ds-calendar__grid[data-view='month'] {
+    // FullCalendar's skeleton sets the more link's display `!important`.
+    .as-ds-calendar__day-events,
+    .as-ds-calendar__more {
+      display: none !important;
+    }
+
+    // The count hangs under the day number, outside forma's today circle.
+    .as-ds-calendar__count {
+      @include type.type-style('label-01');
+
+      position: absolute;
+      inset-block-start: 100%;
+      inset-inline: 0;
+      display: block;
+      color: var(--cds-text-secondary);
+      text-align: center;
+    }
+
+    // The day whose events are listed below the grid.
+    .as-ds-calendar__day--chosen {
+      box-shadow: inset 0 -3px 0 var(--cds-border-interactive);
+    }
+  }
+
+  .as-ds-calendar__day-list {
+    display: block;
+  }
+}
+
+// A feature's side panels: a 256 px rail left of the grid while the calendar
+// has room, and each panel behind a disclosure above the grid when it is compact.
+.as-ds-calendar__body {
+  display: grid;
+  grid-template-columns: 16rem minmax(0, 1fr);
+  gap: $spacing-05;
+  align-items: start;
+}
+
+.as-ds-calendar__rail {
+  display: flex;
+  flex-direction: column;
+  gap: $spacing-06;
+  min-inline-size: 0;
+}
+
+.as-ds-calendar__rail-panel {
+  min-inline-size: 0;
+}
+
+.as-ds-calendar__main {
+  min-inline-size: 0;
+}
+
+// The popup's foot: a feature's actions for the event, one row that wraps.
+.as-ds-calendar__popup-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: $spacing-03;
+  padding-block-start: $spacing-03;
+  border-block-start: 1px solid var(--cds-border-subtle-01);
+}
+
+// The shortcut help: each key or keys beside what it does.
+.as-ds-calendar__shortcuts {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: $spacing-03 $spacing-06;
+  margin: 0;
+}
+
+.as-ds-calendar__shortcut {
+  display: contents;
+}
+
+.as-ds-calendar__shortcut dd {
+  margin: 0;
+}
+
+.as-ds-calendar__shortcuts kbd {
+  @include type.type-style('code-01');
+
+  padding: 0 $spacing-02;
+  border: 1px solid var(--cds-border-strong-01);
+  background: var(--cds-layer-02);
+}
+
+// The year view stands as a wide block of months; the agenda as a list.
+.as-ds-calendar__skeleton:is([data-view='year'], [data-view='agenda']) .cds--skeleton__placeholder {
+  block-size: auto;
+}
+
+.as-ds-calendar__skeleton[data-view='year'] .cds--skeleton__placeholder {
+  aspect-ratio: 1.2;
+}
+
+.as-ds-calendar__skeleton[data-view='agenda'] .cds--skeleton__placeholder {
+  aspect-ratio: 2.4;
+}

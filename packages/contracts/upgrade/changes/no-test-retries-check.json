@@ -1,0 +1,27 @@
+{
+  "steps": [
+    {
+      "when": "a repository with a vitest, vite or playwright configuration, a package script or a workflow that sets retry or retries to anything but a literal 0",
+      "do": "Set it to 0 or remove it, and fix the flake the retry was hiding where it is hit. checkRepository now runs checkTestRetries (WF-39) over every vitest, vite and playwright configuration, the scripts of every package.json and every workflow under .github/workflows/, and a value that is not a literal 0 fails it: `retries: process.env.CI ? 2 : 0` and `--retries 2` fail, `retries: 0` passes."
+    },
+    {
+      "when": "a repository that carries its own test refusing test retries (a no-retry or no-test-retries test)",
+      "do": "Delete it. checkRepository's checkTestRetries holds the same rule over the same files."
+    }
+  ],
+  "goes_red": [
+    {
+      "id": "checkTestRetries",
+      "kind": "conformance",
+      "what": "checkRepository refuses a vitest, vite or playwright configuration, a package.json script or a workflow that sets retry or retries to anything but a literal 0 (WF-39)",
+      "silencer": "none: set the retry to 0 or remove it, and fix the flake"
+    }
+  ],
+  "exports": [
+    {
+      "package": "@yourfriendaaron/conformance",
+      "name": "TEST_RETRY_FILE, checkTestRetries, TestRetriesFinding, TestRetriesInput, TestRetriesVerdict",
+      "change": "added"
+    }
+  ]
+}

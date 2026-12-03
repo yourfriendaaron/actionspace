@@ -1,0 +1,14 @@
+{
+  "steps": [
+    {
+      "when": "a test that renders a page over `fixtureUiBuild()` and plants `fonts/first-paint.json` or a face in its directory to see the font preload",
+      "do": "Delete the planted files: `fixtureUiBuild()` now writes `fonts/IBMPlexSans-Regular.woff2` (empty) and `fonts/first-paint.json` naming it, as `buildAppUi` writes the real list, so `uiAssetPaths(fixtureUiBuild()).fonts` is `[\"/assets/fonts/IBMPlexSans-Regular.woff2\"]` and the page carries its preload link."
+    }
+  ],
+  "fixtures": [
+    {
+      "what": "A test asserting a page rendered over `fixtureUiBuild()` holds no `rel=\"preload\"` link, or matching its whole head exactly, which now carries one font preload before the stylesheet.",
+      "grep": "fixtureUiBuild\\("
+    }
+  ]
+}

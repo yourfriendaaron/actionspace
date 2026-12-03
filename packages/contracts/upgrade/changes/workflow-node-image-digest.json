@@ -1,0 +1,8 @@
+{
+  "workflow_tools": [
+    {
+      "path": "templates/workflow/Dockerfile",
+      "what": "the NODE_IMAGE digest moves to the current node:26-bookworm-slim build; re-copy it"
+    }
+  ]
+}

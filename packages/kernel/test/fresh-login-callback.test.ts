@@ -1,0 +1,107 @@
+/**
+ * The provider callback after `end_person_sessions`: a sign-in the kernel
+ * refuses as no fresh login (`fresh_login_auth_time_stale` or `_missing`) restarts the provider
+ * leg once with `max_age=0` and `prompt=login`, to the same return target and
+ * with no session set; a fresh leg that still brings no fresh login is
+ * refused, never asked again.
+ */
+
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { SignInSessionFailed } from "../src/identity/provider.js";
+import type { SignInResult } from "../src/identity/sign-in.js";
+import { signState, verifyState } from "../src/protocol/oauth.js";
+import { configureKernelSurfaces, kernelSurfaces, resetKernelSurfaces } from "../src/surfaces/config.js";
+import { createProtocolSurface } from "../src/surfaces/protocol-surface.js";
+import type { ProtocolSurfaceDeps } from "../src/surfaces/protocol-surface.js";
+import { countingLimiter, fixtureSurfacesConfig } from "./client-metadata-fixture.js";
+import { ISSUER, configureFixtureIdentity } from "./identity-fixture.js";
+
+const STATE_SECRET = Buffer.alloc(32, 9);
+const PROVIDER = {
+  authorizeEndpoint: "https://idp.fixture.test/authorize",
+  tokenEndpoint: "https://idp.fixture.test/token",
+  clientId: "kernel",
+  clientSecret: "idp-secret",
+  redirectUri: `${ISSUER}/authorize/callback`,
+};
+
+function surface(establish: () => Promise<SignInResult>) {
+  return createProtocolSurface({
+    signingKeys: { jwks: async () => ({ keys: [] }) },
+    authorize: {},
+    token: { users: { findBySubject: async () => undefined } },
+    stateSecret: STATE_SECRET,
+    authorizeLimit: { limiter: countingLimiter(), trustedProxyHops: 0 },
+    provider: PROVIDER,
+    establishSession: establish,
+  } as unknown as ProtocolSurfaceDeps);
+}
+
+/** The callback for a flow cookie of `flow`, the provider's code exchange answering with an id token. */
+async function callback(app: ReturnType<typeof surface>, flow: Record<string, unknown>): Promise<Response> {
+  const cookie = signState(STATE_SECRET, { kind: "provider", verifier: "v", stateNonce: "st-fresh", ...flow });
+  return app.request("/authorize/callback?state=st-fresh&code=provider-code", {
+    headers: { cookie: `${kernelSurfaces().cookieNames.flow}=${cookie}` },
+  });
+}
+
+const notFresh = async (): Promise<SignInResult> => {
+  throw new SignInSessionFailed("fresh_login_auth_time_stale", undefined);
+};
+
+/** The flow cookie a response sets, verified. */
+function flowSet(response: Response): Record<string, unknown> {
+  const name = kernelSurfaces().cookieNames.flow;
+  const line = response.headers.getSetCookie().find((value) => value.startsWith(`${name}=`) && !value.includes("Max-Age=0"));
+  if (line === undefined) throw new Error("no flow cookie was set");
+  return verifyState(STATE_SECRET, line.slice(name.length + 1).split(";")[0]!);
+}
+
+describe("the provider callback after the person's sessions ended", () => {
+  beforeEach(() => {
+    configureFixtureIdentity();
+    configureKernelSurfaces(fixtureSurfacesConfig(ISSUER));
+    vi.stubGlobal("fetch", async () => new Response(JSON.stringify({ id_token: "provider-id-token" }), { status: 200 }));
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    resetKernelSurfaces();
+  });
+
+  it("asks the provider once for a fresh login, to the same return target, setting no session", async () => {
+    const params = { client_id: "notes", state: "app-state" };
+    const response = await callback(surface(notFresh), { returnTo: "/authorize", params });
+    expect(response.status).toBe(302);
+    const location = new URL(response.headers.get("location") ?? "");
+    expect(`${location.origin}${location.pathname}`).toBe(PROVIDER.authorizeEndpoint);
+    expect(location.searchParams.get("max_age")).toBe("0");
+    expect(location.searchParams.get("prompt")).toBe("login");
+    expect(location.searchParams.get("acr_values")).toBeNull();
+    const flow = flowSet(response);
+    expect(flow).toMatchObject({ kind: "provider", returnTo: "/authorize", params, freshLogin: true });
+    expect(location.searchParams.get("state")).toBe(flow["stateNonce"]);
+    expect(response.headers.getSetCookie().some((line) => line.startsWith(`${kernelSurfaces().cookieNames.session}=`))).toBe(false);
+  });
+
+  it("keeps an app's open page as the return target", async () => {
+    const response = await callback(surface(notFresh), { returnTo: "/apps/notes", params: {} });
+    expect(flowSet(response)).toMatchObject({ returnTo: "/apps/notes", freshLogin: true });
+  });
+
+  it("refuses a fresh leg that still brings no fresh login, rather than asking again", async () => {
+    const response = await callback(surface(notFresh), { returnTo: "/authorize", params: {}, freshLogin: true });
+    expect(response.status).toBe(400);
+    expect(await response.json()).toMatchObject({ error: "access_denied", error_description: "Sign in again at your identity provider." });
+    expect(response.headers.get("location")).toBeNull();
+  });
+
+  it("signs in on a fresh leg that brings a fresh login", async () => {
+    const response = await callback(
+      surface(async () => ({ subject: "usr_person", email: "person@fixture.test", displayName: undefined, created: false })),
+      { returnTo: "/apps/notes", params: {}, freshLogin: true },
+    );
+    expect(response.status).toBe(302);
+    expect(response.headers.get("location")).toBe(`${ISSUER}/apps/notes`);
+    expect(response.headers.getSetCookie().some((line) => line.startsWith(`${kernelSurfaces().cookieNames.session}=`))).toBe(true);
+  });
+});

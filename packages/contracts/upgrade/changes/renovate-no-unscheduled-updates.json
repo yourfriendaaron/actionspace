@@ -1,0 +1,8 @@
+{
+  "workflow_tools": [
+    {
+      "path": "templates/workflow/renovate.json",
+      "what": "updateNotScheduled false: an open Renovate pull request is updated only inside the schedule, so a push to main no longer rebases the weekly batch and reruns ci off schedule; re-copy it (scripts/drift --write)"
+    }
+  ]
+}

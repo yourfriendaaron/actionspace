@@ -1,0 +1,8 @@
+{
+  "workflow_tools": [
+    {
+      "path": "templates/workflow/worktree.sh",
+      "what": "prune reads every process's working directory with one readlink where readlink takes several operands (GNU, BSD), instead of one readlink a process for each worktree it classifies: a prune on a busy machine forks a few calls, not tens of thousands, and its fixture runs in seconds. A worktree a process works in is kept as before. Re-copy worktree.sh (scripts/drift --write)"
+    }
+  ]
+}

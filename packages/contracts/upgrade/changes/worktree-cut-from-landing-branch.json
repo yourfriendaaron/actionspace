@@ -1,0 +1,16 @@
+{
+  "workflow_tools": [
+    {
+      "path": "templates/workflow/worktree.sh",
+      "what": "re-sync: a new task branch is cut from the local landing branch (WF_STAGE_BRANCH, default batch) when it holds commits origin/<base> lacks, so the task builds on the staged, unshipped work; otherwise, and for a land-<n> branch, from origin/<base> as before"
+    },
+    {
+      "path": "templates/workflow/test-worktree-prune.sh",
+      "what": "re-sync: covers the cut from batch when it is ahead, from origin/main when it is level, and a landing's branch from origin/main"
+    },
+    {
+      "path": "templates/skills/flow-build/SKILL.md",
+      "what": "step 4 no longer asks for `git branch <name> batch` before the cut: the cut starts from batch itself; a copied skill takes the line by hand"
+    }
+  ]
+}
