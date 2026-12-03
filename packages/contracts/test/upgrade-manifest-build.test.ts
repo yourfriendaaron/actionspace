@@ -58,6 +58,16 @@ describe("build and show", () => {
     expect(count(r.err, "predates the manifest"), "show with no manifest names the fallback").toBe(1);
   });
 
+  it("lists a renamed released change file in no later manifest", () => {
+    repo.branch("renamed", "main");
+    repo.write(`${CHANGES}/check-land-speed.json`, '{ "none": "renamed" }\n');
+    repo.commit("renamed");
+    const r = repo.run("build", "--version", "12.0.0", "--published", "none", "--dir", t("renamed"));
+    expect(r.rc, r.err).toBe(0);
+    expect(changesOf(t("renamed/12.0.0.json")), "the version being built leaves it out").toEqual(["second"]);
+    repo.branch("main-again", "main", true);
+  });
+
   it("build refuses a pin outside the backfill, and a shallow clone", () => {
     repo.write(`${CHANGES}/future.json`, '{ "release": "9.0.0", "none": "x" }\n');
     const r = repo.run("build", "--version", "7.2.0");
