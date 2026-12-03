@@ -1,0 +1,14 @@
+{
+  "steps": [
+    {
+      "when": "an adopter that installs @yourfriendaaron/design-system or renders the kernel's screens",
+      "do": "Move @carbon/react to 1.121.0 or later and @carbon/styles to 1.120.0 or later, the Carbon the shipped baselines render on and the new peer floor."
+    }
+  ],
+  "fixtures": [
+    {
+      "what": "A screenshot baseline of a side nav whose header menu item has a label too long for its row can move: @carbon/styles 1.120 truncates it. A dark-theme baseline of a notification or status can move: @carbon/themes 11.86 adds dark theme tokens for them. No baseline the package ships moved.",
+      "grep": "SideNavHeaderItems|HeaderSideNavItems|Notification"
+    }
+  ]
+}
