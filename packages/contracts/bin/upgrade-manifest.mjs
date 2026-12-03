@@ -176,6 +176,20 @@ const RESTATED = new Map([
   ["packages/contracts/upgrade/changes/press-guard.json", "b0ef2fc9c438e37640953216e9c9fca118bfa5bf5be30654539a994843f7247a"],
   ["packages/contracts/upgrade/changes/adopter-ask-acceptance.json", "88ad0043aad4fe64973dff9a073499ac9e919e4d7c65f35c9371ab8d8b0555d9"],
 ]);
+// Released change files the director let leave: hashes of their paths, since
+// a path can itself hold a name that may not be public.
+const REMOVED = new Set([
+  "ac805fd6eb845650c3682d4fe5b764121f24334a0c318879b93f98d4c7034957",
+  "89b92d10d47123a3c16fc4f9dd5507b7182b5a9ad8acc956dcadcd1b2982e93d",
+  "4e0bb9a5281b0d0070e9195f456fb0d1634d57eff3a11adf9a06ad746c5f88cc",
+]);
+// Released change files under a new name, each to the stable that lists its
+// record, so no later manifest lists it again.
+const RENAMED = new Map([
+  ["packages/contracts/upgrade/changes/check-land-speed.json", "11.40.0"],
+  ["packages/contracts/upgrade/changes/adopter-templates-worktrees.json", "11.40.0"],
+]);
+const removable = (path) => REMOVED.has(createHash("sha256").update(path).digest("hex"));
 const restated = (path, text) => text !== null && RESTATED.get(path) === createHash("sha256").update(text).digest("hex");
 
 const fail = (message) => {
@@ -432,7 +446,7 @@ const stableOf = (path, root) => {
 };
 
 /** The release a change file first shipped in: its pin, else the oldest stable tag holding the commit that added it, else `current`. */
-const releaseOf = ({ file, change }, current, root) => change.release ?? stableOf(relative(root, file), root) ?? current;
+const releaseOf = ({ file, change }, current, root) => change.release ?? RENAMED.get(relative(root, file)) ?? stableOf(relative(root, file), root) ?? current;
 
 /**
  * The manifests, keyed by release, from the change files, with `derived`, a
@@ -1066,7 +1080,7 @@ const check = ({ base = "origin/main", head, exempt }) => {
   // refused; a correction is a new change file of the release being built.
   const built = changed.filter((path) => dirname(path) === dirname(changesDir) && path.endsWith(".json"));
   if (built.length > 0) fail(`the range writes a manifest by hand, which only publish builds: ${built.join(", ")}`);
-  const removed = diff("D").filter((path) => dirname(path) === changesDir && path.endsWith(".json"));
+  const removed = diff("D").filter((path) => dirname(path) === changesDir && path.endsWith(".json") && !removable(path));
   if (removed.length > 0) fail(`the range removes or moves a change file, which drops its record from every manifest built after: ${removed.join(", ")}`);
   for (const path of diff("M").filter((path) => dirname(path) === changesDir && path.endsWith(".json"))) {
     const before = gitOk(["show", `${mergeBase}:${path}`], root);

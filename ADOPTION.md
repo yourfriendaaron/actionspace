@@ -68,14 +68,41 @@ reaches you as a new version. The root documents (`PHILOSOPHY.md`, `STACK.md`,
 `OPERATIONS.md`, this file) and the decision records (`docs/adr/`) are read in
 this repository; the package does not carry them.
 
-**Registry.** The packages are public on npm, so an install needs no token and
-no registry setting. Remove any `@yourfriendaaron:registry=` line from
-`.npmrc`.
+**Registry.** The packages are on GitHub Packages. `.npmrc` maps the scope and
+holds no credential:
+
+```ini
+@yourfriendaaron:registry=https://npm.pkg.github.com
+```
+
+pnpm expands environment variables in a user-level npmrc but not in a
+repository's own, so each machine's `~/.npmrc` carries one line that names the
+token (a `read:packages` credential) without holding it; with the variable
+unset, every pnpm command but a registry fetch still works. CI's
+`actions/setup-node` with `registry-url` writes the same line from the run's
+token.
+
+```ini
+//npm.pkg.github.com/:_authToken=${NODE_AUTH_TOKEN:-}
+```
+
+```sh
+NODE_AUTH_TOKEN=$(gh auth token) pnpm install --frozen-lockfile
+```
+
+**Grant the repository read access to each package.** Each private package
+holds its own "Manage Actions access" list, which starts with the publishing
+repository alone. For every `@yourfriendaaron` package the repository
+installs, add the repository with Read in the package's settings; GitHub has
+no API for it. Until then CI fails that package's install with 403
+Forbidden, while a local install with a personal token works. Do it again
+for a package the repository starts to install later.
 
 Pin every `@yourfriendaaron/*` dependency exactly, all at the same version.
 `pnpm-workspace.yaml` exempts `@yourfriendaaron/*` from `minimumReleaseAge`
 (`minimumReleaseAgeExclude`), and `renovate.json` does the same in a package
-rule.
+rule, carries the scope line as `npmrc` and reads the registry token from a
+Renovate secret in `hostRules`.
 
 **What you write, because it must be a file in your tree.** Start each from
 this repository's file of the same name and own it from then on:
