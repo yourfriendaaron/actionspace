@@ -36,8 +36,8 @@
     "test": "vitest run --root ../.. --project test-node --project test-node-isolated packages/kernel/test/"
   },
   "peerDependencies": {
-    "@carbon/react": "^1.120.0",
-    "@carbon/styles": "^1.119.0",
+    "@carbon/react": "^1.121.0",
+    "@carbon/styles": "^1.120.0",
     "@yourfriendaaron/capability": "workspace:^",
     "@yourfriendaaron/design-system": "workspace:^",
     "hono": "^4.13.17",
@@ -71,8 +71,8 @@
     "pg": "^8.23.0"
   },
   "devDependencies": {
-    "@carbon/react": "1.120.0",
-    "@carbon/styles": "1.119.0",
+    "@carbon/react": "1.121.0",
+    "@carbon/styles": "1.120.0",
     "@types/pg": "^8.23.1",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
