@@ -202,6 +202,15 @@ describe("what an adopter meets owes a change file", () => {
     repo.commit("removed");
     expect(check().rc, "removing a change file is refused").toBe(1);
 
+    branch("allowed-removal");
+    repo.write(`${CHANGES}/packages-on-npm.json`, '{ "none": "x" }\n');
+    repo.commit("allowed-removal");
+    repo.git("branch", "-q", "-f", "base");
+    repo.git("rm", "-q", `${CHANGES}/packages-on-npm.json`);
+    repo.commit("allowed-removal-gone");
+    r = check();
+    expect(r.rc, `a removal the director let through passes: ${r.err}`).toBe(0);
+
     branch("backfill");
     repo.write(`${CHANGES}/old.json`, '{ "release": "7.0.0", "none": "old" }\n');
     repo.commit("backfill");

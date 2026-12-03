@@ -1,4 +1,4 @@
-# Publishes every package to npm as a stable release on each push
+# Publishes every package to GitHub Packages as a stable release on each push
 # to `main` (already passed `ci`, so nothing is re-tested): WF-29.
 #
 # Version is `<major>.<n>.0` (scripts/release-version.mjs next): major is the
@@ -15,12 +15,8 @@
 # since the last stable names. The `release` job then tags the commit and
 # creates its GitHub release with the manifest rendered as its notes.
 #
-# npm trusts this workflow by name (trusted publishing): each package names
-# this repository and publish.yml as its publisher, so no token is stored.
-# A package npm has never seen is first published by hand.
-#
 # Both jobs stay on GitHub's hosted runners, unlike ci.yml and audit.yml: they
-# hold the publish identity and tag-writing token, and on the owner's machine any
+# hold the publish and tag-writing tokens, and on the owner's machine any
 # repository's CI can persist through the container socket.
 name: publish
 
@@ -45,7 +41,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
-      id-token: write # npm trusted publishing
+      packages: write
     outputs:
       version: ${{ steps.version.outputs.version }}
       notes: ${{ steps.manifest.outputs.notes }}
@@ -68,11 +64,14 @@ jobs:
       - run: |
           command -v corepack >/dev/null 2>&1 || npm install -g --no-audit --no-fund --silent corepack@0.36.0
           corepack enable && corepack install
+      # Writes the .npmrc for @yourfriendaaron, token from NODE_AUTH_TOKEN.
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version-file: .nvmrc
           cache: pnpm
           cache-dependency-path: pnpm-lock.yaml
+          registry-url: https://npm.pkg.github.com
+          scope: "@yourfriendaaron"
       # Every route, capability and namespaced list entry the shipped source
       # gains or drops since the last stable is named by a change file the
       # release adds, or nothing publishes: the release-wide form of the check
@@ -97,9 +96,11 @@ jobs:
       # The stable manifests already published never change: fetch them. Only
       # a registry that has no stable contracts yet (E404 with no stable tag
       # in the repository) rebuilds them from the change files; an E404 once
-      # a stable is tagged is a package npm does not serve, and it and
+      # a stable is tagged is a token that cannot read the package, and it and
       # any other failure stop the run.
       - name: Fetch the published contracts
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -eu
           mkdir -p "$RUNNER_TEMP/published"
@@ -139,6 +140,7 @@ jobs:
       # commit with that run's bytes. Rerun that run's release job instead.
       - name: Publish
         env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           VERSION: ${{ steps.version.outputs.version }}
         run: |
           set -eu

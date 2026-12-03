@@ -25,7 +25,9 @@ director has held waits for them.
    command (a repository that vendors the packages as tarballs through pnpm
    overrides, where an edited pin installs nothing), run it with the target.
    Otherwise move every `@yourfriendaaron/*` pin, in every `package.json`, to
-   the target, then run an unfrozen install: `pnpm install`. Either way, end with
+   the target, then run an unfrozen install with the token in that one
+   command's environment, through the `~/.npmrc` line ADOPTION.md gives:
+   `NODE_AUTH_TOKEN=$(gh auth token) pnpm install`. Either way, end with
    `node -p "require('@yourfriendaaron/contracts/package.json').version"`:
    anything but the target means the bump installed nothing, so stop and fix
    the route before step 3. Candidate packs (below) install the same way,
