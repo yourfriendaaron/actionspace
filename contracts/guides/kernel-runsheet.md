@@ -107,9 +107,7 @@ production depends on.
    production's validation.
 3. **The one local command** (`WF-22`). `@yourfriendaaron/dev-stack` is a root
    development dependency and `dev-stack up` starts the kernel from this
-   commit. Grant the repository's CI access to each package before the first
-   push (`ADOPTION.md` "Grant the repository read access to each package"), or
-   every job fails at install.
+   commit.
 4. **The developer credentials file** (`SEC-20a`). The adopter's first
    one-shot step in the one command makes each value the stack can make for
    itself (the three secrets, local client secrets, the loopback certificate)

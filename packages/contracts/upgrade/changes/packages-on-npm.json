@@ -1,0 +1,18 @@
+{
+  "steps": [
+    {
+      "when": "every adopter that installs @yourfriendaaron packages",
+      "do": "Delete the @yourfriendaaron:registry line from .npmrc, the npm.pkg.github.com token line from ~/.npmrc and CI, and the npmrc and hostRules entries for it in renovate.json: the packages install from npm with no token. Run pnpm install and commit the lockfile."
+    },
+    {
+      "when": "an adopter that copied the adopt skill rather than linking it",
+      "do": "Re-copy templates/skills/adopt/SKILL.md: the bump's install takes no token."
+    }
+  ],
+  "fixtures": [
+    {
+      "what": "A registry line for GitHub Packages: the packages are on npm.",
+      "grep": "npm.pkg.github.com"
+    }
+  ]
+}
