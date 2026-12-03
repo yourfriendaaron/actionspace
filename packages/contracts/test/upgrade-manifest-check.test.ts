@@ -211,6 +211,14 @@ describe("what an adopter meets owes a change file", () => {
     r = check();
     expect(r.rc, `a removal the director let through passes: ${r.err}`).toBe(0);
 
+    branch("renamed-released");
+    repo.write("templates/land", "echo there\n");
+    repo.write(`${CHANGES}/check-land-speed.json`, '{ "none": "renamed" }\n');
+    repo.commit("renamed-released");
+    r = check();
+    expect(r.rc, "a renamed released change file is not the range's own").toBe(1);
+    expect(count(r.err, "adds no change file"), "and the refusal is the missing change file").toBe(1);
+
     branch("backfill");
     repo.write(`${CHANGES}/old.json`, '{ "release": "7.0.0", "none": "old" }\n');
     repo.commit("backfill");

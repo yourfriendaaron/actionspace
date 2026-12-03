@@ -1,0 +1,3 @@
+{
+  "none": "The packages install from GitHub Packages, as the guides say; two released change files carry new names and no later manifest lists them again. An adopter installing from GitHub Packages does nothing."
+}

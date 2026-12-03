@@ -1072,7 +1072,7 @@ const check = ({ base = "origin/main", head, exempt }) => {
   const changesDir = relative(root, CHANGES);
   const pinned = new Set(changes.filter(({ change }) => change.release).map(({ file }) => relative(root, file)));
   const own = [...diff("A"), ...untracked].filter(
-    (path) => dirname(path) === changesDir && path.endsWith(".json") && !pinned.has(path),
+    (path) => dirname(path) === changesDir && path.endsWith(".json") && !pinned.has(path) && !RENAMED.has(path),
   );
   // A pin moves a record to an old release, so only a backfill may carry one:
   // a range that adds or changes the pin of a file already on the base, or
