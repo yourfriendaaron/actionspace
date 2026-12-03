@@ -391,8 +391,7 @@ It is not:
 
 You need [Node.js](https://nodejs.org) 24.12 or later and
 [Git](https://git-scm.com). This needs no account and no AI key, because
-the examples use a scripted model. (Installing the packages in your own
-repository does need a GitHub token: see "Packages".)
+the examples use a scripted model.
 
 1. Clone this repository and open its folder.
 2. On Node 25 or later, run `npm install -g corepack` first.
@@ -422,7 +421,7 @@ It worked if the last lines show every test file as `passed` and none as
 
 ## Packages
 
-Every package is published to GitHub Packages under one shared version.
+Every package is published to npm under one shared version.
 Each merge to `main` publishes a stable release under the npm tag `latest`.
 Before the merge, CI packs every package, installs the packs into a clean
 reference project and runs its tests. Your repository installs the stable
@@ -445,10 +444,7 @@ the packs.
 | [`dev-stack`](./packages/dev-stack/) | One command that runs a realistic local copy of the system, with test sign-ins and sample data. Development only. |
 | [`kernel-fixture`](./packages/kernel-fixture/) | The fixture organisation the journeys above run against. Not published. |
 
-GitHub Packages asks for a GitHub token with `read:packages` on every
-install, even of a public package; [`ADOPTION.md`](./ADOPTION.md)
-"Registry" shows where it goes. Reading the code and running the tests here
-needs no token.
+The packages are public on npm, so installing them needs no token.
 
 ## Working in this repository
 
