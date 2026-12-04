@@ -347,6 +347,7 @@ describe("checkAgentBaseline", () => {
     expect(cites(run("PNPM_FROZEN_LOCKFILE=false pnpm install --frozen-lockfile"))).toEqual(["SEC-28d"]);
     expect(run("#!/bin/sh", "export npm_config_frozen_lockfile=0").findings.map((finding) => finding.where)).toEqual(["scripts/setup.sh:2"]);
     expect(cites(run("pnpm_config_frozen_lockfile=false pnpm install --frozen-lockfile"))).toEqual(["SEC-28d"]);
+    expect(cites(run("export 'pnpm_config_frozen_lockfile'=false"))).toEqual(["SEC-28d"]);
   });
 
   it("tells a global install what a lockfile install cannot", () => {

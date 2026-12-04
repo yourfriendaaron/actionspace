@@ -709,7 +709,7 @@ const FROZEN: Readonly<Record<string, readonly string[]>> = {
   yarn: ["--immutable", "--frozen-lockfile"],
   bun: ["--frozen-lockfile"],
 };
-const UNFROZEN_VARIABLE = /\b(?:PNPM_FROZEN_LOCKFILE|p?npm_config_frozen_lockfile)\s*[:=]\s*["']?(?:false|0)\b/i;
+const UNFROZEN_VARIABLE = /\b(?:PNPM_FROZEN_LOCKFILE|p?npm_config_frozen_lockfile)["']?\s*[:=]\s*["']?(?:false|0)\b/i;
 /**
  * npm's or pnpm's registry, or the one corepack fetches pnpm from, set by a
  * variable in any case: a shell assignment, quoted or not.
