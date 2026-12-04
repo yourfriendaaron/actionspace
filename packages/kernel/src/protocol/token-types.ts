@@ -157,4 +157,10 @@ export interface TokenResponse {
   issued_token_type?: string;
   /** An identifier, not a secret (`JWT-08`). */
   jti: string;
+  /**
+   * A person's code and refresh answers only: the scopes, space-separated, the
+   * person's live grant allows this client under its ceiling, whatever was
+   * requested (`IDN-09`). A grant to nobody; the app's hint for asking again.
+   */
+  grantable_scope?: string;
 }

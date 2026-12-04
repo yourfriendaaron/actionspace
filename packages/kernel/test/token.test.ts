@@ -339,6 +339,58 @@ describe("a resource spelled with a trailing slash on its empty path", () => {
   });
 });
 
+describe("the scopes a person could be granted, on the code and refresh answers", () => {
+  const person: SubjectTokenClaims = { sub: SUBJECT, principalType: "user" };
+  /** An agent client whose live grant holds one scope the person has and one human-only scope. */
+  const HELPER: ClientRow = { ...ORDINARY, id: "app_01TOKENHELPER", name: "helper", isAgentClient: true };
+  const HELPER_GRANT: ServicePrincipalRow = { ...PRINCIPAL, id: HELPER.id, name: "helper", scopes: ["notes:read", "notes:owner"] };
+  /** The person's live grant on the notes app, which a test narrows between answers. */
+  let granted: string[];
+  const setOf = (value: string | undefined) => new Set((value ?? "").split(" ").filter((scope) => scope !== ""));
+
+  beforeEach(() => {
+    granted = ["notes:read", "notes:write", "notes:owner"];
+    stores = memoryStores({
+      clients: [ORDINARY, HELPER],
+      principals: [HELPER_GRANT],
+      scopes: (subject, app) => (subject === SUBJECT && app === "notes" ? granted : []),
+      users: [{ subject: SUBJECT, email: "person@fixture.test" }],
+    });
+  });
+
+  async function signIn(client: ClientRow, scope: string) {
+    const deps = authorizeDeps();
+    const { pkce, request } = authorizeRequest(scope, { clientId: client.id });
+    const { code } = await issueAuthorizationCode(deps, request, await validateAuthorizationRequest(deps, request, SUBJECT), APPROVING_SESSION);
+    return authorizationCodeGrant(await tokenDeps(person), tokenRequest({
+      grantType: "authorization_code", clientId: client.id, clientSecret: SECRET, code, codeVerifier: pkce.verifier, redirectUri: REDIRECT, resource: APP_AUDIENCE,
+    }));
+  }
+  const refresh = async (client: ClientRow, refreshToken: string) =>
+    refreshTokenGrant(await tokenDeps(person), tokenRequest({ grantType: "refresh_token", clientId: client.id, clientSecret: SECRET, refreshToken, resource: APP_AUDIENCE }));
+
+  it("names every scope the person's roles allow under the client's ceiling, whatever was asked, and follows the roles at each refresh", async () => {
+    const issued = await signIn(ORDINARY, "notes:read");
+    expect(issued.scope).toBe("notes:read");
+    // The person holds `notes:owner` too; the ordinary client's ceiling is `notes:read notes:write`.
+    expect(setOf(issued.grantable_scope)).toEqual(new Set(["notes:read", "notes:write"]));
+    granted = ["notes:read"];
+    const narrowed = await refresh(ORDINARY, issued.refresh_token!);
+    expect(setOf(narrowed.grantable_scope)).toEqual(new Set(["notes:read"]));
+    granted = ["notes:read", "notes:write"];
+    const widened = await refresh(ORDINARY, narrowed.refresh_token!);
+    expect(widened.scope).toBe("notes:read");
+    expect(setOf(widened.grantable_scope)).toEqual(new Set(["notes:read", "notes:write"]));
+  });
+
+  it("never names a scope beyond the client's ceiling: an agent client's grant without its human-only scope", async () => {
+    const issued = await signIn(HELPER, "notes:read notes:write notes:owner");
+    expect(setOf(issued.grantable_scope)).toEqual(new Set(["notes:read"]));
+    const refreshed = await refresh(HELPER, issued.refresh_token!);
+    expect(setOf(refreshed.grantable_scope)).toEqual(new Set(["notes:read"]));
+  });
+});
+
 describe("refresh rotation's reuse detection", () => {
   const person: SubjectTokenClaims = { sub: SUBJECT, principalType: "user" };
   /** The grant's clock, which each test moves on by hand. */

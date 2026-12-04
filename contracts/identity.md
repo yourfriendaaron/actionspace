@@ -64,6 +64,11 @@ Rationale: `guides/security.md` "Rationale: identity.md".
    - If the kernel is unreachable, existing claims stand until the current
      access token's `exp` and not past it.
    - Every refresh updates the stored token id to the newly minted one.
+   - The kernel's code and refresh answers for a person also carry
+     `grantable_scope`: every scope the person's live grant allows this
+     client for the app under its issuance ceiling and acting grant,
+     whatever was requested. It grants nothing; an app reads it only to
+     decide whether asking the kernel again can gain a scope.
 
    Revocation is bounded by the access-token lifetime, not the cookie lifetime.
 

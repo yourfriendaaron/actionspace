@@ -52,9 +52,13 @@ function scopeDigest(scope: string): string {
   return digest(scope).slice(0, DIGEST_CHARS);
 }
 
-/** The declared scopes a session holds, as digests, sealed into the flow so the callback knows what is new. */
-export function heldDigests(declared: readonly string[], held: readonly string[]): string {
-  return declared.filter((scope) => held.includes(scope)).map(scopeDigest).join(".");
+/**
+ * The declared scopes among `scopes`, as digests: what a session holds, sealed
+ * into the flow so the callback knows what is new, and what the kernel says
+ * the person could be granted, sealed into the session.
+ */
+export function declaredDigests(declared: readonly string[], scopes: readonly string[]): string {
+  return declared.filter((scope) => scopes.includes(scope)).map(scopeDigest).join(".");
 }
 
 /** Whether a renewal's token holds a declared scope the session it renews did not. */
@@ -97,14 +101,17 @@ export function nextMark(
  * The outcome to record for a try starting now, or `undefined` when none may
  * start. A declared scope never tried starts one at once. Otherwise only the
  * interval allows another: never after a decline or a second unreturned try,
- * and never for a person holding none of the app's scopes, whose empty grant
- * the kernel always answers with its consent page.
+ * never for a person holding none of the app's scopes, whose empty grant
+ * the kernel always answers with its consent page, and, when the session
+ * holds the kernel's newest word on what the person could be granted
+ * (`grantable`, `declaredDigests`), never for a scope it leaves out.
  */
 export function renewalDue(input: {
   readonly mark: RenewalMark | undefined;
   readonly subject: string;
   readonly declared: readonly string[];
   readonly held: readonly string[];
+  readonly grantable?: string | undefined;
   readonly nowMs: number;
   readonly retryAfterMs: number;
 }): "u1" | "u2" | undefined {
@@ -113,6 +120,8 @@ export function renewalDue(input: {
   const mark = input.mark?.subject === input.subject ? input.mark : undefined;
   if (mark === undefined || missing.some((scope) => !mark.tried.includes(scopeDigest(scope)))) return "u1";
   if (missing.length === input.declared.length) return undefined;
+  const grantable = input.grantable?.split(".");
+  if (grantable !== undefined && !missing.some((scope) => grantable.includes(scopeDigest(scope)))) return undefined;
   if (input.nowMs - mark.atMs < input.retryAfterMs) return undefined;
   if (mark.outcome === "r") return "u1";
   return mark.outcome === "u1" ? "u2" : undefined;

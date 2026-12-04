@@ -801,7 +801,7 @@ describe("scope renewal", () => {
     expect((await load(browser)).location).toBe(LOGIN);
   });
 
-  it("a person lacking the scope is asked again only after the interval, across a refresh and a stale host copy", async () => {
+  it("with no grantable scopes from the kernel, a person lacking the scope is asked again only after the interval, across a refresh and a stale host copy", async () => {
     const { w, browser } = await renewing();
     await land(browser, await leave(w, browser));
     // A refresh, then another copy writing back the session envelope it knew: the mark is neither's to lose.
@@ -814,6 +814,56 @@ describe("scope renewal", () => {
     await expectServed(browser);
     w.advance(1);
     expect((await load(browser)).location).toBe(LOGIN);
+  });
+
+  describe("when the kernel names the scopes the person's roles allow", () => {
+    const HOUR = 60 * 60 * 1000;
+    /** Page loads an hour apart, each served with no trip to the kernel's sign-in. */
+    async function servedHourly(w: World, browser: Person, hours: number) {
+      const before = w.fake.calls().authorizationCode;
+      for (let hour = 0; hour < hours; hour += 1) {
+        w.advance(HOUR);
+        const page = await load(browser);
+        expect([page.status, page.location]).toEqual([200, null]);
+      }
+      expect(w.fake.calls().authorizationCode).toBe(before);
+    }
+
+    it("a person allowed only one of two declared scopes, loading pages hourly for 4 days, is never sent to renew", async () => {
+      const w = world({ renews: {} });
+      w.fake.grantable([OLD]);
+      const browser = w.browser();
+      browser.host = w.hostCopy(BOTH);
+      await browser.signIn("/", OLD);
+      await servedHourly(w, browser, 4 * 24);
+    });
+
+    it("a refresh whose answer allows the missing scope renews on the first page load past the interval, not inside it", async () => {
+      const w = world({ renews: {} });
+      w.fake.grantable([OLD]);
+      const browser = w.browser();
+      browser.host = w.hostCopy(BOTH);
+      await browser.signIn("/", OLD);
+      w.advance(DAY / 2);
+      await expectServed(browser);
+      w.fake.grantable(BOTH);
+      // Past the access token's life, so this load refreshes and reads the new answer, inside the interval.
+      w.advance(FIFTEEN_MINUTES);
+      await expectServed(browser);
+      expect(w.fake.calls().refresh).toBeGreaterThan(0);
+      w.advance(DAY / 2 - FIFTEEN_MINUTES);
+      expect((await load(browser)).location).toBe(LOGIN);
+    });
+
+    it("a scope declared after sign-in that the roles do not allow renews exactly once", async () => {
+      const w = world({ renews: {} });
+      w.fake.grantable([OLD]);
+      const browser = w.browser();
+      await browser.signIn("/");
+      browser.host = w.hostCopy(BOTH);
+      await land(browser, await leave(w, browser));
+      await servedHourly(w, browser, 4 * 24);
+    });
   });
 
   it("a scope granted after a try that gained nothing arrives on the first page load after the interval", async () => {
