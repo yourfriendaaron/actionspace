@@ -63,6 +63,7 @@ import {
   refuseUnlessLive,
   requireLivePerson,
   resolveResourceApp,
+  toPersonResponse,
   toResponse,
 } from "./token-issue.js";
 import { AccountStandingUnavailable } from "./token-issue.js";
@@ -285,7 +286,7 @@ export async function authorizationCodeGrant(
   assertMayTarget(client, row.resource);
   const policy = await resolveClientIssuancePolicy(deps, client, row.resource);
   const actingGrant = policy.actingGrant;
-  const { scopes, roles } = await grantScopes(deps, {
+  const { scopes, roles, grantable } = await grantScopes(deps, {
     subject: row.subject,
     requested: row.grantedScopes,
     issuance: policy,
@@ -338,7 +339,7 @@ export async function authorizationCodeGrant(
     await deps.refreshTokens.revokeFamily(familyId, SESSIONS_ENDED_REASON, now);
     throw new OAuthError("invalid_grant", "The authorization code is not valid.");
   }
-  return toResponse(minted, refresh);
+  return toPersonResponse(minted, refresh, grantable);
 }
 
 /** Refresh with rotation and reuse detection (`JWT-16` bullet 3). */
@@ -390,14 +391,14 @@ export async function refreshTokenGrant(
     }
     throw error;
   }
-  const { minted, successor } = prepared;
+  const { minted, successor, grantable } = prepared;
   if (presented.retiredAt === undefined) {
     // Single use: claim the parent, then retire, retire the siblings and issue
     // the successor in one statement. `spent` lost the race to another
     // redemption, or found its parent's line redeemed past it, and takes the
     // same overlap test as a token presented retired.
     const outcome = await deps.refreshTokens.rotate(presented, successor.row, now);
-    if (outcome === "rotated") return toResponse(minted, successor.value);
+    if (outcome === "rotated") return toPersonResponse(minted, successor.value, grantable);
     if (outcome === "revoked") {
       throw new OAuthError("invalid_grant", "The grant was revoked during redemption.");
     }
@@ -408,12 +409,14 @@ export async function refreshTokenGrant(
     await deps.refreshTokens.revokeFamily(presented.familyId, "replayed", now);
     throw new OAuthError("invalid_grant", "The refresh token has already been used.");
   }
-  return toResponse(minted, successor.value);
+  return toPersonResponse(minted, successor.value, grantable);
 }
 
 interface PreparedRefresh {
   minted: IssuedAccessToken;
   successor: { value: string; row: NewRefreshToken };
+  /** What the client could be granted for the person now (`grantScopes`). */
+  grantable: string[];
 }
 
 /**
@@ -467,7 +470,7 @@ async function prepareRefresh(
   const person = await requireLivePerson(deps, presented.subject, now);
   const policy = await resolveClientIssuancePolicy(deps, client, presented.resource);
   const actingGrant = policy.actingGrant;
-  const { scopes, roles } = await grantScopes(deps, {
+  const { scopes, roles, grantable } = await grantScopes(deps, {
     subject: presented.subject,
     requested: consented,
     issuance: policy,
@@ -504,7 +507,7 @@ async function prepareRefresh(
     isAgentClient: client.isAgentClient,
     now,
   });
-  return { minted, successor };
+  return { minted, successor, grantable };
 }
 
 /** A service principal with its own scopes, no `act`, no person (`IDN-04`). */

@@ -222,6 +222,10 @@ export async function personActingGrant(
  * `roles` is informational (`AUTHZ-03`) and belongs to the person the token is
  * minted for, so only a mint that is not delegated carries any; the same
  * `actingGrant` that makes a mint delegated keeps a service token's roles empty.
+ *
+ * `grantable` is the same bound with the person's whole live grant as the
+ * request: what this client could be granted for them now, whatever was asked
+ * (`IDN-09`). It never names a scope past the ceiling or the acting grant.
  */
 export async function grantScopes(
   deps: Pick<TokenDeps, "grants">,
@@ -233,20 +237,21 @@ export async function grantScopes(
     issuance: ClientIssuancePolicy;
     resourceApp: ResolvedResource;
   },
-): Promise<{ scopes: string[]; roles: string[] }> {
+): Promise<{ scopes: string[]; roles: string[]; grantable: string[] }> {
   const appName = input.resourceApp.app.name;
   const effective = await effectiveScopes(deps.grants, input.subject, appName);
-  const scopes = resolveScopes({
-    requested: input.requested,
-    effectivePrincipalGrant: effective,
-    issuanceCeiling: input.issuance.ceiling,
-    ...(input.issuance.actingGrant === undefined ? {} : { actingClientGrant: input.issuance.actingGrant }),
-  });
+  const bound = (requested: readonly string[]) =>
+    resolveScopes({
+      requested,
+      effectivePrincipalGrant: effective,
+      issuanceCeiling: input.issuance.ceiling,
+      ...(input.issuance.actingGrant === undefined ? {} : { actingClientGrant: input.issuance.actingGrant }),
+    });
   const roles =
     input.issuance.actingGrant === undefined
       ? resolveRolesForToken(await roleNameRows(deps.grants, input.subject, appName))
       : [];
-  return { scopes, roles };
+  return { scopes: bound(input.requested), roles, grantable: bound(effective) };
 }
 
 /**
@@ -292,6 +297,11 @@ export function toResponse(issued: IssuedAccessToken, refreshToken?: string, iss
     ...(issuedTokenType === undefined ? {} : { issued_token_type: issuedTokenType }),
     jti: issued.jti,
   };
+}
+
+/** A person's code or refresh answer: the token's own fields and the scopes they could be granted (`IDN-09`). */
+export function toPersonResponse(issued: IssuedAccessToken, refreshToken: string, grantable: readonly string[]): TokenResponse {
+  return { ...toResponse(issued, refreshToken), grantable_scope: grantable.join(" ") };
 }
 
 /**

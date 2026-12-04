@@ -53,6 +53,12 @@ export interface FakeKernelOAuth {
   /** The families revoked so far, by replay or sign-out. */
   revokedFamilies(): number;
   /**
+   * The `grantable_scope` every later code and refresh answer carries: the
+   * scopes the person's roles could be granted. Never called, or `undefined`,
+   * the answers carry none, as an older kernel's do.
+   */
+  grantable(scopes: readonly string[] | undefined): void;
+  /**
    * The kernel verifier an app composition holds, as `createKernelVerifier`
    * builds it: an access token this fake issued and that has not expired,
    * its context stamped with the `claims` the caller passes.
@@ -102,6 +108,7 @@ export function fakeKernelOAuth(options: FakeKernelOAuthOptions = {}): FakeKerne
   let authorizationCode = 0;
   let refresh = 0;
   let revoke = 0;
+  let grantable: readonly string[] | undefined;
 
   function issue(family: string, scopes: readonly string[]): Response {
     const jti = randomUUID();
@@ -113,7 +120,15 @@ export function fakeKernelOAuth(options: FakeKernelOAuthOptions = {}): FakeKerne
     refreshTokens.set(refreshToken, { family, scopes, retired: false });
     secrets.push(accessToken, refreshToken);
     return json(
-      { access_token: accessToken, token_type: "Bearer", expires_in: accessSeconds, scope: scopes.join(" "), refresh_token: refreshToken, jti },
+      {
+        access_token: accessToken,
+        token_type: "Bearer",
+        expires_in: accessSeconds,
+        scope: scopes.join(" "),
+        refresh_token: refreshToken,
+        jti,
+        ...(grantable === undefined ? {} : { grantable_scope: grantable.join(" ") }),
+      },
       200,
     );
   }
@@ -240,6 +255,9 @@ export function fakeKernelOAuth(options: FakeKernelOAuthOptions = {}): FakeKerne
     },
     secrets: () => [...secrets],
     revokedFamilies: () => revoked.size,
+    grantable(scopes) {
+      grantable = scopes;
+    },
     verifier: { verify: (token, claims) => verified(token, claims) },
     verify: (token) => verified(token, "fresh"),
   };
