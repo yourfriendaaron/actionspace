@@ -688,17 +688,18 @@ it.each([true, false])("renews a session's scopes as the person's grants carry t
     // Nothing was gained, so the session is the one from sign-in.
     expect(asksMore.jar.get(SESSION)).toBe(kept);
 
-    // 2, 4, 6, 8. The role lacks it: nothing is gained, and the daily try shows no page under skipConsentWhenApproved.
+    // 2, 4, 6, 8. The role lacks it: one try for the newly declared scope, then none while the kernel's answers say the roles do not allow it.
     const lacks = await someone("invoices.reader");
     await lacks.visit();
     lacks.declare(WIDER);
+    expect(await lacks.visit()).toEqual({ status: 200, scopes: READ, asked: 1, consentPages: coveredPages });
     for (let day = 0; day < 3; day += 1) {
-      expect(await lacks.visit()).toEqual({ status: 200, scopes: READ, asked: 1, consentPages: coveredPages });
       expect(await lacks.visit()).toEqual({ status: 200, scopes: READ, asked: 0, consentPages: 0 });
       lacks.nextDay();
     }
-    // Each try's own family is ended, never recorded as a sign-out; the session is the one from sign-in throughout.
-    expect(await endings(lacks.subject)).toEqual({ actions: Array.from({ length: 3 }, () => "kernel.renew_session"), reasons: ["renewed"] });
+    // The try's own family is ended, never recorded as a sign-out; the session is the one from sign-in throughout.
+    expect(await endings(lacks.subject)).toEqual({ actions: ["kernel.renew_session"], reasons: ["renewed"] });
+    // A role granted later reaches the session's next refresh, and the page load that refreshes past the interval asks.
     await grant(lacks.subject, "invoices.user");
     expect(await lacks.visit()).toEqual({ status: 200, scopes: WIDER, asked: 1, consentPages: 1 });
 

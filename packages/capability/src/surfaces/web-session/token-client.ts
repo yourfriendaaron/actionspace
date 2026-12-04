@@ -40,6 +40,8 @@ export interface IssuedTokens {
   readonly expiresInSeconds: number;
   /** The access token's `jti`, the one token id the session cookie records (`IDN-09`). */
   readonly tokenId: string;
+  /** The answer's `grantable_scope`: what the person could be granted now. Absent from a kernel that sends none. */
+  readonly grantable?: readonly string[];
 }
 
 export type TokenOutcome =
@@ -82,7 +84,14 @@ function issuedOf(body: unknown): IssuedTokens | undefined {
   const expiresIn = fields["expires_in"];
   if (accessToken === undefined || refreshToken === undefined || tokenId === undefined) return undefined;
   if (typeof expiresIn !== "number" || !Number.isFinite(expiresIn) || expiresIn <= 0) return undefined;
-  return { accessToken, refreshToken, expiresInSeconds: expiresIn, tokenId };
+  const grantable = fields["grantable_scope"];
+  return {
+    accessToken,
+    refreshToken,
+    expiresInSeconds: expiresIn,
+    tokenId,
+    ...(typeof grantable === "string" ? { grantable: grantable.split(" ").filter((scope) => scope !== "") } : {}),
+  };
 }
 
 async function jsonOf(response: Response): Promise<unknown> {

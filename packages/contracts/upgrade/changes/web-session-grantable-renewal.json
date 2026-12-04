@@ -1,0 +1,30 @@
+{
+  "steps": [
+    {
+      "when": "an app on createWebSession with scopeRenewal",
+      "do": "Nothing to change. Upgrade the kernel, then the app. The session now keeps the kernel's grantable_scope from each code and refresh answer, so a person whose roles do not allow a declared scope is asked for it once, when it is newly declared, and not again after each retryAfterMs; a role granted later is picked up at the session's next refresh and asked for after the interval. Against a kernel that sends no grantable_scope, every missing scope is still asked for again after the interval. An app holding its own stand-in for this deletes it."
+    },
+    {
+      "when": "a client or test that reads the kernel's token answers field by field",
+      "do": "A person's authorization_code and refresh_token answers carry one more field, grantable_scope: the space-separated scopes the person's live grant allows that client for the app under its ceiling, whatever was requested. It grants nothing; the token's scopes are still scope."
+    }
+  ],
+  "exports": [
+    {
+      "package": "@yourfriendaaron/capability",
+      "name": "fakeKernelOAuth (./testing): grantable",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/kernel",
+      "name": "TokenResponse: optional grantable_scope",
+      "change": "changed"
+    }
+  ],
+  "rule_meanings": [
+    {
+      "rule": "IDN-09",
+      "what": "The kernel's code and refresh answers for a person also carry grantable_scope, what the person's live grant allows the client under its ceiling; before, only the issued scope."
+    }
+  ]
+}
