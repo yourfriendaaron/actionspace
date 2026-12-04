@@ -12,6 +12,8 @@
   "exports": [
     { "package": "@yourfriendaaron/conformance", "name": "auditBaseRegistryDelta, BaseRegistryDeltaArgs, BaseRegistryDeltaVerdict (reason), BaseSnapshotAbsence", "change": "added" },
     { "package": "@yourfriendaaron/conformance", "name": "BaseSnapshotArgs.markers, BaseSnapshot.markers", "change": "added" },
-    { "package": "@yourfriendaaron/conformance", "name": "readBaseSnapshot: base takes a commit sha, and an empty base reads main", "change": "changed" }
+    { "package": "@yourfriendaaron/conformance", "name": "readBaseSnapshot: base takes a commit sha, and an empty base reads main", "change": "changed" },
+    { "package": "@yourfriendaaron/conformance", "name": "readBaseSnapshot, auditBaseRegistryDelta: read a base snapshot up to 64 MiB, and throw with the cause when git cannot run or its output passes that, never reading that as no base", "change": "changed" },
+    { "package": "@yourfriendaaron/conformance", "name": "checkCompatibilityLevel, classifyBreakingDelta, classifyRegistryDelta: two schemas that differ only in key order are unchanged, so a live registry and its committed snapshot give one verdict", "change": "changed" }
   ]
 }

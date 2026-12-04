@@ -8,10 +8,10 @@
  * the branch's snapshot fails until the branch adds its approval marker.
  */
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it, vi } from "vitest";
 import { auditBaseRegistryDelta, classifyRegistryDelta, markerFor, readBaseSnapshot, stableStringify } from "../src/index.js";
 import type { ApprovalMarker } from "../src/index.js";
 
@@ -172,6 +172,32 @@ describe("auditBaseRegistryDelta", () => {
       ["scope_widened", "ledger:entry.read", "ledger:write"],
     ]);
     expect(verdict.report).toContain("approved_on");
+  });
+
+  it("reads a base snapshot over 1 MiB and fails its regenerated widening", () => {
+    const others = Array.from({ length: 6000 }, (_, index) => capability({ name: `list_ledger_entries_${index}` }));
+    const root = repository();
+    writeFileSync(join(root, PATH), stableStringify([capability(), ...others]));
+    commit(root, "base");
+    git(root, "checkout", "-q", "-b", "feature");
+    writeFileSync(join(root, PATH), stableStringify([capability(WIDENED), ...others]));
+    commit(root, "regenerate");
+    expect(statSync(join(root, PATH)).size).toBeGreaterThan(1024 * 1024);
+
+    const verdict = auditBaseRegistryDelta({ root, path: PATH, markers: MARKERS });
+    expect(verdict.base?.entries).toHaveLength(6001);
+    expect(verdict.ok).toBe(false);
+    expect(verdict.unapproved.map((finding) => [finding.capability, finding.kind])).toEqual([["post_ledger_entry", "scope_widened"]]);
+  });
+
+  it("throws when git cannot run, never reading that as no base", () => {
+    const root = regenerated(WIDENED);
+    vi.stubEnv("PATH", "");
+    try {
+      expect(() => auditBaseRegistryDelta({ root, path: PATH, markers: MARKERS, ci: "true" })).toThrow(/could not be read/);
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 
   it("passes the same widening once the branch commits its approval marker", () => {

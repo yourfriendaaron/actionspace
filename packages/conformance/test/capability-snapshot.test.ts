@@ -29,6 +29,8 @@ import type { InvoiceFileRows } from "../../capability/src/examples/invoice-appr
 import { createFakeObjectStore } from "../../capability/src/testing.js";
 import { Registry } from "../../capability/src/registry.js";
 import { OVERDUE, defineMetricsCapabilities } from "../../capability/src/examples/metrics/capability.js";
+import { createInboxAssistant } from "../../capability/src/examples/inbox-assistant/capability.js";
+import type { AssistantModelPort } from "../../capability/src/examples/inbox-assistant/model.js";
 
 const { registry: approvalRegistry } = createInvoiceApproval({
   store: createFakeObjectStore(),
@@ -306,6 +308,20 @@ describe("the compatibility level is wired to the merge base (API-15a)", () => {
     expect(verdict.ok).toBe(false);
     expect(verdict.breaking.map((delta) => delta.kind)).toContain("input_field_removed");
     expect(verdict.report).toContain("input.invoice_id");
+  });
+
+  it("reads a live registry's union schemas as its committed copy does, so an unchanged registry passes", () => {
+    // The inbox assistant's inputs hold `anyOf` unions; the snapshot's rows are key-sorted and the live ones are not.
+    const { registry: inbox } = createInboxAssistant({ model: {} as AssistantModelPort });
+    const rows = inbox.serialize();
+    const unions = rows.filter((row) => JSON.stringify(row.input).includes('"anyOf"'));
+    expect(unions.length).toBeGreaterThan(0);
+    const snapshot = JSON.parse(stableStringify(rows)) as unknown;
+    for (const [previous, current] of [[snapshot, rows], [rows, snapshot], [rows, rows]] as const) {
+      const verdict = checkCompatibilityLevel({ previous, current });
+      expect(verdict.ok, verdict.report).toBe(true);
+    }
+    expect(classifyRegistryDelta(snapshot, rows)).toEqual([]);
   });
 
   it("refuses a breaking delta at the unchanged level, and passes once the level rises", () => {

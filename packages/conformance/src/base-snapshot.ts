@@ -145,15 +145,26 @@ function readIfPresent(path: string): string | undefined {
   return existsSync(path) ? readFileSync(path, "utf8") : undefined;
 }
 
-/** stdout, or undefined when git exits non-zero (no such ref, path or merge base). */
+/** Far above any registry snapshot; past it git's output is refused with a throw, never read as an absence. */
+const GIT_OUTPUT_LIMIT = 64 * 1024 * 1024;
+
+/**
+ * stdout, or undefined when git ran and exited non-zero (no such ref, path or
+ * merge base). Any other failure (git missing, output past the limit, a
+ * signal) throws with its cause: a gate that could not read the base must not
+ * pass as if there were none.
+ */
 function git(root: string, args: string[]): string | undefined {
   try {
     return execFileSync("git", ["-C", root, ...args], {
       encoding: "utf8",
       stdio: ["ignore", "pipe", "ignore"],
+      maxBuffer: GIT_OUTPUT_LIMIT,
     }).trim();
-  } catch {
-    return undefined;
+  } catch (error) {
+    const failed = error as { status?: unknown; code?: unknown };
+    if (typeof failed.status === "number" && failed.code === undefined) return undefined;
+    throw new Error(`git ${args.join(" ")} could not be read in ${root}.`, { cause: error });
   }
 }
 
