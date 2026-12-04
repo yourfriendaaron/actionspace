@@ -299,7 +299,7 @@ describe("DATA-05a, a role granted budget_spend holds the same on budget_spend_m
   });
 
   it("reports a column grant left off the companion, and passes once every grant is there", () => {
-    const verdict = withoutMicro((line) => !line.includes("UPDATE (amount)"));
+    const verdict = withoutMicro((line) => !line.includes(" UPDATE (amount") || !line.includes("example_app_invocation"));
     expect(verdict.findings.map((finding) => finding.message)).toEqual([expect.stringContaining("not UPDATE (amount) on runtime.budget_spend_micro")]);
     expect(withoutMicro(() => true).findings).toEqual([]);
   });

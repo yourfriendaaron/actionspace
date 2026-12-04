@@ -71,7 +71,11 @@ function fresh(): Promise<RuntimeRoleDatabase> {
     const outbox = assertTableName(RUNTIME_PG_TABLES.audit_outbox);
     const leases = assertTableName(RUNTIME_PG_TABLES.job_subject_lease);
     const intents = assertTableName(RUNTIME_PG_TABLES.effect_intent);
-    await db.seed.raw(`TRUNCATE ${admit}, ${spend}, ${micro}, ${idempotency}, ${outbox}, ${leases}, ${intents} RESTART IDENTITY`);
+    const policyCap = assertTableName(RUNTIME_PG_TABLES.spend_policy_cap ?? "");
+    const policyRevision = assertTableName(RUNTIME_PG_TABLES.spend_policy_revision ?? "");
+    await db.seed.raw(
+      `TRUNCATE ${admit}, ${spend}, ${micro}, ${idempotency}, ${outbox}, ${leases}, ${intents}, ${policyCap}, ${policyRevision} RESTART IDENTITY`,
+    );
     return db;
   });
   resets = run.then(

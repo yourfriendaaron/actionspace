@@ -86,8 +86,19 @@ export function declaredIn(app: Pick<KernelDeclaredApp, "production">, environme
 
 const included = declaredIn;
 
-/** The kernel scopes a service principal's committed list may hold when the composition names none: writing its audit rows and settling the ones the kernel can never accept. */
-export const DEFAULT_KERNEL_MACHINE_SCOPES: readonly string[] = [KERNEL_SCOPES.AUDIT_WRITE, KERNEL_SCOPES.AUDIT_SETTLE];
+/**
+ * The kernel scopes a service principal's committed list may hold when the
+ * composition names none: writing its audit rows and settling the ones the
+ * kernel can never accept, reporting its spend (`CAP-18`), and, for an app
+ * the spend policy enrolls, reading that policy and confirming it.
+ */
+export const DEFAULT_KERNEL_MACHINE_SCOPES: readonly string[] = [
+  KERNEL_SCOPES.AUDIT_WRITE,
+  KERNEL_SCOPES.AUDIT_SETTLE,
+  KERNEL_SCOPES.SPEND_WRITE,
+  KERNEL_SCOPES.SPEND_POLICY_READ,
+  KERNEL_SCOPES.SPEND_POLICY_RECEIPT,
+];
 
 const phrase = z.tuple([z.string().min(1), z.string().min(1)]);
 

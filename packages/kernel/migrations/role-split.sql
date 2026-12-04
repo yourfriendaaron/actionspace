@@ -151,7 +151,7 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON kernel.refresh_token TO kernel_runtime;
 GRANT SELECT, INSERT, DELETE ON kernel.refresh_family_revocation TO kernel_runtime;
 GRANT SELECT, INSERT, DELETE ON kernel.rate_limit_admit TO kernel_runtime;
 GRANT SELECT, INSERT, DELETE, UPDATE (amount) ON kernel.budget_spend TO kernel_runtime;
-GRANT SELECT, INSERT, DELETE, UPDATE (amount) ON kernel.budget_spend_micro TO kernel_runtime;
+GRANT SELECT, INSERT, DELETE, UPDATE (amount, budget_subject, chat_amount, background_amount) ON kernel.budget_spend_micro TO kernel_runtime;
 GRANT SELECT, INSERT, UPDATE, DELETE ON kernel.budget_spend_report TO kernel_runtime;
 GRANT SELECT, INSERT, DELETE, UPDATE (intent_hash, claim_token, status, output, unobserved, claimed_at, lease_expires_at, completed_at) ON kernel.idempotency_key TO kernel_runtime;
 GRANT SELECT, INSERT, UPDATE, DELETE ON kernel.spend_policy_head TO kernel_runtime;

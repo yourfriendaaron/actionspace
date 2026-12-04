@@ -35,6 +35,14 @@ export interface RuntimePgTables {
    * table the ledger writes. Default `<budget_spend>_micro`.
    */
   budget_spend_micro?: string;
+  /**
+   * The spend policy an enrolled app enforces, a cap per user and workload,
+   * as the drain last stored it (`CAP-18`). Default `spend_policy_cap` in the
+   * schema of `budget_spend`.
+   */
+  spend_policy_cap?: string;
+  /** The stored policy's revision and its receipt. Default `spend_policy_revision` in the schema of `budget_spend`. */
+  spend_policy_revision?: string;
   /** Idempotency claims, leases and stored responses (`API-13`, `CAP-23`). */
   idempotency_key: string;
 }
@@ -42,6 +50,18 @@ export interface RuntimePgTables {
 /** The micro-unit spend table of `tables`: as named, or `<budget_spend>_micro`. */
 export function budgetSpendMicroTable(tables: Pick<RuntimePgTables, "budget_spend" | "budget_spend_micro">): string {
   return tables.budget_spend_micro ?? `${tables.budget_spend}_micro`;
+}
+
+/** The spend-policy tables of `tables`: as named, or beside `budget_spend` in its schema. */
+export function spendPolicyTables(
+  tables: Pick<RuntimePgTables, "budget_spend" | "spend_policy_cap" | "spend_policy_revision">,
+): { cap: string; revision: string } {
+  const dot = tables.budget_spend.lastIndexOf(".");
+  const schema = dot < 0 ? "" : tables.budget_spend.slice(0, dot + 1);
+  return {
+    cap: tables.spend_policy_cap ?? `${schema}spend_policy_cap`,
+    revision: tables.spend_policy_revision ?? `${schema}spend_policy_revision`,
+  };
 }
 
 /**
@@ -53,6 +73,8 @@ export const RUNTIME_PG_TABLES: Readonly<RuntimePgTables & { audit_outbox: strin
   rate_limit_admit: "runtime.rate_limit_admit",
   budget_spend: "runtime.budget_spend",
   budget_spend_micro: "runtime.budget_spend_micro",
+  spend_policy_cap: "runtime.spend_policy_cap",
+  spend_policy_revision: "runtime.spend_policy_revision",
   idempotency_key: "runtime.idempotency_key",
   audit_outbox: "runtime.audit_outbox",
   job_subject_lease: "runtime.job_subject_lease",

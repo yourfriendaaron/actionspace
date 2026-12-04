@@ -926,6 +926,16 @@ describe("report_budget_spend holds the report's app to the writer's binding", (
     expect(db.spendReports).toEqual([{ app: "notes", capability: "notes.write_note", amount: "1.50" }]);
   });
 
+  // The bug: a runtime's drain holds a service token with no app claim, so a report had to name its app; naming none is the writer's own.
+  it("records a report naming no app as its writer's bound app", async () => {
+    const { registry, db, invoke } = harness();
+    const { app: _named, ...unnamed } = report("notes");
+    await expect(
+      invoke(capability(registry, "report_budget_spend"), { report: unnamed }, drain(), META),
+    ).resolves.toEqual({ outcome: "recorded" });
+    expect(db.spendReports).toEqual([{ app: "notes", capability: "notes.write_note", amount: "1.50" }]);
+  });
+
   it("refuses another app's name, 403, and records nothing", async () => {
     const { registry, db, invoke, rows } = harness();
     await expect(

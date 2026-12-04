@@ -2,8 +2,9 @@
  * desk's audit drain (`AUD-10`, `ARCH-21`): the rows the pipeline staged in
  * the outbox, delivered in order to the kernel's audit ingest under desk's
  * service principal, each marked only after the kernel took it, then the
- * delivered rows past a day pruned. The host schedules it; the serving
- * process holds no timer.
+ * delivered rows past a day pruned, then desk's spend ledger's moved day
+ * totals reported to the kernel's spend record (`CAP-18`). The host schedules
+ * it; the serving process holds no timer.
  */
 import type { Logger } from "@yourfriendaaron/capability";
 import { drainAuditOutboxToKernel } from "@yourfriendaaron/runtime-pg";

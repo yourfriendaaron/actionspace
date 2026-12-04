@@ -288,7 +288,7 @@ describe("search by meaning and the embedding fill", () => {
     // The same text as a search is embedded, at the provider's reported cost.
     expect((await deps.invoke(search, { text: "Verrowmere Cap" }, analyst, meta)).vector_leg).toBe("ran");
     expect(embedder.calls.slice(before)).toEqual([["Verrowmere Cap"]]);
-    expect(rec.spend).toEqual([{ capability: "search_records", principalSub: analyst.principal.sub, bucket: analyst.principal.sub, spend: { currency: "USD", amount: 3 } }]);
+    expect(rec.spend).toEqual([{ capability: "search_records", principalSub: analyst.principal.sub, bucket: analyst.principal.sub, owner: { budget_subject: analyst.principal.sub, workload: "chat" }, spend: { currency: "USD", amount: 3 } }]);
   });
 
   it("declares the fill as an operator capability: the job and cli surfaces, a scope no user holds, its own spend cap", () => {

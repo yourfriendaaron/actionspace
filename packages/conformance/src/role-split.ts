@@ -151,12 +151,17 @@ export type { SqlModel } from "./sql-model.js";
 
 const DML = ["SELECT", "INSERT", "UPDATE", "DELETE"];
 /** runtime-pg's control tables, by their default names. */
-const CONTROL_TABLES = ["rate_limit_admit", "budget_spend", "budget_spend_micro", "idempotency_key", "audit_outbox", "job_subject_lease", "effect_intent"];
+const CONTROL_TABLES = [
+  "rate_limit_admit", "budget_spend", "budget_spend_micro", "spend_policy_cap", "spend_policy_revision",
+  "idempotency_key", "audit_outbox", "job_subject_lease", "effect_intent",
+];
 /** A control table, and the one a role granted it also needs the same grants on, as `controlTableGrants` renders them. */
 /** The columns `controlTableGrants` and `effectIntentGrants` grant UPDATE on, every role's together: no role is granted UPDATE on a control table whole. */
 export const CONTROL_UPDATE_COLUMNS: Readonly<Record<string, readonly string[]>> = {
   budget_spend: ["amount"],
-  budget_spend_micro: ["amount"],
+  budget_spend_micro: ["amount", "budget_subject", "chat_amount", "background_amount", "reported_amount"],
+  spend_policy_cap: ["currency", "amount"],
+  spend_policy_revision: ["revision", "confirmed_revision", "synced_at"],
   idempotency_key: ["intent_hash", "claim_token", "status", "output", "unobserved", "claimed_at", "lease_expires_at", "completed_at"],
   audit_outbox: ["delivered_at", "quarantined_at", "quarantine_status", "quarantine_count", "redriven_at", "settled_at", "settle_reason", "settle_correlation_id"],
   effect_intent: ["outcome", "result", "refusal", "recorded_at", "capability", "correlation_id", "kept_at", "reconcile_until", "next_ask_at"],

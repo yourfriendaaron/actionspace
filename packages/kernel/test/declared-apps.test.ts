@@ -70,6 +70,15 @@ describe("declaredKernelApps", () => {
     expect(declaredKernelApps(APPS, reader, { environment: "local", kernelMachineScopes: ["kernel:audit.read"] }).machineGrants).toHaveLength(2);
     expect(() => declaredKernelApps(APPS, withAudit, { environment: "local", kernelMachineScopes: [] })).toThrow(/"kernel:audit.write"/);
   });
+
+  // The bug: an app's drain could not hold kernel:spend.write without the composition overriding its machine scopes, so its spend never reached the kernel.
+  it("allows the spend feed's and the spend policy's scopes by default (CAP-18d)", () => {
+    const feeding = (app: KernelDeclaredApp) => ({ ...parts(app), machineScopes: ["kernel:audit.write", "kernel:spend.write", "kernel:spend_policy.read", "kernel:spend_policy.receipt"] });
+    expect(declaredKernelApps(APPS, feeding, { environment: "local" }).machineGrants[0]).toEqual({
+      app: "notes",
+      scopes: ["kernel:audit.write", "kernel:spend.write", "kernel:spend_policy.read", "kernel:spend_policy.receipt"],
+    });
+  });
 });
 
 describe("declaredIn", () => {

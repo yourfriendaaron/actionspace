@@ -92,13 +92,36 @@ export interface BudgetLedger {
     cap: SpendCap;
   }): Promise<boolean>;
 
-  /** `bucket` is the owner bucket the spend counts against; absent, the principal's own. */
+  /**
+   * `bucket` is the owner bucket the spend counts against; absent, the
+   * principal's own. `owner` is the verified user and workload the spend is
+   * booked for, as the kernel's spend record shows it; absent, the spend is
+   * unallocated.
+   */
   record(args: {
     capability: string;
     principalSub: string;
     bucket?: string;
+    owner?: SpendOwner;
     spend: ReportedSpend;
   }): Promise<void>;
+
+  /**
+   * Whether `owner` is under the spend policy's cap for its workload today,
+   * counted across capabilities (`CAP-18`). True where the app holds no
+   * policy for the user. Absent, no policy is enforced.
+   */
+  ownerRoom?(args: { owner: SpendOwner }): Promise<boolean>;
+}
+
+/** The kernel's two spend workloads: a person's interactive work, and work run for them in the background. */
+export type SpendWorkload = "chat" | "background";
+
+/** `CAP-18`: the verified user a spend is booked for, and its workload. */
+export interface SpendOwner {
+  /** The effective user's subject (`usr_…`). */
+  budget_subject: string;
+  workload: SpendWorkload;
 }
 
 /** Identifiers only (`SEC-05`); a structured bag resists interpolating a body. */

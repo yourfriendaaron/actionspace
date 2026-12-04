@@ -540,8 +540,8 @@ describe("a run", () => {
     });
     // The spend of each call is on the ledger, under the capability.
     expect(app.budget.rows).toEqual([
-      { capability: "write_briefing", principalSub: "usr_alice", bucket: "usr_alice", spend: { currency: "USD", amount: 1 } },
-      { capability: "write_briefing", principalSub: "usr_alice", bucket: "usr_alice", spend: { currency: "USD", amount: 1 } },
+      { capability: "write_briefing", principalSub: "usr_alice", bucket: "usr_alice", owner: { budget_subject: "usr_alice", workload: "chat" }, spend: { currency: "USD", amount: 1 } },
+      { capability: "write_briefing", principalSub: "usr_alice", bucket: "usr_alice", owner: { budget_subject: "usr_alice", workload: "chat" }, spend: { currency: "USD", amount: 1 } },
     ]);
     const own = rows.find((row) => row.action === "briefings.write_briefing");
     expect(own).toMatchObject({ result: "success", extra: { "briefings.model_calls": 2, "briefings.extraction": "made" } });
@@ -902,7 +902,7 @@ describe("the spend cap", () => {
     expect(error).toMatchObject({ ...stopped, retry_after_seconds: expect.any(Number) });
     expect(app.small.calls).toHaveLength(1);
     expect(app.large.calls).toHaveLength(0);
-    expect(app.budget.rows).toEqual([{ capability: "write_briefing", principalSub: "usr_alice", bucket: "usr_alice", spend: { currency: "USD", amount: 1 } }]);
+    expect(app.budget.rows).toEqual([{ capability: "write_briefing", principalSub: "usr_alice", bucket: "usr_alice", owner: { budget_subject: "usr_alice", workload: "chat" }, spend: { currency: "USD", amount: 1 } }]);
     expect(app.drafts.size).toBe(0);
     const own = rec.rows.find((row) => row.action === "briefings.write_briefing");
     expect(own?.result).not.toBe("success");

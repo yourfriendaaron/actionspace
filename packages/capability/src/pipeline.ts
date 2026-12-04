@@ -57,6 +57,7 @@ import {
 } from "./audit.js";
 import type {
   CapabilityRuntimePorts,
+  SpendOwner,
   UnitOfWork,
 } from "./ports.js";
 import { readSpendCap } from "./ports.js";
@@ -104,6 +105,21 @@ import {
   secondsToSpendWindowReset,
 } from "./errors.js";
 import type { DeniedReason, ProblemIssue } from "./errors.js";
+
+/**
+ * `CAP-18`: who a spend is booked for, as the kernel's spend record shows it.
+ * The verified effective user, when the call is for one. Its workload is
+ * `chat` for the person's own call on an interactive surface, and
+ * `background` for any other: a job, the command line, or a cloud agent
+ * working for them on any surface (`CAP-18a`). A call for no user (a service
+ * on its own account, a cloud agent on its own) books no owner, and its spend
+ * is unallocated.
+ */
+function spendOwner(ctx: Pick<AuthzContext, "acting_for" | "principal" | "envelope_id">, surface: Surface): SpendOwner | undefined {
+  if (ctx.acting_for.type !== "user") return undefined;
+  const agent = ctx.principal.type === "agent" || ctx.envelope_id !== undefined;
+  return { budget_subject: ctx.acting_for.sub, workload: !agent && INTERACTIVE_SURFACES.includes(surface) ? "chat" : "background" };
+}
 
 /** The transport-free request summary the audit envelope needs (`CAP-03`). */
 export interface InvocationMeta {
@@ -678,10 +694,12 @@ export function createInvoker(ports: CapabilityRuntimePorts, options: InvokerOpt
         );
       }
       // The owner bucket the cap checks key on (`CAP-17`): one user of a delegated client spends only its own.
+      const owner = spendOwner(ctx, meta.surface);
       await ports.budget.record({
         capability: cap.name,
         principalSub: ctx.principal.sub,
         bucket: limiterBucket(ctx),
+        ...(owner === undefined ? {} : { owner }),
         spend,
       });
     };
@@ -977,6 +995,14 @@ export function createInvoker(ports: CapabilityRuntimePorts, options: InvokerOpt
           }),
         );
         if (!aggregate) return refuseSpend("The caller's daily spend ceiling is reached.");
+      }
+
+      // The kernel's spend policy, as the app's drain last stored it: the user's cap for this workload.
+      const owner = spendOwner(ctx, meta.surface);
+      const ownerRoom = ports.budget.ownerRoom?.bind(ports.budget);
+      if (owner !== undefined && ownerRoom !== undefined) {
+        const room = await guard(() => ownerRoom({ owner }));
+        if (!room) return refuseSpend("Your daily spend limit for this kind of work is reached.");
       }
     }
 

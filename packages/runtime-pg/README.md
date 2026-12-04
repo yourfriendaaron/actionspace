@@ -11,11 +11,11 @@ call, preferences, erasure, prune and the notification drain's store.
 | Port | Here | Notes |
 | --- | --- | --- |
 | `RateLimiter` | `createPgRateLimiter` | Sliding windows, advisory-locked per key (`CAP-17`). |
-| `BudgetLedger` | `createPgBudgetLedger` | Micro-units of a minor unit (`DATA-12`), reported as a number or a decimal string exact to six places, keyed on the owner bucket (`CAP-17`), written to `budget_spend_micro`; reads, never reserves (`CAP-18`). It also writes the whole-minor-unit `budget_spend` row a release before migration 0004 reads, in the same statement as the exact row: the whole row keeps the spend it holds and gains the rise in the tuple's ceiling, and the read subtracts that ceiling so the same spend counts once. The dual write lasts until the contract migration drops `budget_spend`, the phase that removes the mirror read with it (`DATA-07`). |
+| `BudgetLedger` | `createPgBudgetLedger` | Micro-units of a minor unit (`DATA-12`), reported as a number or a decimal string exact to six places, keyed on the owner bucket (`CAP-17`), written to `budget_spend_micro`; reads, never reserves (`CAP-18`). `record` takes the spend's `owner`, the verified user and its `chat` or `background` workload the pipeline derives, and books it to that share of the row; the rest of the row is unallocated. `createPgBudgetLedger({ ..., spendPolicy: true })`, for an app the kernel enrolls in the spend policy, adds `ownerRoom`, which the pipeline asks at step 3: a user's workload share against the cap the drain last stored for them (`CAP-18d`). It also writes the whole-minor-unit `budget_spend` row a release before migration 0004 reads, in the same statement as the exact row: the whole row keeps the spend it holds and gains the rise in the tuple's ceiling, and the read subtracts that ceiling so the same spend counts once. The dual write lasts until the contract migration drops `budget_spend`, the phase that removes the mirror read with it (`DATA-07`). |
 | `IdempotencyStore` | `createPgIdempotencyStore` | Claim token required by `complete`/`release`; lease is configurable (`API-13`). |
 | `Logger` | `createLogger` | |
 | `DomainHandles` / `UnitOfWork` | `createPgDomainHandles`, `pgHandleOf` | Reference: a write unit is one transaction, opened at its first statement so none is held across a call that runs before it; a read unit releases its connection between statements, each in its own `BEGIN READ ONLY` transaction, unless it begins with `snapshot: true` (one `REPEATABLE READ` transaction), and `pgOneTransaction` runs a group of its statements in one (`DATA-14`); optional `SET LOCAL ROLE` per domain (`DATA-05`). `pgBeforeFirstStatement` sets a statement to run first in each transaction. A full pool fails the statement with `ServiceUnavailable` and logs `pool_exhausted` when given `logger` (`ARCH-21d`, "A full pool" below). `openAt: "begin"` opens and holds at `begin` instead, and `readOnly: "ignored"` makes every unit read-write, for an app with one runtime role ("Transactions" below). |
-| `AuditOutbox` + drain reader | `createPgAuditOutbox`, `createPgAuditOutboxReader`, `drainAuditOutboxToKernel` | Reference (`AUD-10`). The drain job calls `drainAuditOutboxToKernel({ client, kernelIssuer, serviceToken, logger, deliveredRetentionSeconds })` under the drain role: the reader, the kernel audit emitter on `<kernelIssuer>/v1/audit/entries` and `createOutboxDrain`, which keeps taking batches of 100 while one comes back full and starts no row past a 30 s run budget (`runBudgetMs` overrides it for a schedule other than once a minute), then `pruneDelivered`, reported as the drain report plus `delivered_pruned`; the pool is the caller's. The reader also quarantines, lists and re-drives refused rows. |
+| `AuditOutbox` + drain reader | `createPgAuditOutbox`, `createPgAuditOutboxReader`, `drainAuditOutboxToKernel` | Reference (`AUD-10`). The drain job calls `drainAuditOutboxToKernel({ client, kernelIssuer, serviceToken, logger, deliveredRetentionSeconds })` under the drain role: the reader, the kernel audit emitter on `<kernelIssuer>/v1/audit/entries` and `createOutboxDrain`, which keeps taking batches of 100 while one comes back full and starts no row past a 30 s run budget (`runBudgetMs` overrides it for a schedule other than once a minute), then `pruneDelivered`, reported as the drain report plus `delivered_pruned`; the pool is the caller's. The same run then reports the spend ledger's moved day totals to `<kernelIssuer>/v1/spend/reports` (`CAP-18d`): one report per owner and workload of each changed (capability, principal, UTC day, currency), the rest `unallocated`, as cumulative minor units the kernel sets rather than adds, so a resend never double counts. A failed report leaves its totals for the next run and never fails the drain; the run report carries `spend_tuples_sent`, `spend_tuples_refused` and `spend_stopped`. `spendPolicy: true`, for an enrolled app, also reads the kernel's policy snapshot, stores a newer revision as the caps `ownerRoom` enforces and confirms it with one receipt (`spend_policy_revision`, `spend_policy_confirmed`). The service token holds `kernel:spend.write`, and for an enrolled app `kernel:spend_policy.read` and `kernel:spend_policy.receipt`; `spendTables` names the ledger's tables when they are not `RUNTIME_PG_TABLES`'. The reader also quarantines, lists and re-drives refused rows. |
 | `VisibilitySession` | `createPgVisibilitySession` | Reference: transaction-local settings for RLS policies (`DATA-21`). |
 | `FreezeStore` | — | The app writes it: it reads the kernel's REST surface (`AUTHZ-08`). |
 | `RelationStore` | — | The app writes it: it reads the app's own relation tables (`AUTHZ-11`). |
@@ -166,14 +166,17 @@ what this package's statements run as that role:
 | --- | --- | --- | --- | --- |
 | `rate_limit_admit` | `SELECT, INSERT, DELETE` (a take prunes its key) | — | — | `SELECT (admitted_at), DELETE` |
 | `budget_spend` | `SELECT, INSERT, UPDATE (amount)` | — | — | `SELECT (window_day), DELETE` |
-| `budget_spend_micro` | `SELECT, INSERT, UPDATE (amount)` | — | — | `SELECT (window_day), DELETE` |
+| `budget_spend_micro` | `SELECT, INSERT, UPDATE (amount, budget_subject, chat_amount, background_amount)` | — | `SELECT, UPDATE (reported_amount)` | `SELECT (window_day), DELETE` |
+| `spend_policy_cap` | `SELECT` | — | `SELECT, INSERT, DELETE, UPDATE (currency, amount)` | — |
+| `spend_policy_revision` | — | — | `SELECT, INSERT, UPDATE (revision, confirmed_revision, synced_at)` | — |
 | `idempotency_key` | `SELECT, INSERT, DELETE`, `UPDATE` of every non-key column (claim, release) | `SELECT` of the key, token and status, `UPDATE (status, output, unobserved, completed_at, lease_expires_at)` (`complete`) | — | `SELECT (ctid, status, completed_at, lease_expires_at), DELETE` |
 | `audit_outbox` | `INSERT` | `INSERT` | `SELECT, DELETE, UPDATE (delivered_at, quarantined_at, quarantine_status, quarantine_count, redriven_at, settled_at, settle_reason, settle_correlation_id)` | — |
 
 Every role also gets `USAGE` on the tables' schema. The drain runs the outbox
 reader (`pending`, `markDelivered`, `markQuarantined`, `quarantineBacklog`,
 `pruneDelivered`, and the operator's `listQuarantined` and
-`redriveQuarantined`); the prune role runs the
+`redriveQuarantined`) and the spend feed, which reads the ledger, marks what
+the kernel recorded and stores an enrolled app's policy; the prune role runs the
 three prune functions below. Only the drain reads the outbox, and no role but
 `invocation` reads a stored response.
 
@@ -183,7 +186,10 @@ A `role-split.sql` that pastes these as literal SQL adds, with migration
 and `GRANT SELECT (window_day)` and `GRANT DELETE` on it to `prune`;
 without them every spend-capped call fails with permission denied.
 conformance's `checkRoleSplit` reports a split that grants `budget_spend`
-without them.
+without them. With migration 0009 it widens `invocation`'s `UPDATE` on
+`budget_spend_micro` to the owner columns and adds the drain's spend-feed grants
+above; without them a spend-capped call for a user fails with permission
+denied, and the drain logs `spend_feed_failed` and reports no spend.
 
 ## Change marks
 

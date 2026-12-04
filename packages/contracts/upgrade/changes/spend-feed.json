@@ -1,0 +1,135 @@
+{
+  "migrations": [
+    {
+      "package": "@yourfriendaaron/runtime-pg",
+      "files": [
+        "0009_budget_spend_owner.sql"
+      ],
+      "grants": "invocation's UPDATE on budget_spend_micro gains budget_subject, chat_amount and background_amount, and it gains SELECT on spend_policy_cap; the drain role gains SELECT and UPDATE (reported_amount) on budget_spend_micro, SELECT, INSERT, DELETE and UPDATE (currency, amount) on spend_policy_cap, and SELECT, INSERT and UPDATE (revision, confirmed_revision, synced_at) on spend_policy_revision, as controlTableGrants (packages/runtime-pg/src/grants.ts) renders them; the reference role splits under packages/capability/src/examples pin them"
+    },
+    {
+      "package": "@yourfriendaaron/kernel",
+      "files": [
+        "0032_budget_spend_owner.sql"
+      ],
+      "grants": "the kernel runtime role's UPDATE on kernel.budget_spend_micro gains budget_subject, chat_amount and background_amount, in packages/kernel/migrations/role-split.sql"
+    }
+  ],
+  "exports": [
+    {
+      "package": "@yourfriendaaron/capability",
+      "name": "BudgetLedger.record args.owner",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/capability",
+      "name": "BudgetLedger.ownerRoom",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/capability",
+      "name": "SpendOwner",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/capability",
+      "name": "SpendWorkload",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/runtime-pg",
+      "name": "PgBudgetLedgerConfig",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/runtime-pg",
+      "name": "KernelAuditDrainOptions.spendPolicy",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/runtime-pg",
+      "name": "KernelAuditDrainOptions.spendTables",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/runtime-pg",
+      "name": "KernelAuditDrainReport.spend_tuples_sent, spend_tuples_refused, spend_stopped, spend_policy_revision, spend_policy_confirmed",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/runtime-pg",
+      "name": "SpendFeedReport",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/runtime-pg",
+      "name": "SpendFeedTables",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/runtime-pg",
+      "name": "RuntimePgTables.spend_policy_cap, spend_policy_revision",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/kernel",
+      "name": "DEFAULT_KERNEL_MACHINE_SCOPES gains kernel:spend.write, kernel:spend_policy.read and kernel:spend_policy.receipt",
+      "change": "changed"
+    }
+  ],
+  "steps": [
+    {
+      "when": "an app that uses runtime-pg's budget ledger",
+      "do": "Run runtime-pg migration 0009_budget_spend_owner.sql: it adds the owner columns and reported_amount to budget_spend_micro and creates spend_policy_cap and spend_policy_revision. Then paste controlTableGrants' new lines into the app's role-split.sql: GRANT UPDATE (amount, budget_subject, chat_amount, background_amount) ON TABLE <schema>.budget_spend_micro TO <invocation role>; GRANT SELECT ON TABLE <schema>.spend_policy_cap TO <invocation role>; and to the drain role GRANT SELECT ON TABLE <schema>.budget_spend_micro, GRANT UPDATE (reported_amount) ON it, GRANT SELECT, INSERT, DELETE ON TABLE <schema>.spend_policy_cap, GRANT UPDATE (currency, amount) ON it, GRANT SELECT, INSERT ON TABLE <schema>.spend_policy_revision and GRANT UPDATE (revision, confirmed_revision, synced_at) ON it. Own the two new tables with the migration owner. Without the invocation grant a spend-capped call for a user fails with permission denied; without the drain's, the drain logs spend_feed_failed and reports no spend."
+    },
+    {
+      "when": "an app whose kernel parts name machineScopes for its service principal",
+      "do": "Add kernel:spend.write beside kernel:audit.write, and kernel:spend_policy.read and kernel:spend_policy.receipt when the kernel's composition enrolls the app with spendPolicy, and request the same scopes when the app mints its drain's service token. A composition that names no kernelMachineScopes allows all three by default. Without kernel:spend.write the drain logs spend_feed_stopped (kernel_refused, 403) and leaves every total for the next run; its audit delivery is unaffected."
+    },
+    {
+      "when": "an app that runs drainAuditOutboxToKernel",
+      "do": "Nothing to wire: the drain run reports the ledger's moved day totals to the kernel's report_budget_spend after its audit delivery, as the app's bound app (the report names no app). A ledger on tables other than RUNTIME_PG_TABLES passes spendTables. Alerting may key on spend_feed_stopped, spend_feed_failed and spend_report_refused."
+    },
+    {
+      "when": "an app the kernel's composition enrolls with spendPolicy",
+      "do": "Pass spendPolicy: true to drainAuditOutboxToKernel and to createPgBudgetLedger. The drain then reads the policy snapshot each run, stores a newer revision as the app's caps and confirms it with one receipt, so the kernel's policy status leaves Pending; the ledger's ownerRoom refuses a user's call at step 3 with 429 spend_cap_reached once their chat or background share for the day reaches their cap (their override, else the default). A non-enrolled app passes neither and makes no policy read."
+    },
+    {
+      "when": "a caller of report_budget_spend other than runtime-pg's drain",
+      "do": "report.app is now optional: left out, the report is the calling service's bound app's. A report naming another app is still refused with 403."
+    }
+  ],
+  "rule_meanings": [
+    {
+      "rule": "CAP-18",
+      "what": "18d: an app's reported spend reaches the kernel's spend record through the runtime's drain with no per-app wiring, each spend booked with its verified owner and chat or background workload, the rest unallocated; a failed report is resent and never fails the drain; an enrolled app enforces and confirms the kernel's spend policy. A spend the pipeline books for a user carries an owner: chat for the person's own call on mcp, ui or rest, background for a job, the command line or a cloud agent working for them."
+    }
+  ],
+  "log_events": [
+    {
+      "event": "spend_feed_stopped",
+      "change": "added",
+      "what": "a spend feed run stopped by the path to the kernel (kernel_unreachable, kernel_refused with its status, kernel_answer_unread); its totals wait for the next run"
+    },
+    {
+      "event": "spend_feed_failed",
+      "change": "added",
+      "what": "a spend feed run that failed on the ledger itself (a missing grant or table); the audit drain and the app's capping stand"
+    },
+    {
+      "event": "spend_report_refused",
+      "change": "added",
+      "what": "a day total the kernel refused for its content (400, 413, 422); it is marked and sent again only once it moves"
+    },
+    {
+      "event": "spend_policy_sync_stopped",
+      "change": "added",
+      "what": "an enrolled app's policy read or receipt that did not land, or a stored revision ahead of the one the kernel served (policy_ahead_of_kernel); the next run retries it"
+    },
+    {
+      "event": "spend_policy_confirmed",
+      "change": "added",
+      "what": "the kernel recorded the app's receipt for the policy revision it now enforces"
+    }
+  ]
+}
