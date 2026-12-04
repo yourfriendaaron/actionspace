@@ -790,7 +790,6 @@ export function createWebSession(o: WebSessionOptions): WebSession {
         if (renewal !== undefined) {
           try {
             subject = subjectDigest((await renewal.verify(tokens.accessToken)).principal.sub);
-          // eslint-disable-next-line actionspace/require-log-in-fallback-catch -- logged as auth_failed through refused()
           } catch {
             refused(state, "code_exchange_failed", "unparseable");
           }

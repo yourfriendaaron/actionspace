@@ -11,6 +11,5 @@
       "name": "WebSessionOptions (./web-session): optional scopeRenewal",
       "change": "changed"
     }
-  ],
-  "fixtures": []
+  ]
 }

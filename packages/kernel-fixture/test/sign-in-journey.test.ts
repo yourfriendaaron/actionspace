@@ -447,7 +447,8 @@ it("keeps one session signed in when two host copies refresh it at once (JWT-16,
 
 /** One person, their browser and an app that renews, each consent page counted so a test says exactly when one shows. */
 function renewalWorld(google: FixturePerson) {
-  let at = Date.now();
+  // The app's own clock: it times the marks and cookies, while the kernel and the verifier read theirs.
+  let at = Date.parse("2026-11-06T09:00:00Z");
   const key = randomBytes(32);
   const verifier = createKernelVerifier({ issuer: ISSUER, audience: APP, jwksUri: `${ISSUER}/jwks.json`, logger: { internal: () => undefined } });
   const verify = (token: string) => verifier.verify(token, "fresh");
@@ -532,7 +533,7 @@ it.each([true, false])("renews a session's scopes as the person's grants carry t
     const id = `${skip ? "skip" : "show"}${String(made)}`;
     const person = { sub: `1043310029988776700${skip ? "1" : "2"}${String(made)}`, email: `renewal-${id}@${DOMAIN}`, hd: DOMAIN, name: "Renewal" };
     const subject = `usr_renewal${id}`;
-    await createKernelUserStore(owner).upsertByExternalSubject({ idpSub: person.sub, email: person.email, displayName: person.name, newSubject: subject, seenAt: new Date() });
+    await createKernelUserStore(owner).upsertByExternalSubject({ idpSub: person.sub, email: person.email, displayName: person.name, newSubject: subject, seenAt: new Date("2026-11-06T09:00:00Z") });
     if (roleName !== undefined) await grant(subject, roleName);
     return { subject, ...renewalWorld(person) };
   };
