@@ -64,4 +64,16 @@ describe("the kernel's spend record reads the drain's reports by owner and workl
     ]);
     expect(totals.by_app).toEqual([{ app: "notes", currency: "USD", amount: "1.750001" }]);
   });
+
+  // The bug: two overlapping drain runs landed an older total after a newer one, and the kernel kept the smaller.
+  it("keeps the larger total when a stale, smaller total of the same day arrives after it", async () => {
+    const store = createSpendReportStore(kernelDb);
+    const newer = { app: "ledger_race", capability: "draft_reply", principal_sub: ALICE, window_day: "2026-05-09", currency: "USD", amount: "150", budget_subject: ALICE, bucket: "chat" };
+    await store.record(newer);
+    await store.record({ ...newer, amount: "100" });
+
+    const totals = await store.query({ app: "ledger_race" });
+
+    expect(totals.by_app).toEqual([{ app: "ledger_race", currency: "USD", amount: "150" }]);
+  });
 });

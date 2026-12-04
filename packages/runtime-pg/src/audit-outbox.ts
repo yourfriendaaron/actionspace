@@ -207,6 +207,9 @@ export function createPgAuditOutboxReader(
   };
 }
 
+/** A drain run's default budget, which fits a one-minute schedule (`ARCH-21`). */
+const KERNEL_DRAIN_RUN_BUDGET_MS = 30_000;
+
 export interface KernelAuditDrainOptions {
   /** A statement-level connection under the drain role; its pool is the caller's to open and close. */
   client: () => Promise<Queryable>;
@@ -225,7 +228,12 @@ export interface KernelAuditDrainOptions {
   now?: () => Date;
   /** How long a delivered row stays in the outbox before the run prunes it; no contract names a default. */
   deliveredRetentionSeconds: number;
-  /** A run starts no row past this many milliseconds; default 30 s, which fits a one-minute schedule (`createOutboxDrain`). */
+  /**
+   * The whole run's budget, from its start on `now`'s clock: the audit
+   * delivery starts no row past it (`createOutboxDrain`) and the spend feed
+   * starts no report, policy read or receipt past it. Default 30 s, which fits
+   * a one-minute schedule.
+   */
   runBudgetMs?: number;
   /** The spend ledger's tables the run reports to the kernel (`CAP-18`); default `RUNTIME_PG_TABLES`. */
   spendTables?: SpendFeedTables;
@@ -249,8 +257,9 @@ export interface KernelAuditDrainReport extends OutboxDrainReport, SpendFeedRepo
  * `createOutboxDrain`, which takes batches while one comes back full, inside
  * its run budget, then the delivered rows past the retention pruned, then the
  * spend ledger's moved day totals reported to the kernel (`CAP-18`,
- * `forwardSpendToKernel`), which never throws. A drain that throws prunes
- * nothing, reports no spend and rethrows.
+ * `forwardSpendToKernel`), which never throws. One stop time, taken at the
+ * run's start, bounds both halves: the spend feed gets what the delivery
+ * left. A drain that throws prunes nothing, reports no spend and rethrows.
  */
 export async function drainAuditOutboxToKernel(options: KernelAuditDrainOptions): Promise<KernelAuditDrainReport> {
   const retention = options.deliveredRetentionSeconds;
@@ -258,6 +267,8 @@ export async function drainAuditOutboxToKernel(options: KernelAuditDrainOptions)
     throw new Error("runtime-pg: deliveredRetentionSeconds must be a number of seconds >= 0.");
   }
   const now = clockOf(options);
+  const runBudgetMs = options.runBudgetMs ?? KERNEL_DRAIN_RUN_BUDGET_MS;
+  const stopAtMs = now().getTime() + runBudgetMs;
   const outbox = createPgAuditOutboxReader({ client: options.client, table: options.table ?? RUNTIME_PG_TABLES.audit_outbox, now });
   const emitter = createKernelAuditEmitter({
     endpoint: `${options.kernelIssuer.replace(/\/+$/, "")}/v1/audit/entries`,
@@ -270,7 +281,7 @@ export async function drainAuditOutboxToKernel(options: KernelAuditDrainOptions)
     emitter,
     logger: options.logger,
     now,
-    ...(options.runBudgetMs === undefined ? {} : { runBudgetMs: options.runBudgetMs }),
+    runBudgetMs,
   })();
   const delivered_pruned = await outbox.pruneDelivered(retention);
   const spend = await forwardSpendToKernel({
@@ -281,7 +292,7 @@ export async function drainAuditOutboxToKernel(options: KernelAuditDrainOptions)
     now,
     ...(options.spendTables === undefined ? {} : { tables: options.spendTables }),
     ...(options.spendPolicy === undefined ? {} : { spendPolicy: options.spendPolicy }),
-    ...(options.runBudgetMs === undefined ? {} : { runBudgetMs: options.runBudgetMs }),
+    stopAtMs,
     ...(options.fetch === undefined ? {} : { fetch: options.fetch }),
   });
   return { ...report, delivered_pruned, ...spend };

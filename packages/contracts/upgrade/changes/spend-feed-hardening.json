@@ -1,0 +1,27 @@
+{
+  "migrations": [
+    {
+      "package": "@yourfriendaaron/runtime-pg",
+      "files": [
+        "0010_budget_spend_feed_indexes.sql"
+      ]
+    }
+  ],
+  "steps": [
+    {
+      "when": "an app that uses runtime-pg's budget ledger",
+      "do": "Run runtime-pg migration 0010_budget_spend_feed_indexes.sql after 0009: a no-transaction file that builds, concurrently, two indexes on budget_spend_micro: a partial one the spend feed reads its moved rows by, and one on (budget_subject, window_day) that ownerRoom's per-owner read runs on. It needs no grant."
+    }
+  ],
+  "traps": [
+    {
+      "what": "drainAuditOutboxToKernel's runBudgetMs bounds the whole run, on the clock its now option gives: the spend feed starts no report, policy read or receipt past what the audit delivery left of it, and those wait for the next run. A run past its budget reports spend_stopped: true."
+    },
+    {
+      "what": "The spend feed re-sends only the reports a moved ledger row counts toward, not every report of its (capability, principal, day, currency), and marks a row only once each of those reports was recorded or refused for its content. A report refused for its content (400, 413, 422) logs spend_report_refused and the tuple's other reports are still sent. A tuple with an empty capability, principal or currency is refused locally (spend_report_refused with status 0) and never sent."
+    },
+    {
+      "what": "The kernel's report_budget_spend keeps the larger of the total it holds and the one reported for the same (app, capability, principal, owner, bucket, day, currency), so a stale total that lands late never lowers the record. A caller that relied on a report lowering a recorded total sees it unchanged."
+    }
+  ]
+}

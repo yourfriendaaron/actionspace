@@ -5,24 +5,31 @@
  * own.
  *
  * - The feed reads the ledger's own rows. A tuple (capability, principal, UTC
- *   day, currency) whose `amount` moved since the kernel last recorded it is
- *   re-sent whole, as the day's cumulative totals: one report per owner and
- *   workload, and one `unallocated` report for spend booked for no verified
- *   user, each in minor units converted exactly from micro-units. The kernel
- *   sets each total rather than adding to it, so a re-send never double
- *   counts. A tuple is marked with the amounts it sent only after every
- *   report of it was recorded.
- * - A failure about the path (network, `401`, `403`, `404`, `409`, `429`,
- *   `5xx`) stops the run and leaves every unmarked tuple to the next one. A
- *   report the kernel refuses for its content (`400`, `413`, `422`) can never
- *   be recorded as it stands, so its tuple is marked and logged, and is sent
- *   again only once its amount moves.
+ *   day, currency) holds a report per owner and workload, and one
+ *   `unallocated` report for spend booked for no verified user, each the
+ *   day's cumulative total across every row of the tuple, in minor units
+ *   converted exactly from micro-units. A row whose `amount` moved since the
+ *   kernel last recorded it has the reports it contributes to sent again;
+ *   the tuple's other reports are not. The kernel keeps the larger of the
+ *   total it holds and the one sent, so a re-send never double counts.
+ * - A row is marked with the amount the run read only once every report it
+ *   contributes to was recorded or refused for its content, so a run that
+ *   stops mid-tuple leaves its unmarked rows, and only their reports, to the
+ *   next one.
+ * - The run starts no report past its stop time (`stopAtMs`). A failure about
+ *   the path (network, `401`, `403`, `404`, `409`, `429`, `5xx`) stops the
+ *   run. A report the kernel refuses for its content (`400`, `413`, `422`)
+ *   can never be recorded as it stands, so it is logged and the tuple's other
+ *   reports are still sent; its rows are marked and sent again only once
+ *   their amounts move.
  * - An app enrolled in the spend policy (`spendPolicy`) also reads its
  *   snapshot, stores a newer revision as the caps `ownerRoom` enforces, and
  *   then confirms the stored revision with a receipt, once: never one the
- *   kernel already holds, never one ahead of what it served. An app not
- *   enrolled reads nothing and clears any caps a past enrollment stored, so
- *   the ledger enforces a policy only while the drain syncs one.
+ *   kernel already holds, never one ahead of what it served. A read that
+ *   fails, or a run past its stop time, leaves the stored revision enforced
+ *   as it stands (a failure logs `spend_policy_sync_stopped` at error). An
+ *   app not enrolled reads nothing and clears any caps a past enrollment
+ *   stored, so its ledger enforces no policy.
  * - Nothing here throws into the audit drain or the app's capping: a failure
  *   is logged and the totals wait for the next run.
  *
@@ -64,22 +71,27 @@ export interface SpendFeedOptions {
    */
   serviceToken: (request?: ServiceTokenRequest) => Promise<string>;
   logger: Logger;
+  /** Also the stop time's clock. */
   now: () => Date;
   /** The app is enrolled in the kernel's spend policy; absent, no policy is read and no receipt sent. */
   spendPolicy?: boolean;
-  /** The run starts no tuple past this many milliseconds from its start; default 30 s (`ARCH-21`). The rest wait for the next run. */
-  runBudgetMs?: number;
+  /**
+   * The drain run's stop time, in milliseconds on `now`'s clock (`ARCH-21`):
+   * the feed starts no report, policy read or receipt at or past it, and the
+   * rest wait for the next run.
+   */
+  stopAtMs: number;
   fetch?: typeof globalThis.fetch;
 }
 
 export interface SpendFeedReport {
   /** Tuples the kernel recorded whole this run. */
   spend_tuples_sent: number;
-  /** Tuples the kernel refused for their content, marked so they are not re-sent until they move. */
+  /** Tuples with a report the kernel refused for its content, whose rows are marked so they are not re-sent until they move. */
   spend_tuples_refused: number;
-  /** Whether a failure about the path stopped the run with tuples left to send. */
+  /** Whether a failure about the path or the run's stop time ended the run with tuples left to send. */
   spend_stopped: boolean;
-  /** The policy revision the app holds after the run; absent for an app not enrolled or a read that failed. */
+  /** The policy revision the app holds after the run; absent for an app not enrolled, a read that failed, or a run out of time before the read. */
   spend_policy_revision?: number;
   /** Whether the run confirmed that revision to the kernel. */
   spend_policy_confirmed?: boolean;
@@ -87,7 +99,6 @@ export interface SpendFeedReport {
 
 /** Tuples one run takes, so one run stays within its tick (`ARCH-21`); the rest wait for the next. */
 const TUPLES_PER_RUN = 200;
-const DEFAULT_RUN_BUDGET_MS = 30_000;
 /** One kernel call's budget. */
 const CALL_TIMEOUT_MS = 10_000;
 /** The kernel's own refusals of a report's content: it can never be recorded as it stands. */
@@ -98,8 +109,9 @@ const MICRO_PER_MINOR = 1_000_000n;
 const MICRO_PER_POLICY_UNIT = 100_000_000n;
 /** The kernel's owner shape (`usr_` + a canonical ULID); any other subject is reported unallocated. */
 const USER_SUBJECT = /^usr_[0-7][0-9A-HJKMNP-TV-Z]{25}$/;
-/** The kernel's bounds on a report's identifiers (`report_budget_spend`). */
+/** The kernel's bounds on a report's identifiers (`report_budget_spend`): each non-empty and at most this long. */
 const FITS = { capability: 128, principal_sub: 128, currency: 8 };
+const fits = (value: string, max: number): boolean => value.length >= 1 && value.length <= max;
 
 /** Micro-units as the decimal minor units the kernel's `amount` takes, exactly. */
 function minorUnitsText(micro: bigint): string {
@@ -115,50 +127,64 @@ function policyMicroUnits(amount: string): bigint {
   return BigInt(match[1]!) * MICRO_PER_POLICY_UNIT + BigInt((match[2] ?? "").padEnd(6, "0")) * 100n;
 }
 
+interface Tuple {
+  capability: string;
+  principal_sub: string;
+  window_day: string;
+  currency: string;
+}
+
 interface LedgerRow {
   bucket: string;
   amount: bigint;
+  /** The `amount` the kernel last recorded for the row; null before its first report. */
+  reported_amount: bigint | null;
   budget_subject: string | null;
   chat_amount: bigint;
   background_amount: bigint;
 }
 
-interface Report {
-  capability: string;
-  principal_sub: string;
-  window_day: string;
-  currency: string;
+interface Report extends Tuple {
   amount: string;
   budget_subject: string;
   bucket: string;
 }
 
-/** A tuple's reports: per owner and workload, and its unallocated rest, summed across its owner buckets. */
-function reportsOf(tuple: { capability: string; principal_sub: string; window_day: string; currency: string }, rows: readonly LedgerRow[]): Report[] {
-  const totals = new Map<string, { subject: string; workload: string; micro: bigint }>();
-  const add = (subject: string, workload: string, micro: bigint): void => {
-    if (micro <= 0n) return;
-    const key = `${subject}\u0000${workload}`;
-    const held = totals.get(key);
-    if (held === undefined) totals.set(key, { subject, workload, micro });
-    else held.micro += micro;
-  };
+/** One report of a tuple: an owner's workload, or the unallocated rest. */
+interface Share {
+  subject: string;
+  workload: string;
+  micro: bigint;
+}
+
+const shareKey = (share: { subject: string; workload: string }): string => `${share.subject}\u0000${share.workload}`;
+const UNALLOCATED_KEY = shareKey({ subject: UNALLOCATED, workload: UNALLOCATED });
+
+/** The reports a row's amount counts toward: its owner's chat and background shares and its unallocated rest, each when above zero. */
+function sharesOf(row: LedgerRow): Share[] {
+  const owner = row.budget_subject !== null && USER_SUBJECT.test(row.budget_subject) ? row.budget_subject : undefined;
+  const shares: Share[] =
+    owner === undefined
+      ? [{ subject: UNALLOCATED, workload: UNALLOCATED, micro: row.amount }]
+      : [
+          { subject: owner, workload: "chat", micro: row.chat_amount },
+          { subject: owner, workload: "background", micro: row.background_amount },
+          { subject: UNALLOCATED, workload: UNALLOCATED, micro: row.amount - row.chat_amount - row.background_amount },
+        ];
+  return shares.filter((share) => share.micro > 0n);
+}
+
+/** A tuple's day totals per report, each summed across every row of the tuple. */
+function totalsOf(rows: readonly LedgerRow[]): Map<string, Share> {
+  const totals = new Map<string, Share>();
   for (const row of rows) {
-    const owner = row.budget_subject !== null && USER_SUBJECT.test(row.budget_subject) ? row.budget_subject : undefined;
-    if (owner === undefined) {
-      add(UNALLOCATED, UNALLOCATED, row.amount);
-      continue;
+    for (const share of sharesOf(row)) {
+      const held = totals.get(shareKey(share));
+      if (held === undefined) totals.set(shareKey(share), { ...share });
+      else held.micro += share.micro;
     }
-    add(owner, "chat", row.chat_amount);
-    add(owner, "background", row.background_amount);
-    add(UNALLOCATED, UNALLOCATED, row.amount - row.chat_amount - row.background_amount);
   }
-  return [...totals.values()].map((total) => ({
-    ...tuple,
-    amount: minorUnitsText(total.micro),
-    budget_subject: total.subject,
-    bucket: total.workload,
-  }));
+  return totals;
 }
 
 function big(value: unknown): bigint {
@@ -204,15 +230,22 @@ async function callKernel(
   return parsed === undefined ? { kind: "stopped", reason: "kernel_answer_unread", status: response.status } : { kind: "ok", body: parsed };
 }
 
-/** One tuple's reports sent and its rows marked; `stopped` leaves it to the next run. */
+/** The run reached its stop time with reports of the tuple left to send. */
+const OUT_OF_TIME = { kind: "out_of_time" } as const;
+
+/**
+ * One tuple's moved reports sent and the rows they cover marked. `stopped` and
+ * `out_of_time` leave the rows whose reports did not all land to the next run.
+ */
 async function sendTuple(
   options: SpendFeedOptions,
   db: Queryable,
   table: string,
-  tuple: { capability: string; principal_sub: string; window_day: string; currency: string },
-): Promise<"sent" | "refused" | CallOutcome> {
+  tuple: Tuple,
+): Promise<"sent" | "refused" | Extract<CallOutcome, { kind: "stopped" }> | typeof OUT_OF_TIME> {
   const read = await db.query(
-    `SELECT bucket, amount::text AS amount, budget_subject, chat_amount::text AS chat_amount, background_amount::text AS background_amount
+    `SELECT bucket, amount::text AS amount, reported_amount::text AS reported_amount, budget_subject,
+            chat_amount::text AS chat_amount, background_amount::text AS background_amount
        FROM ${table}
       WHERE capability = $1 AND principal_sub = $2 AND window_day = $3::date AND currency = $4
       ORDER BY bucket`,
@@ -221,38 +254,67 @@ async function sendTuple(
   const rows: LedgerRow[] = read.rows.map((row) => ({
     bucket: String(row["bucket"]),
     amount: big(row["amount"]),
+    reported_amount: row["reported_amount"] === null || row["reported_amount"] === undefined ? null : big(row["reported_amount"]),
     budget_subject: row["budget_subject"] === null || row["budget_subject"] === undefined ? null : String(row["budget_subject"]),
     chat_amount: big(row["chat_amount"]),
     background_amount: big(row["background_amount"]),
   }));
-  let refused: number | undefined;
-  const fits =
-    tuple.capability.length <= FITS.capability && tuple.principal_sub.length <= FITS.principal_sub && tuple.currency.length <= FITS.currency;
-  if (!fits) refused = 0;
-  for (const report of fits ? reportsOf(tuple, rows) : []) {
-    const outcome = await callKernel(options, "/v1/spend/reports", "kernel_spend_report", SPEND_WRITE, { report });
-    if (outcome.kind === "stopped") return outcome;
-    if (outcome.kind === "refused") {
-      refused = outcome.status;
-      break;
+  const moved = rows.filter((row) => row.reported_amount !== row.amount);
+  const totals = totalsOf(rows);
+  // The moved rows' reports, the shared unallocated one first so each owner's row is whole once its own reports land.
+  const movedKeys = new Set(moved.flatMap((row) => sharesOf(row).map(shareKey)));
+  const due = [...movedKeys].filter((key) => key === UNALLOCATED_KEY).concat([...movedKeys].filter((key) => key !== UNALLOCATED_KEY));
+  const tupleFits = fits(tuple.capability, FITS.capability) && fits(tuple.principal_sub, FITS.principal_sub) && fits(tuple.currency, FITS.currency);
+  const refuse = (status: number): void => {
+    options.logger.internal("spend_report_refused", {
+      capability: fits(tuple.capability, FITS.capability) ? tuple.capability : "unfit",
+      window_day: tuple.window_day,
+      status,
+    });
+  };
+
+  /** Reports the kernel recorded or refused for their content: neither is sent again until a row of it moves. */
+  const settled = new Set<string>();
+  let refused = false;
+  let ended: Extract<CallOutcome, { kind: "stopped" }> | typeof OUT_OF_TIME | undefined;
+  if (!tupleFits) {
+    refuse(0);
+    refused = true;
+    for (const key of due) settled.add(key);
+  } else {
+    for (const key of due) {
+      if (options.now().getTime() >= options.stopAtMs) {
+        ended = OUT_OF_TIME;
+        break;
+      }
+      const share = totals.get(key)!;
+      const report: Report = { ...tuple, amount: minorUnitsText(share.micro), budget_subject: share.subject, bucket: share.workload };
+      const outcome = await callKernel(options, "/v1/spend/reports", "kernel_spend_report", SPEND_WRITE, { report });
+      if (outcome.kind === "stopped") {
+        ended = outcome;
+        break;
+      }
+      if (outcome.kind === "refused") {
+        refuse(outcome.status);
+        refused = true;
+      }
+      settled.add(key);
     }
   }
-  if (refused !== undefined) {
-    options.logger.internal("spend_report_refused", {
-      capability: tuple.capability.length <= FITS.capability ? tuple.capability : "unfit",
-      window_day: tuple.window_day,
-      status: refused,
-    });
-  }
+
   // The amounts this run read, never the column's value now: spend booked since is sent next run.
-  await db.query(
-    `UPDATE ${table} AS spent SET reported_amount = sent.amount
-       FROM unnest($5::text[], $6::bigint[]) AS sent(bucket, amount)
-      WHERE spent.capability = $1 AND spent.principal_sub = $2 AND spent.window_day = $3::date AND spent.currency = $4
-        AND spent.bucket = sent.bucket`,
-    [tuple.capability, tuple.principal_sub, tuple.window_day, tuple.currency, rows.map((row) => row.bucket), rows.map((row) => row.amount.toString())],
-  );
-  return refused === undefined ? "sent" : "refused";
+  const whole = moved.filter((row) => sharesOf(row).every((share) => settled.has(shareKey(share))));
+  if (whole.length > 0) {
+    await db.query(
+      `UPDATE ${table} AS spent SET reported_amount = sent.amount
+         FROM unnest($5::text[], $6::bigint[]) AS sent(bucket, amount)
+        WHERE spent.capability = $1 AND spent.principal_sub = $2 AND spent.window_day = $3::date AND spent.currency = $4
+          AND spent.bucket = sent.bucket`,
+      [tuple.capability, tuple.principal_sub, tuple.window_day, tuple.currency, whole.map((row) => row.bucket), whole.map((row) => row.amount.toString())],
+    );
+  }
+  if (ended !== undefined) return ended;
+  return refused ? "refused" : "sent";
 }
 
 const snapshotRow = (value: unknown): value is { bucket: string; currency: string; amount: string; subject?: string } => {
@@ -343,6 +405,8 @@ async function syncSpendPolicy(
   if (confirmed !== undefined && confirmed >= held) return { revision: held, confirmed: false };
   // Never a receipt ahead of what the kernel served.
   if (held > served) return { ...stop("policy_ahead_of_kernel", 0), revision: held };
+  // Past the run's stop time the receipt waits for the next run.
+  if (options.now().getTime() >= options.stopAtMs) return { revision: held, confirmed: false };
 
   const receipt = await callKernel(options, "/v1/spend/policy/receipts", "kernel_spend_policy_receipt", SPEND_POLICY_RECEIPT, { revision: held });
   // A `409` here is the kernel's replay: it already holds this revision or a newer one, so no receipt is owed.
@@ -366,7 +430,7 @@ async function syncSpendPolicy(
  */
 export async function forwardSpendToKernel(options: SpendFeedOptions): Promise<SpendFeedReport> {
   const report: SpendFeedReport = { spend_tuples_sent: 0, spend_tuples_refused: 0, spend_stopped: false };
-  const stopAtMs = Date.now() + (options.runBudgetMs ?? DEFAULT_RUN_BUDGET_MS);
+  const outOfTime = (): boolean => options.now().getTime() >= options.stopAtMs;
   try {
     const table = assertTableName(budgetSpendMicroTable(options.tables ?? RUNTIME_PG_TABLES), "tables.budget_spend_micro");
     const db = await options.client();
@@ -380,11 +444,11 @@ export async function forwardSpendToKernel(options: SpendFeedOptions): Promise<S
       [TUPLES_PER_RUN],
     );
     for (const row of changed.rows) {
-      if (Date.now() >= stopAtMs) {
+      if (outOfTime()) {
         report.spend_stopped = true;
         break;
       }
-      const tuple = {
+      const tuple: Tuple = {
         capability: String(row["capability"]),
         principal_sub: String(row["principal_sub"]),
         window_day: String(row["window_day"]),
@@ -400,6 +464,8 @@ export async function forwardSpendToKernel(options: SpendFeedOptions): Promise<S
       }
     }
     if (options.spendPolicy === true) {
+      // Past the stop time the read and receipt wait for the next run; the stored revision stays enforced.
+      if (outOfTime()) return report;
       const policy = await syncSpendPolicy(options, db);
       if (policy.revision !== undefined) report.spend_policy_revision = policy.revision;
       if (policy.confirmed !== undefined) report.spend_policy_confirmed = policy.confirmed;

@@ -8,7 +8,7 @@
 import { auditIngestRequestSchema } from "@yourfriendaaron/capability";
 import { captureLogger } from "@yourfriendaaron/capability/testing";
 import { afterAll, describe, expect, it } from "vitest";
-import { createPgAuditOutboxReader, drainAuditOutboxToKernel, RUNTIME_PG_TABLES, settleQuarantinedAuditRows } from "../../src/index.js";
+import { createPgAuditOutboxReader, createPgBudgetLedger, drainAuditOutboxToKernel, RUNTIME_PG_TABLES, settleQuarantinedAuditRows } from "../../src/index.js";
 import type { Queryable } from "../../src/index.js";
 import { closeLocalDb, createLocalDb, testClock } from "./support.js";
 import { LIVE_ROLES } from "./template.js";
@@ -230,10 +230,13 @@ describe("AUD-10, drainAuditOutboxToKernel", () => {
     expect(left.rows).toEqual([{ id: "aud_live_050" }]);
   });
 
-  it("starts no row past the default run budget and reports the oldest row it left", async () => {
+  // The bug: the spend half restarted the run budget after the audit half had spent it, so one run could take twice its tick.
+  it("starts no row past the default run budget, reports the oldest row it left, and leaves the spend feed nothing of the budget", async () => {
     const db = createLocalDb();
     const ids = await stageMany(db.raw, 250);
     const clock = testClock(NOW);
+    const ledger = createPgBudgetLedger({ client: async () => db.runtime.client, handleOf: () => db.runtime.client, tables: RUNTIME_PG_TABLES, now: clock.now });
+    await ledger.record({ capability: "draft_reply", principalSub: "svc_sync", spend: { currency: "USD", amount: 1 } });
     const kernel = ingest({ onPost: () => clock.advance(1) });
 
     const report = await drainAuditOutboxToKernel({
@@ -248,8 +251,9 @@ describe("AUD-10, drainAuditOutboxToKernel", () => {
 
     // One post a second: 30 rows inside the 30 s budget. aud_live_031, staged
     // 569 s before the clock's start, is the oldest left when the run ends 30 s on.
+    // The audit rows are the only posts: the spend feed started no report once the delivery spent the run's budget.
     expect(kernel.posted).toEqual(ids.slice(0, 30));
-    expect(report).toMatchObject({ delivered: 30, oldest_lag_seconds: 599 });
+    expect(report).toMatchObject({ delivered: 30, oldest_lag_seconds: 599, spend_tuples_sent: 0, spend_stopped: true });
     expect((await outbox(db).pending(1))[0]?.id).toBe("aud_live_031");
   });
 });
