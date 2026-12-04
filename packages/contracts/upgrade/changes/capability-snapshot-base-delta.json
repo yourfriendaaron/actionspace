@@ -1,0 +1,19 @@
+{
+  "steps": [
+    {
+      "when": "every app with a copy of templates/capability-snapshot.test.ts",
+      "do": "Re-copy the template's delta gate into apps/<app>/test/capability-snapshot.test.ts, keeping your registry import: the APPROVALS, gate, base and skipBase constants at the top, the warning that prints gate.report, the describe \"the delta gate is wired to the merge base (CAP-14)\", and the compatibility test's skipIf(skipBase) with its expect(base, gate.report); delete the old \"passes against an unchanged snapshot\" test. The copied gate compared the committed snapshot with the live registry, which another test holds equal, so a loosening regenerated into the snapshot passed with no approval marker. auditBaseRegistryDelta now compares the merge base's snapshot with the committed one and holds each loosening to a marker the change adds to apps/<app>/capability-approvals.json, the base's copy of that file being inert. Run the test once after the re-copy: a loosening your branch already carries fails, and its report prints the marker to add with the director's word in its note."
+    },
+    {
+      "when": "every repository whose CI runs an app's capability snapshot test",
+      "do": "Set SNAPSHOT_BASE on the test step to the merge proposal's base sha and fetch the history down to it; contracts/guides/platform-adapters.md \"CI\" gives the variable for GitHub Actions and GitLab CI. With CI set (and not false), a missing merge base now fails the gate and the compatibility test, naming the base tried; a checkout that fetched only the pipeline commit has no main, so without SNAPSHOT_BASE every merge proposal fails there. A base that predates the snapshot, the first commit to carry one, still passes with its reason, and outside CI a missing merge base still skips with the reason logged."
+    }
+  ],
+  "exports": [
+    { "package": "@yourfriendaaron/conformance", "name": "auditBaseRegistryDelta, BaseRegistryDeltaArgs, BaseRegistryDeltaVerdict (reason), BaseSnapshotAbsence", "change": "added" },
+    { "package": "@yourfriendaaron/conformance", "name": "BaseSnapshotArgs.markers, BaseSnapshot.markers", "change": "added" },
+    { "package": "@yourfriendaaron/conformance", "name": "readBaseSnapshot: base takes a commit sha, and an empty base reads main", "change": "changed" },
+    { "package": "@yourfriendaaron/conformance", "name": "readBaseSnapshot, auditBaseRegistryDelta: read a base snapshot up to 64 MiB, and throw with the cause when git cannot run or its output passes that, never reading that as no base", "change": "changed" },
+    { "package": "@yourfriendaaron/conformance", "name": "checkCompatibilityLevel, classifyBreakingDelta, classifyRegistryDelta: two schemas that differ only in key order are unchanged, so a live registry and its committed snapshot give one verdict", "change": "changed" }
+  ]
+}

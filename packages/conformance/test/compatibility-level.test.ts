@@ -6,7 +6,7 @@
  */
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { checkCompatibilityLevel, classifyBreakingDelta } from "../src/index.js";
+import { checkCompatibilityLevel, classifyBreakingDelta, classifyRegistryDelta, stableStringify } from "../src/index.js";
 
 type Row = Record<string, unknown>;
 type Schema = { properties?: Record<string, Schema>; required?: string[]; enum?: unknown[] };
@@ -246,6 +246,25 @@ describe("the breaking classifier walks nested schemas and unions", () => {
   }
   const kinds = (from: unknown, to: unknown): string[] => deltas(from, to).map((delta) => delta.kind);
   const paths = (from: unknown, to: unknown): string[] => deltas(from, to).map((delta) => delta.path);
+
+  it("reads a union whose members carry their keys in another order as unchanged", () => {
+    // A live row keeps declaration order; the committed snapshot sorts keys.
+    const declared = {
+      type: "object",
+      properties: {
+        voucher_id: {
+          default: null,
+          anyOf: [{ type: "string", minLength: 26, maxLength: 26, pattern: "^[0-9A-Z]{26}$" }, { type: "null" }],
+        },
+        currency: { type: "string", enum: [{ label: "Euro", code: "EUR" }] },
+      },
+    };
+    const sorted = JSON.parse(stableStringify(declared)) as unknown;
+    expect(deltas(sorted, declared)).toEqual([]);
+    expect(deltas(declared, sorted)).toEqual([]);
+    expect(checkCompatibilityLevel({ previous: [probe(sorted)], current: [probe(declared)] }).ok).toBe(true);
+    expect(classifyRegistryDelta([probe(sorted)], [probe(declared)])).toEqual([]);
+  });
 
   it("refuses a nested field removed", () => {
     const from = { type: "object", properties: { filter: { type: "object", properties: { firm_id: { type: "string" }, state: { type: "string" } } } } };

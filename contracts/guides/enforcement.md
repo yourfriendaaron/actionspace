@@ -53,8 +53,10 @@ Outside the required check:
 **Registry snapshot** (`CAP-14`, `CAP-15`). An adopting app commits
 `apps/<app>/capability-snapshot.json` and, beside it, the surface matrix. Two
 tests read them. The app's copy of `templates/capability-snapshot.test.ts`
-compares both to the live registry and holds a more permissive change to its approval
-marker (`ADOPTION.md` "Week 2+: App #1"). The repository's one copy of
+compares both to the live registry and holds each change that made a
+capability more permissive since the merge base to an approval marker the
+change adds to `apps/<app>/capability-approvals.json` (`ADOPTION.md` "Week 2+:
+App #1"). The repository's one copy of
 `templates/conformance.test.ts` runs `checkRepository`, which names no app:
 every `apps/<app>` owes both files, a workspace entry (`ARCH-03`) and the
 addendum headings with a recent restore (`DATA-19`, `DATA-18`), and passes the

@@ -17,12 +17,24 @@
  * means the generator ran without its fourth argument.
  *
  * `compareSnapshot` alone is half of `CAP-14`: a regenerated snapshot goes
- * green on a widened scope. `classifyRegistryDelta`, `auditRegistryDelta` and
- * `checkAttestations` classify a loosening and hold it against an approval
- * marker. `checkCompatibilityLevel` reads its previous side from the merge
- * base (`readBaseSnapshot`), so a field removed and the snapshot regenerated
- * is still compared with what callers were built against. The worked version
- * is `packages/conformance/test/capability-snapshot.test.ts`.
+ * green on a widened scope. The delta gate, `auditBaseRegistryDelta`, takes
+ * the merge base's snapshot as the previous side and the committed snapshot as
+ * the current one, so a loosening regenerated into the snapshot still fails
+ * until this change adds its approval marker to
+ * `apps/<app>/capability-approvals.json`. The file is an append-only ledger:
+ * a marker the base already carried approves nothing, and the gate's report
+ * prints the marker each unapproved delta needs. `checkCompatibilityLevel`
+ * reads the same merge base, so a field removed and the snapshot regenerated
+ * is still compared with what callers were built against.
+ *
+ * The base is `main`, or the branch or commit sha in `SNAPSHOT_BASE`. CI sets
+ * it to the merge proposal's base and fetches the history down to it
+ * (`contracts/guides/platform-adapters.md` "CI"), since a checkout of only the
+ * pipeline commit has no `main`. When the base predates the snapshot (the
+ * first commit to carry one), both comparisons skip with the reason logged.
+ * With no merge base, they skip with the reason logged outside CI and fail in
+ * CI (`CI` set, and not `false`), naming the base tried. The worked version is
+ * `packages/conformance/test/capability-snapshot.test.ts`.
  *
  * `checkAttestations` reports `missing` for any `{ none: true, reason }`
  * opt-out, since no descriptor carries `reattest_by` (a `CAP-17`/`CAP-19`
@@ -34,12 +46,12 @@ import { relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import {
+  auditBaseRegistryDelta,
   auditRegistryDelta,
   checkAttestations,
   checkCompatibilityLevel,
   classifyRegistryDelta,
   compareSnapshot,
-  readBaseSnapshot,
   stableStringify,
 } from "@yourfriendaaron/conformance";
 // FILL IN: the module that exports your app's registry, and its export name.
@@ -47,10 +59,22 @@ import { registry } from "../src/capabilities/index.js";
 
 const ROOT = fileURLToPath(new URL("../../../", import.meta.url));
 const SNAPSHOT = new URL("../capability-snapshot.json", import.meta.url);
+/** The approval markers, appended by hand with the director's word; absent until the first one. */
+const APPROVALS = new URL("../capability-approvals.json", import.meta.url);
 const committed = readFileSync(SNAPSHOT, "utf8");
 const committedEntries = JSON.parse(committed) as Record<string, unknown>[];
-/** The merge base's copy, the previous side of the compatibility check. */
-const base = readBaseSnapshot({ root: ROOT, path: relative(ROOT, fileURLToPath(SNAPSHOT)) });
+/** The merge base's snapshot against the committed one: the delta gate's verdict, and the base it read. */
+const gate = auditBaseRegistryDelta({
+  root: ROOT,
+  path: relative(ROOT, fileURLToPath(SNAPSHOT)),
+  markers: relative(ROOT, fileURLToPath(APPROVALS)),
+  base: process.env["SNAPSHOT_BASE"],
+  ci: process.env["CI"],
+});
+/** The merge base's copy, the previous side of both base comparisons. */
+const base = gate.base;
+/** Nothing to compare and nothing owed: the gate passed without a base. */
+const skipBase = base === undefined && gate.ok;
 
 const MATRIX = new URL("../surface-matrix.json", import.meta.url);
 const committedMatrix = readFileSync(MATRIX, "utf8");
@@ -117,14 +141,22 @@ describe("the committed surface matrix is the live registry's", () => {
   });
 });
 
-const BASE = base === undefined ? "no base snapshot on the base branch yet" : "the base snapshot";
-if (base === undefined) {
-  console.warn(`capability-snapshot: ${BASE}; skipping the base comparison (the first commit to carry one).`);
+const BASE = base === undefined ? "no base snapshot" : "the base snapshot";
+if (skipBase) {
+  console.warn(`capability-snapshot: skipping both base comparisons. ${gate.report}`);
 }
+
+describe("the delta gate is wired to the merge base (CAP-14)", () => {
+  // A regenerated snapshot moves with the registry; only the base shows what loosened.
+  it.skipIf(skipBase)(`holds every loosening since ${BASE} to a marker this change adds`, () => {
+    expect(gate.ok, gate.report).toBe(true);
+  });
+});
 
 describe("the compatibility level is wired to the merge base (API-15a)", () => {
   // A regenerated snapshot in this tree is not the previous shape: the base is.
-  it.skipIf(base === undefined)(`passes the live registry against ${BASE}`, () => {
+  it.skipIf(skipBase)(`passes the live registry against ${BASE}`, () => {
+    expect(base, gate.report).toBeDefined();
     const verdict = checkCompatibilityLevel({ previous: base?.entries ?? [], current: live() });
     expect(verdict.ok, verdict.report).toBe(true);
   });
@@ -168,11 +200,6 @@ describe("the classifier and the delta gate are wired", () => {
     expect(verdict.unapproved.map((finding) => finding.kind)).toContain("surface_added");
     // The report prints the marker that would approve it (director's word).
     expect(verdict.report).toContain("approved_on");
-  });
-
-  it("passes against an unchanged snapshot", () => {
-    const verdict = auditRegistryDelta({ previous: committed, current: stableStringify(live()) });
-    expect(verdict.ok, verdict.report).toBe(true);
   });
 });
 

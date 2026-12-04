@@ -24,6 +24,9 @@
  * position), a `$ref` outside the document.
  */
 
+import { stableStringify } from "../snapshot.js";
+import { sameJson } from "./entries.js";
+
 /** One step from a schema into a subschema. */
 export type SchemaStep = { property: string } | "items" | "additionalProperties" | "propertyNames";
 
@@ -80,10 +83,6 @@ function isObject(value: unknown): value is Record<string, unknown> {
 
 function stringsIn(value: unknown): string[] {
   return Array.isArray(value) ? value.filter((entry): entry is string => typeof entry === "string") : [];
-}
-
-function sameJson(a: unknown, b: unknown): boolean {
-  return JSON.stringify(a) === JSON.stringify(b);
 }
 
 /** Every move from `previous` to `current`, in walk order. */
@@ -250,9 +249,9 @@ function compareEnum(previous: Record<string, unknown>, current: Record<string, 
     add({ direction: "tightened", keyword: "enum", from: null, to, detail: "the value is limited to a set of values now." });
     return;
   }
-  const rendered = (list: unknown[]): Set<string> => new Set(list.map((entry) => JSON.stringify(entry)));
-  const gained = to.filter((entry) => !rendered(from).has(JSON.stringify(entry)));
-  const lost = from.filter((entry) => !rendered(to).has(JSON.stringify(entry)));
+  const rendered = (list: unknown[]): Set<string> => new Set(list.map((entry) => stableStringify(entry)));
+  const gained = to.filter((entry) => !rendered(from).has(stableStringify(entry)));
+  const lost = from.filter((entry) => !rendered(to).has(stableStringify(entry)));
   const named = (list: unknown[]): string => list.map((entry) => JSON.stringify(entry)).join(", ");
   if (gained.length > 0) add({ direction: "loosened", keyword: "enum", from, to, detail: `the set gained ${named(gained)}.` });
   if (lost.length > 0) add({ direction: "tightened", keyword: "enum", from, to, detail: `the set lost ${named(lost)}.` });
