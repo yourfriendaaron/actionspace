@@ -6,19 +6,22 @@
  * in-memory stand-ins for its ports, which serialization never calls; adopters
  * use `templates/capability-snapshot.test.ts`. The runtime is imported by
  * relative path: the pack must not depend on `@yourfriendaaron/capability`.
- * This file proves the wiring; `registry-delta.test.ts` covers each kind.
+ * The delta gate and the compatibility level read the merge base's snapshot
+ * as their previous side. This file proves the wiring;
+ * `registry-delta.test.ts` covers each kind, and `base-snapshot.test.ts` the
+ * gate over a branch whose snapshot was regenerated.
  */
 import { readFileSync } from "node:fs";
 import { relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import {
+  auditBaseRegistryDelta,
   auditRegistryDelta,
   checkAttestations,
   checkCompatibilityLevel,
   classifyRegistryDelta,
   compareSnapshot,
-  readBaseSnapshot,
   stableStringify,
 } from "../src/index.js";
 import { createInvoiceApproval } from "../../capability/src/examples/invoice-approval/app.js";
@@ -35,9 +38,17 @@ const { registry: approvalRegistry } = createInvoiceApproval({
 
 const ROOT = fileURLToPath(new URL("../../../", import.meta.url));
 const SNAPSHOT = new URL("./capability-snapshot.json", import.meta.url);
+/** The approval markers beside the snapshot; absent while nothing has needed one. */
+const APPROVALS = new URL("./capability-approvals.json", import.meta.url);
 const committed = readFileSync(SNAPSHOT, "utf8");
-/** The merge base's copy, the previous side of the compatibility check. */
-const base = readBaseSnapshot({ root: ROOT, path: relative(ROOT, fileURLToPath(SNAPSHOT)) });
+/** The merge base's snapshot against the committed one: the delta gate's verdict, and the base it read. */
+const gate = auditBaseRegistryDelta({
+  root: ROOT,
+  path: relative(ROOT, fileURLToPath(SNAPSHOT)),
+  markers: relative(ROOT, fileURLToPath(APPROVALS)),
+});
+/** The merge base's copy, the previous side of both base comparisons. */
+const base = gate.base;
 /** The same bytes, parsed: `classifyRegistryDelta` reads values, not JSON text. */
 const committedEntries = JSON.parse(committed) as Record<string, unknown>[];
 
@@ -265,7 +276,7 @@ describe("the classifier is wired to the committed snapshot", () => {
 
 const BASE = base === undefined ? "no base snapshot on the base branch yet" : "the base snapshot";
 if (base === undefined) {
-  console.warn(`capability-snapshot: ${BASE}; skipping the base comparison (the first commit to carry one).`);
+  console.warn(`capability-snapshot: skipping both base comparisons. ${gate.report}`);
 }
 
 describe("the compatibility level is wired to the merge base (API-15a)", () => {
@@ -303,10 +314,10 @@ describe("the compatibility level is wired to the merge base (API-15a)", () => {
   });
 });
 
-describe("the delta gate is wired to the committed snapshot", () => {
-  it("passes against an unchanged snapshot", () => {
-    const verdict = auditRegistryDelta({ previous: committed, current: stableStringify(live()) });
-    expect(verdict.ok, verdict.report).toBe(true);
+describe("the delta gate is wired to the merge base (CAP-14)", () => {
+  // A regenerated snapshot moves with the registry; only the base shows what loosened.
+  it.skipIf(base === undefined)(`holds every loosening since ${BASE} to a marker this change adds`, () => {
+    expect(gate.ok, gate.report).toBe(true);
   });
 
   it("refuses a widened scope that carries no approval marker", () => {

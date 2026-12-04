@@ -4,16 +4,19 @@
  * that drops a field and regenerates its snapshot is still compared with what
  * callers were built against. The local base branch is the fallback when the
  * fetched one is absent, and no snapshot on the base is the first commit that
- * carries one.
+ * carries one. The delta gate reads the same base: a loosening regenerated into
+ * the branch's snapshot fails until the branch adds its approval marker.
  */
 import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
-import { readBaseSnapshot } from "../src/index.js";
+import { auditBaseRegistryDelta, classifyRegistryDelta, markerFor, readBaseSnapshot, stableStringify } from "../src/index.js";
+import type { ApprovalMarker } from "../src/index.js";
 
 const PATH = "apps/example/capability-snapshot.json";
+const MARKERS = "apps/example/capability-approvals.json";
 const ROWS = JSON.stringify([{ name: "list_invoices", input: { type: "object" } }]);
 
 function git(root: string, ...args: string[]): void {
@@ -96,5 +99,114 @@ describe("readBaseSnapshot", () => {
     git(root, "checkout", "-q", "-b", "feature");
 
     expect(readBaseSnapshot({ root, path: PATH })?.entries[0]?.["compat_level"]).toBe(1);
+  });
+
+  it("reads the base's approval marker file beside the snapshot, and none when the base has none", () => {
+    const root = repository();
+    writeFileSync(join(root, PATH), ROWS);
+    writeFileSync(join(root, MARKERS), "[]\n");
+    commit(root, "base");
+    git(root, "checkout", "-q", "-b", "feature");
+    writeFileSync(join(root, MARKERS), "[1]\n");
+    commit(root, "edit the markers");
+
+    expect(readBaseSnapshot({ root, path: PATH, markers: MARKERS })?.markers).toBe("[]");
+    expect(readBaseSnapshot({ root, path: PATH, markers: "apps/example/elsewhere.json" })?.markers).toBeUndefined();
+  });
+});
+
+/**
+ * `CAP-14`. The delta gate as the template wires it: the merge base's snapshot
+ * against the regenerated one committed on the branch, each loosening held to
+ * a marker the branch introduces.
+ */
+describe("auditBaseRegistryDelta", () => {
+  /** One serialized capability; the fields not moved stay equal on both sides. */
+  function capability(overrides: Record<string, unknown> = {}): Record<string, unknown> {
+    return {
+      name: "post_ledger_entry",
+      required_scope: "ledger:entry.read",
+      side_effects: ["write"],
+      surfaces: ["rest", "ui"],
+      confirmed_by: "app",
+      compat_level: 1,
+      ...overrides,
+    };
+  }
+
+  /** A branch off main whose snapshot was regenerated with `overrides` moved, the marker file as given. */
+  function regenerated(overrides: Record<string, unknown>, markers?: unknown[]): string {
+    const root = repository();
+    writeFileSync(join(root, PATH), stableStringify([capability()]));
+    commit(root, "base");
+    git(root, "checkout", "-q", "-b", "feature");
+    writeFileSync(join(root, PATH), stableStringify([capability(overrides)]));
+    if (markers !== undefined) writeFileSync(join(root, MARKERS), stableStringify(markers));
+    commit(root, "regenerate");
+    return root;
+  }
+
+  /** The marker a reviewer pastes for the one delta `overrides` makes. */
+  function approval(overrides: Record<string, unknown>): ApprovalMarker {
+    const [finding] = classifyRegistryDelta([capability()], [capability(overrides)]);
+    if (finding === undefined) throw new Error("expected the move to be a delta");
+    return markerFor(finding, { approved_on: "2026-01-15", note: "Approved by the ledger owner for month-end posting." });
+  }
+
+  const WIDENED = { required_scope: "ledger:write" };
+
+  it("fails a scope moved from a read scope to a write scope, snapshot regenerated, with no marker", () => {
+    const verdict = auditBaseRegistryDelta({ root: regenerated(WIDENED), path: PATH, markers: MARKERS });
+    expect(verdict.ok).toBe(false);
+    expect(verdict.unapproved.map((finding) => [finding.kind, finding.from, finding.to])).toEqual([
+      ["scope_widened", "ledger:entry.read", "ledger:write"],
+    ]);
+    expect(verdict.report).toContain("approved_on");
+  });
+
+  it("passes the same widening once the branch commits its approval marker", () => {
+    const root = regenerated(WIDENED, [approval(WIDENED)]);
+    const verdict = auditBaseRegistryDelta({ root, path: PATH, markers: MARKERS });
+    expect(verdict.ok, verdict.report).toBe(true);
+    expect(verdict.findings.map((finding) => finding.kind)).toEqual(["scope_widened"]);
+  });
+
+  it("holds a marker the base already carried as inert, so it cannot approve a later widening", () => {
+    const root = repository();
+    writeFileSync(join(root, PATH), stableStringify([capability()]));
+    writeFileSync(join(root, MARKERS), stableStringify([approval(WIDENED)]));
+    commit(root, "base");
+    git(root, "checkout", "-q", "-b", "feature");
+    writeFileSync(join(root, PATH), stableStringify([capability(WIDENED)]));
+    commit(root, "regenerate");
+
+    const verdict = auditBaseRegistryDelta({ root, path: PATH, markers: MARKERS });
+    expect(verdict.ok).toBe(false);
+    expect(verdict.unapproved.map((finding) => finding.kind)).toEqual(["scope_widened"]);
+  });
+
+  it("fails a confirmation dropped, snapshot regenerated, with no marker", () => {
+    const verdict = auditBaseRegistryDelta({ root: regenerated({ confirmed_by: "none" }), path: PATH, markers: MARKERS });
+    expect(verdict.ok).toBe(false);
+    expect(verdict.unapproved.map((finding) => [finding.kind, finding.from, finding.to])).toEqual([
+      ["confirmation_changed", "app", "none"],
+    ]);
+  });
+
+  it("passes with no merge base and says so, comparing nothing", () => {
+    const root = mkdtempSync(join(tmpdir(), "base-snapshot-"));
+    roots.push(root);
+    git(root, "init", "-q", "-b", "feature");
+    git(root, "config", "user.email", "test@example.com");
+    git(root, "config", "user.name", "Test");
+    mkdirSync(join(root, "apps/example"), { recursive: true });
+    writeFileSync(join(root, PATH), stableStringify([capability(WIDENED)]));
+    commit(root, "first");
+
+    const verdict = auditBaseRegistryDelta({ root, path: PATH, markers: MARKERS });
+    expect(verdict.ok, verdict.report).toBe(true);
+    expect(verdict.base).toBeUndefined();
+    expect(verdict.findings).toEqual([]);
+    expect(verdict.report).toContain("no merge base");
   });
 });

@@ -4,8 +4,9 @@
  * and fails unless the change carries an approval marker for that exact delta.
  * `CAP-14`'s snapshot diff alone goes green once regenerated.
  *
- * Pure over four strings (two snapshots, two marker files); fetching them is a
- * forge-specific git operation left to the adopter's gate step.
+ * Pure over four strings (two snapshots, two marker files).
+ * `auditBaseRegistryDelta` (`../base-snapshot.ts`) reads them: the merge
+ * base's snapshot and marker file, and the committed ones.
  *
  * The modules: `schema-walk.ts`, the one walk over two JSON Schemas, each
  * keyword move with its direction; `permissive.ts`, the loosening classifier;
