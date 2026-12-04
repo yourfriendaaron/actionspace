@@ -2,9 +2,10 @@
  * The kernel admin pages' one frame: the design system's `AppHeader`
  * (`kernel-header.tsx`) around each page, server-rendered. The header carries
  * the logo and `admin`, the pages this kernel serves as top tabs (Home,
- * Authorization, Displays, Audit log, Spend, Cloud agents, Kill switch, Model
- * credentials), the
- * environment marker, the settings gear and Sign out. Every page loads the
+ * Authorization, Displays, Audit log, Spend, Cloud agents, Kill switch), the
+ * environment marker, the settings gear and Sign out. The model credentials
+ * page (`ADMIN_MODEL_CREDENTIALS_PATH`) is no top tab: the Settings page
+ * links to it. Every page loads the
  * design system's copy script (`DIAGNOSTIC_COPY_SCRIPT_PATH`), which makes
  * each `DiagnosticIdentifier` copy button work on a page React never hydrates
  * (`DSN-07`); Home and the audit log also load the live feed's script

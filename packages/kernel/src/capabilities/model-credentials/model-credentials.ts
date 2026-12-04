@@ -22,7 +22,7 @@
  */
 
 import { z } from "zod";
-import { NotFound, isDelegated, resourceTypes } from "@yourfriendaaron/capability";
+import { KERNEL_MODEL_CREDENTIAL_READ_PATH, NotFound, isDelegated, resourceTypes } from "@yourfriendaaron/capability";
 import type { InvocationContext, Registry, SecretStoreWriter } from "@yourfriendaaron/capability";
 import { callerApp, createServiceBindings } from "../../domain/caller-app.js";
 import { MODEL_CREDENTIAL_RESOURCE, NO_SECRET_STORE, listedCredential, readStatus, rotateModelCredential } from "../../domain/model-credentials.js";
@@ -32,6 +32,13 @@ import { KERNEL_SCOPES } from "../../identity/scopes.js";
 import { unitOf } from "../unit.js";
 
 const credentialResources = resourceTypes("kernel", "model_credential");
+
+/**
+ * The most credentials the area lists (`SecretStoreWriter.credentials`): the
+ * one bound of both the listing's output and a composition's store, so every
+ * credential REST can rotate is one the page shows.
+ */
+export const MODEL_CREDENTIAL_LIST_LIMIT = 64;
 
 /** A secret's name in the store, as `kernel.model_credential` checks it. */
 const NAME = z.string().max(64).regex(/^[a-z0-9][a-z0-9._-]{0,63}$/, "a credential name is lower case, digits, `.`, `_` and `-`, at most 64 characters");
@@ -89,6 +96,12 @@ export interface ModelCredentialCapabilityOptions {
 export function declareModelCredentialCapabilities(options: ModelCredentialCapabilityOptions, registry: Registry): void {
   const writer = options.secretStore ?? NO_SECRET_STORE;
   const now = options.now ?? (() => new Date());
+  // Refused here, before any request: a slice would leave the excess rotatable over REST but never listed.
+  if (writer.credentials.length > MODEL_CREDENTIAL_LIST_LIMIT) {
+    throw new Error(
+      `declareModelCredentialCapabilities: the secret store lists ${String(writer.credentials.length)} credentials, more than the ${String(MODEL_CREDENTIAL_LIST_LIMIT)} the model credential area lists.`,
+    );
+  }
 
   registry.define({
     name: "list_model_credentials",
@@ -107,7 +120,7 @@ export function declareModelCredentialCapabilities(options: ModelCredentialCapab
     rest: { method: "GET", path: "/v1/model-credentials" },
     input: z.strictObject({}),
     output: z.strictObject({
-      credentials: z.array(credentialItem).max(64),
+      credentials: z.array(credentialItem).max(MODEL_CREDENTIAL_LIST_LIMIT),
       /** False when the composition passes no secret store: nothing can be rotated here. */
       store_configured: z.boolean(),
     }),
@@ -116,7 +129,7 @@ export function declareModelCredentialCapabilities(options: ModelCredentialCapab
       const rotations = new Map((await store.listRotations()).map((row) => [row.name, row]));
       const reads = await store.listReads();
       return {
-        credentials: writer.credentials.slice(0, 64).map((entry) => {
+        credentials: writer.credentials.map((entry) => {
           const rotation = rotations.get(entry.name);
           return {
             name: entry.name,
@@ -196,7 +209,7 @@ export function declareModelCredentialCapabilities(options: ModelCredentialCapab
     },
     // An app's service principal is the only caller.
     surfaces: ["rest", "job"],
-    rest: { method: "POST", path: "/v1/model-credentials/reads" },
+    rest: { method: "POST", path: KERNEL_MODEL_CREDENTIAL_READ_PATH },
     failure_states: [
       { code: "not_found", status: 404, when: "The caller is not a service on its own account, or the name is not a credential the kernel lists." },
       { code: "forbidden", status: 403, when: "The calling service is not bound to an app." },

@@ -223,6 +223,12 @@ export function createPgBudgetLedger(config: RuntimePgConfig): BudgetLedger {
  * How long spend rows stay: the last `retain_days` UTC days (today included),
  * or every day from the UTC date `retain_months` calendar months before now
  * on (that date included; a month end clamps to the target month's last day).
+ *
+ * The bound is by day alone: `pruneBudgetSpend` does not ask whether the
+ * spend feed (`spend-feed.ts`) has reported a day before deleting it. So the
+ * retention must exceed the longest kernel outage the app tolerates, or a day
+ * the feed could not report in time is removed unreported and its spend never
+ * reaches the kernel.
  */
 export type BudgetSpendRetention = { retain_days: number } | { retain_months: number };
 
@@ -256,6 +262,11 @@ function oldestDayKept(now: Date, retention: BudgetSpendRetention): string {
 /**
  * Deletes every day before the oldest `retention` keeps, from both spend
  * tables; a row on that day survives. Returns rows removed.
+ *
+ * A day is removed whether or not the spend feed has reported it
+ * (`BudgetSpendRetention`): a day whose report was still owed when it passed
+ * the retention is lost unreported, so the retention must exceed the longest
+ * kernel outage the app tolerates.
  */
 export async function pruneBudgetSpend(
   config: Pick<RuntimePgConfig, "client" | "now"> & {

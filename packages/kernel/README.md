@@ -167,7 +167,9 @@ header's gear) links to, with no terminal session. Pass
 `secretStore: () => SecretStoreWriter` to `configureKernelComposition`: your
 adapter over the host's secret store lists each credential by name, label and
 vendor console link, and writes a new value under a name; it never reads a
-value back. The page lists each credential, its last rotation and each app's
+value back. It lists at most 64 credentials: a longer list is refused when
+the kernel's capabilities are declared, since the page shows every one it
+lists and REST could otherwise rotate one it never shows. The page lists each credential, its last rotation and each app's
 last read (on the current key or the previous one), and links to the
 vendor's console to mint the key; it never shows a value. A rotation takes the
 pasted value with a confirmation box, writes it to the store, records only the

@@ -201,16 +201,22 @@ describe("DATA-10, the principal-wide read runs on an index", () => {
          JOIN pg_class c ON c.oid = i.indexrelid
          JOIN pg_namespace n ON n.oid = c.relnamespace
         WHERE n.nspname = 'runtime'
-          AND c.relname IN ('idx_budget_spend_micro_principal_day', 'idx_budget_spend_principal_day')
+          AND c.relname IN ('idx_budget_spend_micro_principal_day', 'idx_budget_spend_principal_day', 'idx_budget_spend_micro_unreported', 'idx_budget_spend_micro_owner_day')
         ORDER BY c.relname`,
     );
     expect(indexes.rows.map((row) => row["name"])).toEqual([
+      "idx_budget_spend_micro_owner_day",
       "idx_budget_spend_micro_principal_day",
+      "idx_budget_spend_micro_unreported",
       "idx_budget_spend_principal_day",
     ]);
-    expect(indexes.rows.map((row) => row["valid"])).toEqual([true, true]);
+    expect(indexes.rows.map((row) => row["valid"])).toEqual([true, true, true, true]);
     expect(indexes.rows.map((row) => row["definition"])).toEqual([
+      // The owner's share read `ownerRoom` asks on every spend-capped call (CAP-18d).
+      expect.stringContaining("ON runtime.budget_spend_micro USING btree (budget_subject, window_day)"),
       expect.stringContaining("ON runtime.budget_spend_micro USING btree (principal_sub, window_day, currency)"),
+      // The spend feed's moved-row scan (CAP-18d) reads only the rows the kernel has not recorded.
+      expect.stringMatching(/ON runtime\.budget_spend_micro USING btree \(window_day, capability, principal_sub, currency\) WHERE \(reported_amount IS DISTINCT FROM amount\)$/),
       expect.stringContaining("ON runtime.budget_spend USING btree (principal_sub, window_day, currency)"),
     ]);
   });
@@ -303,7 +309,7 @@ function feed() {
   });
   // Each token the drain asks for, as the scopes it handed the minter.
   const minted: (readonly string[] | undefined)[] = [];
-  const drain = (kernel: { fetch: typeof globalThis.fetch }, extra: { spendPolicy?: boolean; logger?: ReturnType<typeof captureLogger> } = {}) =>
+  const drain = (kernel: { fetch: typeof globalThis.fetch }, extra: { spendPolicy?: boolean; logger?: ReturnType<typeof captureLogger>; runBudgetMs?: number } = {}) =>
     drainAuditOutboxToKernel({
       client: async () => db.as(LIVE_ROLES.drain).client,
       kernelIssuer: "https://kernel.example.test/",
@@ -315,6 +321,7 @@ function feed() {
       now: clock.now,
       deliveredRetentionSeconds: 24 * 60 * 60,
       ...(extra.spendPolicy === undefined ? {} : { spendPolicy: extra.spendPolicy }),
+      ...(extra.runBudgetMs === undefined ? {} : { runBudgetMs: extra.runBudgetMs }),
       fetch: kernel.fetch,
     });
   return { db, clock, ledger, drain, minted };
@@ -368,6 +375,30 @@ describe("CAP-18, the audit drain reports the ledger's day totals to the kernel"
     );
   });
 
+  // The bug: an older run's mark moved reported_amount back under a newer run's, so the next run re-sent a total the kernel already held.
+  it("never marks a row back below what a newer overlapping run marked", async () => {
+    const { ledger, drain } = feed();
+    await ledger.record({ capability: "draft_reply", principalSub: ALICE, owner: { budget_subject: ALICE, workload: "chat" }, spend: { currency: "USD", amount: 1 } });
+    const inner = fakeKernel();
+    const outer = fakeKernel();
+    let overlapped = false;
+    const overlapping = (async (input: Parameters<typeof globalThis.fetch>[0], init?: Parameters<typeof globalThis.fetch>[1]) => {
+      if (!overlapped && String(input).endsWith("/v1/spend/reports")) {
+        overlapped = true;
+        // While this run's report is in flight, more spend lands and a second run reports and marks it.
+        await ledger.record({ capability: "draft_reply", principalSub: ALICE, owner: { budget_subject: ALICE, workload: "chat" }, spend: { currency: "USD", amount: 2 } });
+        await drain(inner);
+      }
+      return outer.fetch(input, init);
+    }) as typeof globalThis.fetch;
+    await drain({ fetch: overlapping });
+    expect(inner.reports()).toEqual([expect.objectContaining({ amount: "3" })]);
+
+    const idle = fakeKernel();
+    await drain(idle);
+    expect(idle.calls).toEqual([]);
+  });
+
   // The bug: a kernel outage lost the spend it was sent, or failed the audit drain with it.
   it("leaves every total to the next run when the kernel fails, and the audit drain still resolves", async () => {
     const { ledger, drain } = feed();
@@ -419,6 +450,94 @@ describe("CAP-18, the audit drain reports the ledger's day totals to the kernel"
     const after = fakeKernel();
     await drain(after);
     expect(after.calls).toEqual([]);
+
+    // The kernel takes no empty identifier (`report_budget_spend`), so such a tuple is refused here, never sent.
+    await ledger.record({ capability: "", principalSub: ALICE, spend: { currency: "USD", amount: 1 } });
+    const unfit = fakeKernel();
+    const unfitLogger = captureLogger();
+    await expect(drain(unfit, { logger: unfitLogger })).resolves.toMatchObject({ spend_tuples_refused: 1, spend_stopped: false });
+    expect(unfit.calls).toEqual([]);
+    unfitLogger.expectEvent("spend_report_refused", { capability: "unfit", status: 0 });
+  });
+
+  /** Users `usr_…1` to `usr_…n`, each a subject the kernel takes as an owner. */
+  const users = (n: number) => Array.from({ length: n }, (_, i) => `usr_01JA1ACE00000000000000000${String(i + 1)}`);
+  /** A delegated service principal books each user's chat spend in that user's own bucket of one tuple. */
+  const bookEach = async (ledger: ReturnType<typeof feed>["ledger"], owners: readonly string[], amount: number) => {
+    for (const owner of owners) {
+      await ledger.record({ capability: "draft_reply", principalSub: "svc_desk", bucket: `svc_desk|${owner}`, owner: { budget_subject: owner, workload: "chat" }, spend: { currency: "USD", amount } });
+    }
+  };
+  const owners = (reports: unknown[]) => reports.map((row) => `${(row as { budget_subject: string }).budget_subject}/${(row as { bucket: string }).bucket}=${(row as { amount: string }).amount}`);
+
+  // The bug: one user's spend moving re-sent every user's total of the tuple, one kernel call each.
+  it("re-sends only the reports a moved row counts toward, each as the tuple's cumulative total", async () => {
+    const { ledger, drain } = feed();
+    const team = users(5);
+    await bookEach(ledger, team, 1);
+    const first = fakeKernel();
+    await drain(first);
+    expect(first.reports()).toHaveLength(5);
+
+    await bookEach(ledger, [team[2]!], 2);
+    const moved = fakeKernel();
+    await expect(drain(moved)).resolves.toMatchObject({ spend_tuples_sent: 1, spend_stopped: false });
+    expect(owners(moved.reports())).toEqual([`${team[2]!}/chat=3`]);
+  });
+
+  // The bug: a run past its stop time kept sending a tuple's reports, and a stop marked nothing, so the next run began again from the tuple's head.
+  it("starts no report past the run's stop time, marks only the rows whose reports landed, and sends the rest next run", async () => {
+    const { ledger, clock, drain } = feed();
+    const team = users(3);
+    await bookEach(ledger, team, 1);
+    // Each report takes a second of the run's 1.5 s budget, so the second starts at 1 s and the third would start at 2 s.
+    const slow = fakeKernel({
+      answer: (path) => {
+        if (path === "/v1/spend/reports") clock.advance(1);
+        return undefined;
+      },
+    });
+
+    await expect(drain(slow, { runBudgetMs: 1500 })).resolves.toMatchObject({ spend_tuples_sent: 0, spend_stopped: true });
+    expect(owners(slow.reports())).toEqual([`${team[0]!}/chat=1`, `${team[1]!}/chat=1`]);
+
+    const next = fakeKernel();
+    await expect(drain(next)).resolves.toMatchObject({ spend_tuples_sent: 1, spend_stopped: false });
+    expect(owners(next.reports())).toEqual([`${team[2]!}/chat=1`]);
+  });
+
+  // The bug: a report refused for its content ended its tuple, and the tuple was marked, so its later reports were never sent.
+  it("sends and marks a tuple's other reports past one the kernel refuses for its content", async () => {
+    const { ledger, drain } = feed();
+    const team = users(3);
+    await bookEach(ledger, team, 1);
+    const logger = captureLogger();
+    const refusing = fakeKernel({
+      answer: (path, body) => (path === "/v1/spend/reports" && (body as { report: { budget_subject: string } }).report.budget_subject === team[1] ? 422 : undefined),
+    });
+
+    await expect(drain(refusing, { logger })).resolves.toMatchObject({ spend_tuples_refused: 1, spend_stopped: false });
+    expect(owners(refusing.reports())).toEqual([`${team[0]!}/chat=1`, `${team[1]!}/chat=1`, `${team[2]!}/chat=1`]);
+    logger.expectEvent("spend_report_refused", { capability: "draft_reply", status: 422 });
+
+    const after = fakeKernel();
+    await drain(after);
+    expect(after.calls).toEqual([]);
+  });
+
+  it("books another user's spend on a row a first user owns as the row's unallocated rest, and reports it so", async () => {
+    const { db, ledger, drain } = feed();
+    const [alice, bob] = users(2);
+    await ledger.record({ capability: "draft_reply", principalSub: "svc_desk", owner: { budget_subject: alice!, workload: "chat" }, spend: { currency: "USD", amount: 1 } });
+    await ledger.record({ capability: "draft_reply", principalSub: "svc_desk", owner: { budget_subject: alice!, workload: "background" }, spend: { currency: "USD", amount: "0.5" } });
+    await ledger.record({ capability: "draft_reply", principalSub: "svc_desk", owner: { budget_subject: bob!, workload: "chat" }, spend: { currency: "USD", amount: 2 } });
+
+    const row = await db.raw("SELECT budget_subject, amount::text AS amount, chat_amount::text AS chat, background_amount::text AS background FROM runtime.budget_spend_micro");
+    expect(row.rows).toEqual([{ budget_subject: alice, amount: "3500000", chat: "1000000", background: "500000" }]);
+
+    const kernel = fakeKernel();
+    await drain(kernel);
+    expect(byJson(owners(kernel.reports()))).toEqual(byJson([`${alice!}/chat=1`, `${alice!}/background=0.5`, "unallocated/unallocated=2"]));
   });
 });
 

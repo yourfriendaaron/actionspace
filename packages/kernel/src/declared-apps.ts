@@ -33,7 +33,7 @@ import type { EnvironmentManifestApp, EnvironmentManifestClient } from "@yourfri
 import { connectorNameOf } from "@yourfriendaaron/capability/app-declarations";
 import type { ColdStartInput } from "./composition.js";
 import type { KernelAppDefinition } from "./identity/app-definition.js";
-import { KernelConfigError } from "./identity/policy.js";
+import { KernelConfigError, MACHINE_GRANT_LIST_MAX_CHARS, MACHINE_GRANT_LIST_MAX_NAMES } from "./identity/policy.js";
 import type { ConnectorDefinition, MachineGrantDefinition } from "./identity/policy.js";
 import { resourceByName } from "./identity/resources.js";
 import { KERNEL_APP, KERNEL_SCOPES } from "./identity/scopes.js";
@@ -147,7 +147,7 @@ const KernelAppPartsSchema = z.strictObject({
     .exactOptional(),
   actionLabels: z.record(z.string(), phrase).exactOptional(),
   spendPolicy: z.boolean().exactOptional(),
-  machineScopes: z.array(z.string().min(1)).exactOptional(),
+  machineScopes: z.array(z.string().min(1)).min(1).exactOptional(),
   connectorScopes: z.array(z.string().min(1)).exactOptional(),
 });
 
@@ -210,6 +210,9 @@ export function declaredKernelApps<A extends KernelDeclaredApp>(
       if (action.startsWith(`${KERNEL_APP}.`)) refuse(`the kernel parts of ${app.name} word the action "${action}"; an app words only the actions it records, never the kernel's`);
     }
     for (const scope of parts.machineScopes ?? []) {
+      if (parts.spendPolicy !== true && SPEND_POLICY_SCOPES.includes(scope)) {
+        refuse(`the kernel parts of ${app.name} give its service principal "${scope}", but the spend policy does not enroll it (spendPolicy); an enrolled app's grant holds it without listing it`);
+      }
       if (!scope.startsWith(`${app.name}:`) && !kernelMachineScopes.has(scope)) {
         refuse(`the kernel parts of ${app.name} give its service principal "${scope}", which is neither its own scope nor a kernel scope the composition allows (${[...kernelMachineScopes].join(", ")})`);
       }
@@ -222,7 +225,16 @@ export function declaredKernelApps<A extends KernelDeclaredApp>(
     }
     const { machineScopes, connectorScopes, label, ...rest } = parts;
     definitions.push({ ...rest, name: app.name, label: label ?? app.label });
-    if (machineScopes !== undefined) machineGrants.push({ app: app.name, scopes: committedMachineScopes(machineScopes, parts.spendPolicy === true) });
+    if (machineScopes !== undefined) {
+      const committed = committedMachineScopes(machineScopes, parts.spendPolicy === true);
+      // `AUD-06e` bounds the committed list, the kernel's additions included: say so, naming the app's own list.
+      if (committed.length > MACHINE_GRANT_LIST_MAX_NAMES || committed.join(" ").length > MACHINE_GRANT_LIST_MAX_CHARS) {
+        refuse(
+          `the kernel parts of ${app.name} list ${String(machineScopes.length)} machineScopes; with the ${String(committed.length - new Set(machineScopes).size)} the kernel adds to every app's grant (${[...EVERY_APP_SCOPES, ...(parts.spendPolicy === true ? SPEND_POLICY_SCOPES : [])].join(", ")}) the grant passes ${String(MACHINE_GRANT_LIST_MAX_NAMES)} scopes or ${String(MACHINE_GRANT_LIST_MAX_CHARS)} characters joined (AUD-06e)`,
+        );
+      }
+      machineGrants.push({ app: app.name, scopes: committed });
+    }
     if (app.agent?.connector !== undefined) {
       connected.push({ name: connectorNameOf(app), app: app.name, path: app.agent.path });
       if (connectorScopes !== undefined) machineGrants.push({ connector: connectorNameOf(app), scopes: [...connectorScopes] });

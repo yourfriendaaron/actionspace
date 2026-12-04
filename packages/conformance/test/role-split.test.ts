@@ -330,6 +330,18 @@ describe("DATA-05a, a role granted budget_spend holds the same on budget_spend_m
     expect(kinds(verdict).every((kind) => kind === "control_companion_missing")).toBe(true);
   });
 
+  // The bug: an app whose own migrations create the ledger, without the policy tables, passed a split missing the policy grants.
+  it("holds a ledger the app's own migrations create to the policy grants too (CAP-18d)", () => {
+    const verdict = checkRoleSplit({
+      roleSplit: { file: "role-split.sql", sql: ROLE_SPLIT.split("\n").filter((line) => !(/runtime\.spend_policy_(cap|revision) TO/.test(line) && line.startsWith("GRANT"))).join("\n") },
+      migrations: [...MIGRATIONS, { file: "9999_own_ledger.sql", sql: "CREATE TABLE runtime.budget_spend_micro (budget_key text PRIMARY KEY, amount bigint NOT NULL);" }],
+      domains: DOMAINS,
+    });
+    expect(verdict.findings.map((finding) => finding.message)).toContainEqual(
+      expect.stringContaining("holds UPDATE (amount) on runtime.budget_spend_micro and not SELECT on runtime.spend_policy_cap"),
+    );
+  });
+
   it("reports the ledger's writer without the owner columns and the drain without its ledger grants (CAP-18d)", () => {
     const verdict = editing((line) =>
       line.includes("TO example_outbox_drain") && line.includes("runtime.budget_spend_micro")

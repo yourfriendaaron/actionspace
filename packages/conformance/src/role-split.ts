@@ -35,10 +35,11 @@
  * owner columns and `SELECT` on `spend_policy_cap`, and one granted
  * `UPDATE (delivered_at)` on `audit_outbox` (the drain) holds the spend
  * feed's grants on the ledger and the policy tables, in the same schema; a
- * ledger the migrations here create (the kernel's) owes only the tables they
- * also create. No role but the owner holds
- * `UPDATE` on the whole of `budget_spend`, `budget_spend_micro`,
- * `idempotency_key` or `audit_outbox`, in any schema, nor `UPDATE` on the
+ * domain's own schema (the kernel's) is not held to them. No role but the
+ * owner holds `UPDATE` on the whole of a control table
+ * (`CONTROL_UPDATE_COLUMNS`: `budget_spend`, `budget_spend_micro`,
+ * `idempotency_key`, `audit_outbox`, `effect_intent`, `spend_policy_cap`,
+ * `spend_policy_revision`), in any schema, nor `UPDATE` on the
  * whole of `kernel.notifications` or `kernel.preferences` or `INSERT` on the
  * whole of `kernel.notifications`: they are granted by column, and the role
  * split re-runs after every migration, so a whole-table grant there undoes a
@@ -161,7 +162,6 @@ const CONTROL_TABLES = [
   "rate_limit_admit", "budget_spend", "budget_spend_micro", "spend_policy_cap", "spend_policy_revision",
   "idempotency_key", "audit_outbox", "job_subject_lease", "effect_intent",
 ];
-/** A control table, and the one a role granted it also needs the same grants on, as `controlTableGrants` renders them. */
 /** The columns `controlTableGrants` and `effectIntentGrants` grant UPDATE on, every role's together: no role is granted UPDATE on a control table whole. */
 export const CONTROL_UPDATE_COLUMNS: Readonly<Record<string, readonly string[]>> = {
   budget_spend: ["amount"],
@@ -378,8 +378,6 @@ export function checkRoleSplit(input: RoleSplitInput): RoleSplitVerdict {
         const marked = `${part.privilege} (${part.column}) on ${key}`;
         for (const owed of part.owes) {
           const to = `${schemaOf(key)}.${owed.table}`;
-          // A ledger these migrations create themselves (the kernel's) owes only what they also create; runtime-pg's tables, created by its own migrations, owe it all.
-          if (model.tables.get(key)?.file !== undefined && model.tables.get(to)?.file === undefined) continue;
           const has = ownGrants(role, to);
           if (has.whole.has(owed.privilege)) continue;
           const lacking = owed.columns === undefined ? [] : owed.columns.filter((column) => !(has.columns.get(owed.privilege)?.has(column) ?? false));

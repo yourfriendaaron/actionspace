@@ -53,7 +53,7 @@ import type { HoldVerdict } from "./dispatch.js";
 import { dispatchEffect } from "./dispatch-effect.js";
 import type { EffectContext, EffectOutcome, EffectResult, ExternalEffect, ReportedSpend } from "./invocation-context.js";
 import { isReportedAmount } from "./invocation-context.js";
-import type { BudgetLedger, EffectIntent, EffectsPort, Logger } from "./ports.js";
+import type { BudgetLedger, EffectIntent, EffectsPort, Logger, SpendOwner } from "./ports.js";
 import { effectPayloadCopy } from "./effect-response.js";
 
 /**
@@ -192,6 +192,17 @@ function bucketOf(held: HeldEffect): string {
   return held.agent_sub === held.requester_sub ? held.agent_sub : `${held.agent_sub}|${held.requester_sub}`;
 }
 
+/**
+ * Who the spend is booked for (`CAP-18d`), as step 7b books the same call: a
+ * cloud agent working for a person books that person's `background` share,
+ * and one on its own account books no owner.
+ */
+function ownerOf(held: HeldEffect): { owner?: SpendOwner } {
+  return held.requester_sub !== held.agent_sub
+    ? { owner: { budget_subject: held.requester_sub, workload: "background" } }
+    : {};
+}
+
 export function createHeldEffectDrain(deps: HeldEffectDrainDeps): (args: { correlation_id: string }) => Promise<HeldEffectDrainReport> {
   const settings: HeldEffectDrainSettings = { ...HELD_EFFECT_DRAIN, ...deps.settings };
   const { logger } = deps;
@@ -298,7 +309,7 @@ export function createHeldEffectDrain(deps: HeldEffectDrainDeps): (args: { corre
       } finally {
         for (const spend of spends) {
           const recorded = await settled(() =>
-            deps.budget.record({ capability: held.capability, principalSub: held.agent_sub, bucket: bucketOf(held), spend }),
+            deps.budget.record({ capability: held.capability, principalSub: held.agent_sub, bucket: bucketOf(held), spend, ...ownerOf(held) }),
           );
           if (!recorded) {
             logger.internal("effect_spend_record_failed", {

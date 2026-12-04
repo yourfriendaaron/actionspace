@@ -409,8 +409,8 @@ export const KERNEL_ORDINARY_CEILING: readonly KernelScope[] = [
   KERNEL_SCOPES.PRINCIPAL_WRITE,
   // Human-only (`mintToken` refuses it on service tokens). The audit and
   // spend drains' writes, the freeze read, the spend-policy read and receipt
-  // scopes, the refresh-family revoke and the address read are service-held and deliberately
-  // absent.
+  // scopes, the model credential report, the refresh-family revoke and the
+  // address read are service-held and deliberately absent.
   KERNEL_SCOPES.SPEND_POLICY_WRITE,
   // In this ceiling only: an administrator may hold the view without the write.
   KERNEL_SCOPES.SPEND_POLICY_FULL_READ,

@@ -30,6 +30,7 @@ import {
   renderNotificationsMigration,
 } from "../../runtime-pg/src/index.js";
 import { silentLogger, testContext } from "./helpers.js";
+import { controlTableGrants, splitOnSemicolons } from "../../runtime-pg/src/index.js";
 
 const unused = (): never => {
   throw new Error("not reached in a registry test");
@@ -181,6 +182,22 @@ describe("the example's registry", () => {
 
 describe("the example's migrations", () => {
   const dir = fileURLToPath(new URL("../src/examples/metrics/migrations/", import.meta.url));
+
+  // The bug it catches: a grant pasted into the example's split that drifts from runtime-pg's, which an adopter copying it inherits.
+  it("split the roles with runtime-pg's control-table grants exactly as controlTableGrants renders them", () => {
+    const roles = readFileSync(fileURLToPath(new URL("../src/examples/metrics/role-split.sql", import.meta.url)), "utf8");
+    const rendered = controlTableGrants({
+      invocation: "metrics_app_invocation",
+      domains: ["metrics_runtime", "metrics_notifications"],
+      drain: "metrics_outbox_drain",
+      prune: "metrics_runtime_prune",
+    });
+    expect(
+      splitOnSemicolons(roles)
+        .filter((statement) => /\bruntime\./.test(statement) || / SCHEMA runtime /.test(statement))
+        .filter((statement) => statement.startsWith("GRANT")),
+    ).toEqual(rendered);
+  });
 
   it("follow its own region migration, after invoice-approval's 0000 and 0001", () => {
     expect(readdirSync(dir).sort()).toEqual([
