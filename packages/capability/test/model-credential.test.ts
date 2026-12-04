@@ -1,0 +1,150 @@
+/**
+ * A running app takes a rotated model provider credential without a restart
+ * (as-l09x acceptance 2): the reader it built once re-reads the store after
+ * the TTL, and at once when the provider refuses the cached value. The value
+ * never reaches a read report.
+ */
+
+import { describe, expect, it } from "vitest";
+import {
+  KERNEL_MODEL_CREDENTIAL_READ_PATH,
+  ModelCredentialReportRefused,
+  SecretNotHeld,
+  createKernelModelCredentialReport,
+  createMemorySecretStore,
+  createModelCredentialReader,
+  withModelCredential,
+} from "../src/index.js";
+import type { ModelCredentialRead } from "../src/index.js";
+import { captureLogger } from "../src/testing.js";
+
+const ENTRY = { name: "model-provider-key", label: "Model provider key" };
+
+class Unauthorized extends Error {}
+
+/** A provider that accepts one value and refuses every other with a 401. */
+function provider(accepted: () => string) {
+  const seen: string[] = [];
+  return {
+    seen,
+    call: async (value: string) => {
+      seen.push(value);
+      if (value !== accepted()) throw new Unauthorized("401");
+      return "answer";
+    },
+  };
+}
+
+describe("a model credential reader", () => {
+  it("keeps the cached value inside the TTL and reads the rotated one after it, with no new reader", async () => {
+    const store = createMemorySecretStore([ENTRY], { [ENTRY.name]: "old-value" });
+    let clock = 1_000;
+    const reader = createModelCredentialReader({ name: ENTRY.name, store, ttlMs: 60_000, now: () => clock });
+    expect(await reader.get()).toBe("old-value");
+    await store.write(ENTRY.name, "new-value");
+    clock += 59_999;
+    expect(await reader.get()).toBe("old-value");
+    clock += 1;
+    expect(await reader.get()).toBe("new-value");
+  });
+
+  it("reads the store at once when the provider refuses the cached value, and retries the call with the new one", async () => {
+    const store = createMemorySecretStore([ENTRY], { [ENTRY.name]: "old-value" });
+    const reader = createModelCredentialReader({ name: ENTRY.name, store, ttlMs: 3_600_000, now: () => 0 });
+    let current = "old-value";
+    const vendor = provider(() => current);
+    expect(await withModelCredential(reader, vendor.call, (error) => error instanceof Unauthorized)).toBe("answer");
+    await store.write(ENTRY.name, "new-value");
+    current = "new-value";
+    // Well inside the TTL: only the refusal can bring the new value.
+    expect(await withModelCredential(reader, vendor.call, (error) => error instanceof Unauthorized)).toBe("answer");
+    expect(vendor.seen).toEqual(["old-value", "old-value", "new-value"]);
+    expect(await reader.get()).toBe("new-value");
+  });
+
+  it("rethrows the provider's refusal when the store still holds the refused value", async () => {
+    const store = createMemorySecretStore([ENTRY], { [ENTRY.name]: "revoked-value" });
+    const reader = createModelCredentialReader({ name: ENTRY.name, store });
+    const vendor = provider(() => "another-value");
+    await expect(withModelCredential(reader, vendor.call, (error) => error instanceof Unauthorized)).rejects.toBeInstanceOf(Unauthorized);
+    expect(vendor.seen).toEqual(["revoked-value"]);
+  });
+
+  it("does not re-read the store for an error that is not a refusal", async () => {
+    let reads = 0;
+    const reader = createModelCredentialReader({
+      name: ENTRY.name,
+      store: { read: async () => ({ value: `value-${String(++reads)}` }) },
+    });
+    const failure = new Error("timeout");
+    await expect(withModelCredential(reader, async () => Promise.reject(failure), (error) => error instanceof Unauthorized)).rejects.toBe(failure);
+    expect(reads).toBe(1);
+  });
+
+  it("reports each store read by name and version, never with the value", async () => {
+    const store = createMemorySecretStore([ENTRY], { [ENTRY.name]: "sentinel-value-1f2e" });
+    const reports: ModelCredentialRead[] = [];
+    let reported: () => void = () => undefined;
+    const done = new Promise<void>((resolve) => {
+      reported = resolve;
+    });
+    const reader = createModelCredentialReader({
+      name: ENTRY.name,
+      store,
+      onRead: async (read) => {
+        reports.push(read);
+        reported();
+      },
+    });
+    await reader.get();
+    await done;
+    expect(reports).toEqual([{ name: ENTRY.name, version: "1" }]);
+    expect(JSON.stringify(reports)).not.toContain("sentinel-value-1f2e");
+  });
+
+  it("answers the model call when the read report fails", async () => {
+    const store = createMemorySecretStore([ENTRY], { [ENTRY.name]: "value" });
+    const reader = createModelCredentialReader({ name: ENTRY.name, store, onRead: async () => Promise.reject(new Error("kernel down")) });
+    expect(await reader.get()).toBe("value");
+  });
+});
+
+describe("the in-memory secret store", () => {
+  it("refuses a name outside its credentials, as a narrowed host credential does", async () => {
+    const store = createMemorySecretStore([ENTRY]);
+    await expect(store.write("another-secret", "value")).rejects.toBeInstanceOf(SecretNotHeld);
+    await expect(store.read(ENTRY.name)).rejects.toBeInstanceOf(SecretNotHeld);
+    expect(await store.write(ENTRY.name, "value")).toEqual({ version: "1" });
+    expect(await store.write(ENTRY.name, "value-2")).toEqual({ version: "2" });
+  });
+});
+
+describe("the kernel read report", () => {
+  it("posts the name and version under the service token, and names a refusal by its code", async () => {
+    const requests: { url: string; body: string; authorization: string | null }[] = [];
+    let status = 200;
+    const report = createKernelModelCredentialReport({
+      endpoint: `https://kernel.example.test${KERNEL_MODEL_CREDENTIAL_READ_PATH}`,
+      serviceToken: async () => "service-token",
+      logger: captureLogger(),
+      fetch: async (input, init) => {
+        const headers = new Headers(init?.headers);
+        requests.push({ url: String(input), body: String(init?.body), authorization: headers.get("authorization") });
+        return new Response(JSON.stringify(status === 200 ? { name: ENTRY.name } : { code: "not_found" }), {
+          status,
+          headers: { "content-type": "application/json" },
+        });
+      },
+    });
+    await report({ name: ENTRY.name, version: "3" });
+    expect(requests).toEqual([
+      {
+        url: "https://kernel.example.test/v1/model-credentials/reads",
+        body: JSON.stringify({ name: ENTRY.name, version: "3" }),
+        authorization: "Bearer service-token",
+      },
+    ]);
+    status = 404;
+    await expect(report({ name: ENTRY.name })).rejects.toEqual(new ModelCredentialReportRefused(404, "not_found"));
+  });
+});

@@ -1,0 +1,266 @@
+// SECURITY: carries a live model provider credential between the host's secret store and an app's model calls; a value that leaks into a log, a response or an audit row is a stolen key, `contracts/security.md` `SEC-05`.
+/**
+ * A model provider credential an administrator rotates without a redeploy
+ * (`guides/kernel-runsheet.md` "Optional areas", the model credential area).
+ *
+ * The value lives only in the host's secret store. The kernel writes a new
+ * value through `SecretStoreWriter` and records that it did, never the value;
+ * an app reads it through `SecretStoreReader` behind `createModelCredentialReader`,
+ * which re-reads the store when its cached value is older than the TTL and at
+ * once after the provider refuses the value (`withModelCredential`). So a
+ * running app takes a rotated value without a restart, on a host that binds
+ * secrets only when a revision starts.
+ *
+ * The core names no vendor: each adopter writes the two ports for its host's
+ * secret store, the writer narrowed to the credential names it lists.
+ * `createMemorySecretStore` backs the tests and a local stack.
+ *
+ * Each fresh read can be reported to the kernel
+ * (`createKernelModelCredentialReport`), so the kernel's page shows when each
+ * app last read the credential and whether that read was the current value.
+ */
+
+import { KernelUnreachable } from "./agent-ports.js";
+import { DEFAULT_KERNEL_FETCH_TIMEOUT_MS, unreachableStatus } from "./audit-client.js";
+import { OutboundCallFailed, fetchWithDeadline } from "./fetch-with-deadline.js";
+import type { Logger } from "./ports.js";
+
+/** One credential the kernel may rotate: its name in the store, its words on the page, and where its keys are made. */
+export interface ModelCredentialEntry {
+  /** The secret's name in the host's store. Lower case, digits, `.`, `_` and `-`, at most 64 characters. */
+  readonly name: string;
+  /** What the page calls it, such as "Model provider key". */
+  readonly label: string;
+  /** The vendor console page where a key is created and the old one retired; the page links to it. */
+  readonly consoleUrl?: string;
+}
+
+/** A value read from the store, with the store's version of it when the store keeps one. */
+export interface ModelCredentialValue {
+  readonly value: string;
+  readonly version?: string;
+}
+
+/**
+ * The host's secret store as the kernel writes it. Its own credential reaches
+ * only the names in `credentials`, and it never returns a value.
+ */
+export interface SecretStoreWriter {
+  readonly credentials: readonly ModelCredentialEntry[];
+  /** Replace the named secret's value; the store's new version when it keeps one. */
+  write(name: string, value: string): Promise<{ version?: string }>;
+}
+
+/** The host's secret store as an app reads it, at run time rather than at start. */
+export interface SecretStoreReader {
+  read(name: string): Promise<ModelCredentialValue>;
+}
+
+/** What a fresh read reports: the credential and the version read, never the value. */
+export interface ModelCredentialRead {
+  readonly name: string;
+  readonly version?: string;
+}
+
+export interface ModelCredentialReader {
+  /** The cached value while it is younger than the TTL; otherwise the store's, read now. */
+  get(): Promise<string>;
+  /** The store's value read now, whatever the cache holds: the provider refused the cached one. */
+  refresh(): Promise<string>;
+}
+
+/** Five minutes: a rotation reaches every running app within it, and the store sees one read per process per window. */
+export const DEFAULT_MODEL_CREDENTIAL_TTL_MS = 5 * 60 * 1000;
+
+export interface ModelCredentialReaderOptions {
+  name: string;
+  store: SecretStoreReader;
+  /** How long a read value is used before the store is read again. Default `DEFAULT_MODEL_CREDENTIAL_TTL_MS`. */
+  ttlMs?: number;
+  /** Milliseconds since the epoch; `Date.now` when absent. */
+  now?: () => number;
+  /**
+   * Called after each read from the store, never with the value. Best effort:
+   * a report that fails never fails the model call, and the report client
+   * logs its own failure (`createKernelModelCredentialReport`).
+   */
+  onRead?: (read: ModelCredentialRead) => Promise<unknown>;
+}
+
+export function createModelCredentialReader(options: ModelCredentialReaderOptions): ModelCredentialReader {
+  const ttlMs = options.ttlMs ?? DEFAULT_MODEL_CREDENTIAL_TTL_MS;
+  const now = options.now ?? Date.now;
+  let cached: { value: string; readAt: number } | undefined;
+  let reading: Promise<string> | undefined;
+
+  function load(): Promise<string> {
+    // Concurrent callers share one store read.
+    reading ??= options.store
+      .read(options.name)
+      .then((read) => {
+        cached = { value: read.value, readAt: now() };
+        report({ name: options.name, ...(read.version === undefined ? {} : { version: read.version }) });
+        return read.value;
+      })
+      .finally(() => {
+        reading = undefined;
+      });
+    return reading;
+  }
+
+  function report(read: ModelCredentialRead): void {
+    if (options.onRead === undefined) return;
+    const onRead = options.onRead;
+    // eslint-disable-next-line actionspace/require-log-in-fallback-catch -- the report client logs its own failure (outbound_call_failed); a report never fails the model call
+    void Promise.resolve().then(() => onRead(read)).catch(() => undefined);
+  }
+
+  return {
+    async get() {
+      if (cached !== undefined && now() - cached.readAt < ttlMs) return cached.value;
+      return load();
+    },
+    async refresh() {
+      cached = undefined;
+      return load();
+    },
+  };
+}
+
+/**
+ * Runs one model call with the credential. When `unauthorized` says the
+ * provider refused the value, the store is read again and, when it now holds
+ * a different value, the call runs once more with it: a rotation reaches the
+ * next call at once instead of after the TTL. The same value again is the
+ * provider's refusal, rethrown.
+ */
+export async function withModelCredential<T>(
+  reader: ModelCredentialReader,
+  call: (value: string) => Promise<T>,
+  unauthorized: (error: unknown) => boolean,
+): Promise<T> {
+  const value = await reader.get();
+  try {
+    return await call(value);
+  } catch (error) {
+    if (!unauthorized(error)) throw error;
+    const fresh = await reader.refresh();
+    if (fresh === value) throw error;
+    return call(fresh);
+  }
+}
+
+/** The named secret is not one this store holds or may write. */
+export class SecretNotHeld extends Error {
+  constructor(readonly secretName: string) {
+    super(`The secret store holds no secret named ${secretName}.`);
+    this.name = "SecretNotHeld";
+  }
+}
+
+/**
+ * A secret store in memory, both ports at once: the kernel's writer and an
+ * app's reader over the same values, so a test rotates and reads back with
+ * no host. Each write moves the version on by one. A name outside
+ * `credentials` is refused, as the narrowed host credential refuses it.
+ */
+export function createMemorySecretStore(
+  credentials: readonly ModelCredentialEntry[],
+  initial: Readonly<Record<string, string>> = {},
+): SecretStoreWriter & SecretStoreReader {
+  const names = new Set(credentials.map((entry) => entry.name));
+  const values = new Map<string, { value: string; version: number }>();
+  for (const [name, value] of Object.entries(initial)) {
+    if (!names.has(name)) throw new SecretNotHeld(name);
+    values.set(name, { value, version: 1 });
+  }
+  return {
+    credentials,
+    async write(name, value) {
+      if (!names.has(name)) throw new SecretNotHeld(name);
+      const version = (values.get(name)?.version ?? 0) + 1;
+      values.set(name, { value, version });
+      return { version: String(version) };
+    },
+    async read(name) {
+      const held = values.get(name);
+      if (held === undefined) throw new SecretNotHeld(name);
+      return { value: held.value, version: String(held.version) };
+    },
+  };
+}
+
+/** The kernel's path for an app's read report, below its base URL. */
+export const KERNEL_MODEL_CREDENTIAL_READ_PATH = "/v1/model-credentials/reads";
+
+export interface KernelModelCredentialReportConfig {
+  /** The kernel's report route: its base URL and `KERNEL_MODEL_CREDENTIAL_READ_PATH`. */
+  endpoint: string;
+  /** Called per report because the token is short-lived (`JWT-05`); the app's service token, which holds `kernel:model_credential.report`. */
+  serviceToken: () => Promise<string>;
+  /** The call's budget in milliseconds, its retry included. Default 10 s. */
+  timeoutMs?: number;
+  /** Writes `outbound_call_failed` per failed attempt, target `kernel_model_credential` (`ARCH-21b`). */
+  logger: Logger;
+  fetch?: typeof globalThis.fetch;
+}
+
+/** The kernel refused the report itself: an unbound service, a name it does not list. */
+export class ModelCredentialReportRefused extends Error {
+  constructor(
+    readonly status: number,
+    readonly code: string,
+  ) {
+    super(`The kernel refused the credential read report: status ${String(status)}, code ${code}.`);
+    this.name = "ModelCredentialReportRefused";
+  }
+}
+
+/**
+ * An app's read reports to the kernel, for `createModelCredentialReader`'s
+ * `onRead`: a `POST` of the name and version under the app's service token.
+ * The kernel takes the app from the token's service binding. It throws
+ * `KernelUnreachable` when the kernel cannot be reached or answers `429` or
+ * `5xx`, and `ModelCredentialReportRefused` on a refusal.
+ */
+export function createKernelModelCredentialReport(
+  config: KernelModelCredentialReportConfig,
+): (read: ModelCredentialRead) => Promise<void> {
+  const doFetch = config.fetch ?? globalThis.fetch;
+  const timeoutMs = config.timeoutMs ?? DEFAULT_KERNEL_FETCH_TIMEOUT_MS;
+  return async (read) => {
+    let token: string;
+    try {
+      token = await config.serviceToken();
+    } catch (cause) {
+      throw new KernelUnreachable("model_credential", cause);
+    }
+    let response: Response;
+    try {
+      response = await fetchWithDeadline(config.endpoint, {
+        method: "POST",
+        headers: { "content-type": "application/json", accept: "application/json", authorization: `Bearer ${token}` },
+        body: JSON.stringify({ name: read.name, ...(read.version === undefined ? {} : { version: read.version }) }),
+        deadlineMs: timeoutMs,
+        // The kernel keeps the latest read per app and name, so a repeat records the same thing.
+        retry: { methods: "all" },
+        target: "kernel_model_credential",
+        fetch: doFetch,
+        logger: config.logger,
+      });
+    } catch (error) {
+      if (error instanceof OutboundCallFailed) throw new KernelUnreachable("model_credential", error);
+      throw error;
+    }
+    if (unreachableStatus(response.status)) {
+      await response.body?.cancel().catch(() => undefined);
+      throw new KernelUnreachable("model_credential");
+    }
+    const body: unknown = await response.json().catch(() => undefined);
+    if (!response.ok) {
+      // `SEC-05`: the code only, never the detail.
+      const code = typeof body === "object" && body !== null ? (body as { code?: unknown }).code : undefined;
+      throw new ModelCredentialReportRefused(response.status, typeof code === "string" ? code : "unknown");
+    }
+  };
+}
