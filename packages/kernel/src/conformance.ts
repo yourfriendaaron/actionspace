@@ -290,6 +290,8 @@ const GROUPS: readonly Group[] = [
     "An app's service principal is the only caller; no kernel job or operator command calls it.",
   ],
   [["list_inbox_items"], ["job", "cli"], "d", "The inbox page's read, a person's own under a human-only scope; no job or operator command reads it."],
+  [["list_model_credentials"], ["job", "cli"], "d", "The model credentials page's read, an administrator's; no job or operator command reads it."],
+  [["record_model_credential_read"], ["cli"], "d", "An app's service principal is the only caller."],
 ];
 
 /** One entry per capability, sorted by name; frozen, so a read cannot widen it. */

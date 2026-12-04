@@ -85,12 +85,14 @@ scopes").
 
 ### Optional areas
 
-Displays, cloud agents (`agents`), the agent ledger, the inbox and mandates
-are opt-in (`contracts/scope.md` "The inventory"): declaring one turns it on.
+Displays, cloud agents (`agents`), the agent ledger, the inbox, mandates and
+model credentials (`model-credentials`) are opt-in (`contracts/scope.md` "The inventory"): declaring one turns it on.
 `declareKernelCapabilities` declares every area; a composition leaves an
 optional area out by declaring areas itself. Undeclared, an area's pages and
 admin links are not served. Cloud agents need the agent ledger, inbox and
-mandates.
+mandates. Model credentials lists and rotates nothing until the composition
+passes a `secretStore`, the host's `SecretStoreWriter` adapter
+(the secret binding row of `guides/platform-adapters.md`).
 
 ### The first commit boots locally
 
