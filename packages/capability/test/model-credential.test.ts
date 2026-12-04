@@ -186,4 +186,17 @@ describe("the kernel read report", () => {
     expect(written).not.toContain("body-detail-4e5f");
     expect(written).not.toContain("the mint failed");
   });
+
+  // The bug: a peer's refusal code was written to the log line at whatever length it sent.
+  it("bounds the refusal code it logs to 64 characters", async () => {
+    const logger = captureLogger();
+    const report = createKernelModelCredentialReport({
+      endpoint: `https://kernel.example.test${KERNEL_MODEL_CREDENTIAL_READ_PATH}`,
+      serviceToken: async () => "svc_tok",
+      logger,
+      fetch: async () => new Response(JSON.stringify({ code: "x".repeat(5000) }), { status: 400, headers: { "content-type": "application/json" } }),
+    });
+    await expect(report({ name: ENTRY.name })).rejects.toBeInstanceOf(ModelCredentialReportRefused);
+    expect(JSON.stringify(logger.lines)).not.toContain("x".repeat(65));
+  });
 });

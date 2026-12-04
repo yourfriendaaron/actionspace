@@ -302,11 +302,12 @@ async function sendTuple(
     }
   }
 
-  // The amounts this run read, never the column's value now: spend booked since is sent next run.
+  // The amounts this run read, never the column's value now: spend booked since is sent next run. Never below what a
+  // newer overlapping run marked, which would re-send a total the kernel already holds.
   const whole = moved.filter((row) => sharesOf(row).every((share) => settled.has(shareKey(share))));
   if (whole.length > 0) {
     await db.query(
-      `UPDATE ${table} AS spent SET reported_amount = sent.amount
+      `UPDATE ${table} AS spent SET reported_amount = GREATEST(spent.reported_amount, sent.amount)
          FROM unnest($5::text[], $6::bigint[]) AS sent(bucket, amount)
         WHERE spent.capability = $1 AND spent.principal_sub = $2 AND spent.window_day = $3::date AND spent.currency = $4
           AND spent.bucket = sent.bucket`,

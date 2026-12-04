@@ -37,6 +37,12 @@
     },
     {
       "what": "pruneBudgetSpend removes a day whether or not the spend feed has reported it: set the retention longer than the longest kernel outage the app tolerates."
+    },
+    {
+      "what": "The kernel refuses at boot an app's kernel parts that list machineScopes: [], that list kernel:spend_policy.read or kernel:spend_policy.receipt while spendPolicy is not true, or whose list plus the scopes the kernel adds to every app's grant passes 64 scopes or 4096 characters: drop the empty list, drop the policy scopes (an enrolled app holds them unlisted), or shorten the list."
+    },
+    {
+      "what": "checkRoleSplit holds a ledger an app's own migrations create to the spend feed's policy-table grants as well: a split that rendered runtime-pg's budget tables into the app's own migrations grants controlTableGrants' spend_policy_cap and spend_policy_revision lines too."
     }
   ]
 }

@@ -49,7 +49,8 @@ export interface SecretStoreWriter {
   /**
    * At most 64 entries. The kernel's model credential area refuses a longer
    * list when it is declared, before any request: its listing answers every
-   * entry, and one past the bound could be rotated but never shown.
+   * entry, and one past the bound could be rotated but never shown. The list
+   * is fixed for the store's lifetime: the bound is checked once, there.
    */
   readonly credentials: readonly ModelCredentialEntry[];
   /** Replace the named secret's value; the store's new version when it keeps one. */
@@ -281,7 +282,8 @@ export function createKernelModelCredentialReport(
     if (!response.ok) {
       // `SEC-05`: the code only, never the detail.
       const code = typeof body === "object" && body !== null ? (body as { code?: unknown }).code : undefined;
-      const refused = typeof code === "string" ? code : "unknown";
+      // Bounded: a peer's code is never an unbounded log field.
+      const refused = typeof code === "string" ? code.slice(0, 64) : "unknown";
       // `SEC-05`: the status and the code alone, never the detail or the body. One line: the fetch logged none for a `4xx` it does not retry.
       config.logger.internal("outbound_call_failed", {
         method: "POST",

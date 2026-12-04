@@ -375,6 +375,30 @@ describe("CAP-18, the audit drain reports the ledger's day totals to the kernel"
     );
   });
 
+  // The bug: an older run's mark moved reported_amount back under a newer run's, so the next run re-sent a total the kernel already held.
+  it("never marks a row back below what a newer overlapping run marked", async () => {
+    const { ledger, drain } = feed();
+    await ledger.record({ capability: "draft_reply", principalSub: ALICE, owner: { budget_subject: ALICE, workload: "chat" }, spend: { currency: "USD", amount: 1 } });
+    const inner = fakeKernel();
+    const outer = fakeKernel();
+    let overlapped = false;
+    const overlapping = (async (input: Parameters<typeof globalThis.fetch>[0], init?: Parameters<typeof globalThis.fetch>[1]) => {
+      if (!overlapped && String(input).endsWith("/v1/spend/reports")) {
+        overlapped = true;
+        // While this run's report is in flight, more spend lands and a second run reports and marks it.
+        await ledger.record({ capability: "draft_reply", principalSub: ALICE, owner: { budget_subject: ALICE, workload: "chat" }, spend: { currency: "USD", amount: 2 } });
+        await drain(inner);
+      }
+      return outer.fetch(input, init);
+    }) as typeof globalThis.fetch;
+    await drain({ fetch: overlapping });
+    expect(inner.reports()).toEqual([expect.objectContaining({ amount: "3" })]);
+
+    const idle = fakeKernel();
+    await drain(idle);
+    expect(idle.calls).toEqual([]);
+  });
+
   // The bug: a kernel outage lost the spend it was sent, or failed the audit drain with it.
   it("leaves every total to the next run when the kernel fails, and the audit drain still resolves", async () => {
     const { ledger, drain } = feed();
