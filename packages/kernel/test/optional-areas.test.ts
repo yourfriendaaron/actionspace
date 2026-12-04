@@ -39,11 +39,14 @@ import {
   ADMIN_AGENTS_PATH,
   ADMIN_AUTHORIZATION_PATH,
   ADMIN_DISPLAYS_PATH,
+  ADMIN_MODEL_CREDENTIALS_PATH,
+  ADMIN_SETTINGS_PATH,
   isAdminReturnPath,
   unservedAdminPages,
 } from "../src/surfaces/admin-shell.js";
 import { authorizationAdminApp } from "../src/surfaces/authorization-admin.js";
 import { AUTHORIZATION_ACTIONS } from "../src/surfaces/authorization-page.js";
+import { settingsAdminApp } from "../src/surfaces/settings-admin.js";
 import { fixtureSurfacesConfig } from "./client-metadata-fixture.js";
 import { ISSUER, configureFixtureIdentity } from "./identity-fixture.js";
 
@@ -59,7 +62,7 @@ const PROVIDER: ProviderConfig = {
   scopes: ["openid"],
 };
 
-/** The core areas alone: no displays, agents, agent ledger, inbox or mandates. */
+/** The core areas alone: no displays, agents, agent ledger, inbox, mandates or model credentials. */
 function declareCore(stores: KernelCapabilityStores, registry: Registry): void {
   declareAuditCapabilities({}, registry);
   declareGrantCapabilities({}, registry);
@@ -119,14 +122,21 @@ async function frame(declare: Declare): Promise<string> {
   return page.text();
 }
 
+/** The settings page, the gear's, over a registry `declare` fills, signed in as an administrator: it holds the model credentials link. */
+async function settings(declare: Declare): Promise<string> {
+  const page = await authorizationOver(declare, settingsAdminApp).app.request(`${ISSUER}${ADMIN_SETTINGS_PATH}`);
+  expect(page.status).toBe(200);
+  return page.text();
+}
+
 /** The Authorization page over a registry `declare` fills, signed in as an administrator, every read scripted. */
-function authorizationOver(declare: Declare) {
+function authorizationOver(declare: Declare, mount: typeof authorizationAdminApp = authorizationAdminApp) {
   configureFixtureIdentity();
   configureKernelSurfaces(fixtureSurfacesConfig(ISSUER));
   const registry = new Registry();
   declare(stores(), registry);
   const log = captureLogger({ events: KERNEL_LOG_EVENTS });
-  const app = authorizationAdminApp({
+  const app = mount({
     registry,
     invoke: (async (capability: RegisteredCapability) => {
       switch (capability.name) {
@@ -134,6 +144,8 @@ function authorizationOver(declare: Declare) {
           return { apps: authorizationApps(kernelIdentity().apps), people: [], invited: [], waiting: [], removed: [] };
         case "list_displays":
           return { items: [], total_items: 0 };
+        case "read_audit_feed":
+          return { items: [] };
         default:
           throw new Error(`unscripted ${capability.name}`);
       }
@@ -159,7 +171,7 @@ function authorizationOver(declare: Declare) {
 }
 
 describe("an optional kernel area (contracts/scope.md)", () => {
-  it("serves no inbox, signing, displays or cloud agents page, nav link or step-up when the composition declares the core alone", async () => {
+  it("serves no inbox, signing, displays, cloud agents or model credentials page, nav link or step-up when the composition declares the core alone", async () => {
     const runtime = await runtimeDeclaring(declareCore);
     expect(runtime.inbox).toBeUndefined();
     expect(runtime.mandates).toBeUndefined();
@@ -169,14 +181,18 @@ describe("an optional kernel area (contracts/scope.md)", () => {
     expect((await app.request(`${ISSUER}/mandates/mdt_01JC0000000000000000000000/sign`)).status).toBe(404);
     expect((await app.request(`${ISSUER}${ADMIN_DISPLAYS_PATH}`)).status).toBe(404);
     expect((await app.request(`${ISSUER}${ADMIN_AGENTS_PATH}`)).status).toBe(404);
+    expect((await app.request(`${ISSUER}${ADMIN_MODEL_CREDENTIALS_PATH}`)).status).toBe(404);
+    expect((await app.request(`${ISSUER}${ADMIN_MODEL_CREDENTIALS_PATH}/rotate`, { method: "POST" })).status).toBe(404);
     const html = await frame(declareCore);
     expect(html).toContain(`href="${ADMIN_AUTHORIZATION_PATH}"`);
     expect(html).not.toContain(`href="${ADMIN_DISPLAYS_PATH}"`);
     expect(html).not.toContain(`href="${ADMIN_AGENTS_PATH}"`);
+    expect(await settings(declareCore)).not.toContain(`href="${ADMIN_MODEL_CREDENTIALS_PATH}"`);
     // An unserved page is never a sign-in return target.
     const unserved = runtime.protocol.unservedAdminPages ?? new Set();
     expect(isAdminReturnPath(ADMIN_DISPLAYS_PATH, unserved)).toBe(false);
     expect(isAdminReturnPath(ADMIN_AGENTS_PATH, unserved)).toBe(false);
+    expect(isAdminReturnPath(ADMIN_MODEL_CREDENTIALS_PATH, unserved)).toBe(false);
     expect(isAdminReturnPath(ADMIN_AUTHORIZATION_PATH, unserved)).toBe(true);
   });
 
@@ -191,6 +207,7 @@ describe("an optional kernel area (contracts/scope.md)", () => {
     expect((await app.request(`${ISSUER}/mandates/mdt_01JC0000000000000000000000/sign`)).status).toBe(302);
     expect((await app.request(`${ISSUER}${ADMIN_DISPLAYS_PATH}`)).status).toBe(302);
     expect((await app.request(`${ISSUER}${ADMIN_AGENTS_PATH}`)).status).toBe(302);
+    expect((await app.request(`${ISSUER}${ADMIN_MODEL_CREDENTIALS_PATH}`)).status).toBe(302);
     expect(isAdminReturnPath(ADMIN_DISPLAYS_PATH, runtime.protocol.unservedAdminPages ?? new Set())).toBe(true);
     expect(isAdminReturnPath(ADMIN_AGENTS_PATH, runtime.protocol.unservedAdminPages ?? new Set())).toBe(true);
     resetKernelComposition();
@@ -199,6 +216,8 @@ describe("an optional kernel area (contracts/scope.md)", () => {
     const html = await frame(declareAll);
     expect(html).toContain(`href="${ADMIN_DISPLAYS_PATH}"`);
     expect(html).toContain(`href="${ADMIN_AGENTS_PATH}"`);
+    expect(html).not.toContain(`href="${ADMIN_MODEL_CREDENTIALS_PATH}"`);
+    expect(await settings(declareAll)).toContain(`href="${ADMIN_MODEL_CREDENTIALS_PATH}"`);
   });
 
   it("serves the device flow only when the composition declares displays", async () => {

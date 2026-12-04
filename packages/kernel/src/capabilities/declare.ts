@@ -3,7 +3,8 @@
  * composition passes: the audit log's write and reads, grants, web clients,
  * displays, service principals, the kill switch, the signing keys, spend
  * reports, the spend policy, Authorization, an app's sign-out revoke, an
- * app drain's address lookup, the agent ledger and the inbox. The package holds no registry of its own (`CAP-04`): the composition
+ * app drain's address lookup, the agent ledger, the inbox and the model
+ * provider credentials. The package holds no registry of its own (`CAP-04`): the composition
  * owns one, declares these into it, then declares its own through the same
  * registry.
  *
@@ -20,7 +21,7 @@
  */
 
 import { InternalError } from "@yourfriendaaron/capability";
-import type { FreezeStore, Logger, Registry } from "@yourfriendaaron/capability";
+import type { FreezeStore, Logger, Registry, SecretStoreWriter } from "@yourfriendaaron/capability";
 import type { SqlClient } from "../db-client.js";
 import type { SigningKeyService } from "../domain/signing-keys.js";
 import { kernelAccessNotifier } from "../domain/access-notifications.js";
@@ -38,6 +39,7 @@ import { declareFreezeCapability } from "./freeze/freeze.js";
 import { declareGrantCapabilities } from "./grants/grants.js";
 import { declareInboxCapabilities } from "./inbox/inbox.js";
 import { declareMandateCapabilities } from "./mandates/mandates.js";
+import { declareModelCredentialCapabilities } from "./model-credentials/model-credentials.js";
 import type { CloudAgentDirectory } from "../domain/inbox.js";
 import type { PeopleDirectory } from "../domain/people-directory.js";
 import type { GrantCapabilityDeps } from "./grants/grants.js";
@@ -95,6 +97,12 @@ export interface KernelCapabilityOptions extends AuditCapabilityDeps, GrantCapab
    * access change stages a notification.
    */
   accessNotifications?: () => AccessNotificationSettings;
+  /**
+   * The host's secret store the model credential area writes a rotated value
+   * into, narrowed to the credentials it lists. Absent, the area lists none
+   * and every rotation is not found.
+   */
+  secretStore?: SecretStoreWriter;
 }
 
 function noSigningKeys(): SigningKeyService {
@@ -149,6 +157,13 @@ export function declareKernelCapabilities(options: KernelCapabilityOptions, regi
     {
       directory: options.cloudAgents ?? NO_CLOUD_AGENTS,
       ...(options.mandateReviewDays === undefined ? {} : { reviewDays: () => options.mandateReviewDays as number }),
+    },
+    registry,
+  );
+  declareModelCredentialCapabilities(
+    {
+      ...(options.secretStore === undefined ? {} : { secretStore: options.secretStore }),
+      ...(options.now === undefined ? {} : { now: options.now }),
     },
     registry,
   );

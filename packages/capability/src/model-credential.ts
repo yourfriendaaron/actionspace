@@ -111,7 +111,7 @@ export function createModelCredentialReader(options: ModelCredentialReaderOption
   function report(read: ModelCredentialRead): void {
     if (options.onRead === undefined) return;
     const onRead = options.onRead;
-    // eslint-disable-next-line actionspace/require-log-in-fallback-catch -- the report client logs its own failure (outbound_call_failed); a report never fails the model call
+    // The report client logs its own failure (outbound_call_failed); a report never fails the model call.
     void Promise.resolve().then(() => onRead(read)).catch(() => undefined);
   }
 
