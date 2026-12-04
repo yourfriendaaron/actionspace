@@ -12,6 +12,9 @@
  * family (`JWT-16`), so the token the replay's victim still holds is refused
  * too.
  *
+ * Also: scope renewal. What a person's grants carry, and when a consent page
+ * shows, are the kernel's to decide, so both are read from it.
+ *
  * Runs in the live tier (`vitest.config.ts`), which holds the database.
  */
 
@@ -19,14 +22,17 @@ import { createHash, randomBytes } from "node:crypto";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { Hono } from "hono";
+import { Hono } from "hono";
 import { afterAll, beforeAll, expect, it, vi } from "vitest";
 import type { EnvironmentManifest, Logger } from "@yourfriendaaron/capability";
+import { createKernelVerifier } from "@yourfriendaaron/capability/jwt";
+import { createWebSession } from "@yourfriendaaron/capability/web-session";
 import { expectSignInJourney } from "@yourfriendaaron/capability/testing";
 import { applyMigrations, RUNTIME_PG_MIGRATIONS } from "@yourfriendaaron/runtime-pg";
 import type { IsolatedDatabase } from "@yourfriendaaron/runtime-pg/test-support";
 import { createKernelUserStore } from "@yourfriendaaron/kernel/db/identity/users";
 import { createGrantStore, grantRole } from "@yourfriendaaron/kernel/domain/grants";
+import { kernelIdentity } from "@yourfriendaaron/kernel/identity/policy";
 import { createKernelLogger } from "@yourfriendaaron/kernel/log-events";
 import { createKernelApp } from "@yourfriendaaron/kernel/surfaces/server";
 import { writeAppMigrations } from "../src/app/migrations.js";
@@ -111,7 +117,7 @@ beforeAll(async () => {
       databaseUrl: () => database.databaseUrl,
       migrationDatabaseUrl: () => database.migrationDatabaseUrl,
       manifest: MANIFEST,
-      apps: [INVOICES_APP],
+      apps: [{ ...INVOICES_APP, roles: [...INVOICES_APP.roles, { name: "invoices.reader", label: "invoices reading", scopes: ["invoices:read"] }] }],
       capabilitySnapshots: { invoices: INVOICES_CAPABILITY_SNAPSHOT },
       machineGrants: [],
       appName: "invoices",
@@ -170,6 +176,10 @@ afterAll(async () => {
 /** One person's browser at the kernel: its cookies persist, so a second sign-in finds the kernel session and the stored consent. */
 class KernelBrowser {
   private readonly jar = new Map<string, string>();
+  /** The consent pages this person has been shown. */
+  consentPages = 0;
+  /** What the person presses on one. */
+  decision: "approve" | "deny" = "approve";
 
   constructor(private readonly person: FixturePerson) {}
 
@@ -219,9 +229,10 @@ class KernelBrowser {
     const back = /url=([^"]+)"/.exec(html)?.[1];
     if (back !== undefined) return decode(back);
     expect(html).toContain('value="approve"');
+    this.consentPages += 1;
     const fields = new URLSearchParams();
     for (const match of html.matchAll(/<input type="hidden" name="([^"]+)" value="([^"]*)"\/?>/g)) fields.set(decode(match[1] ?? ""), decode(match[2] ?? ""));
-    fields.set("decision", "approve");
+    fields.set("decision", this.decision);
     const approved = await this.request(`${ISSUER}/authorize`, {
       method: "POST",
       headers: { origin: ISSUER, "sec-fetch-site": "same-origin", "content-type": "application/x-www-form-urlencoded" },
@@ -433,3 +444,145 @@ it("keeps one session signed in when two host copies refresh it at once (JWT-16,
   const later = await send(third, "/v1/invoices", API);
   expect(later.status).toBe(200);
 }, 60_000);
+
+/** One person, their browser and an app that renews, each consent page counted so a test says exactly when one shows. */
+function renewalWorld(google: FixturePerson) {
+  let at = Date.now();
+  const key = randomBytes(32);
+  const verifier = createKernelVerifier({ issuer: ISSUER, audience: APP, jwksUri: `${ISSUER}/jwks.json`, logger: { internal: () => undefined } });
+  const verify = (token: string) => verifier.verify(token, "fresh");
+  const build = (scopes: readonly string[]) => {
+    const kit = createWebSession({
+      app: "invoices",
+      origin: APP,
+      redirectUri: CALLBACK,
+      kernel: { dialUrl: ISSUER, clientId, clientSecret, resource: APP, scopes },
+      key,
+      logger: { internal: () => undefined },
+      fetch: kernelFetch,
+      now: () => at,
+      tokenDeadlineMs: 2_000,
+      scopeRenewal: { verify },
+    });
+    const app = new Hono();
+    app.use(kit.middleware());
+    kit.mount(app);
+    app.get("*", async (c) => c.json((await kit.authenticate(c, verify)).scopes));
+    return app;
+  };
+  const person = new KernelBrowser(google);
+  const jar = new Map<string, string>();
+  let app = build(["invoices:read"]);
+  const send = async (path: string, method = "GET"): Promise<Response> => {
+    const cookie = [...jar].map(([name, value]) => `${name}=${value}`).join("; ");
+    const response = await app.fetch(
+      new Request(`${APP}${path}`, {
+        method,
+        headers: { accept: "text/html", "sec-fetch-dest": "document", "sec-fetch-site": "same-origin", origin: APP, ...(cookie === "" ? {} : { cookie }) },
+        redirect: "manual",
+      }),
+    );
+    for (const line of response.headers.getSetCookie()) {
+      const [pair = ""] = line.split(";");
+      const eq = pair.indexOf("=");
+      if (/Max-Age=0(;|$)/.test(line)) jar.delete(pair.slice(0, eq));
+      else jar.set(pair.slice(0, eq), pair.slice(eq + 1));
+    }
+    return response;
+  };
+  return {
+    person,
+    send,
+    declare(scopes: readonly string[]) {
+      app = build(scopes);
+    },
+    nextDay() {
+      at += 24 * 60 * 60 * 1000;
+    },
+    /** A page load followed to its end: the answer, whether it went through the kernel, and the consent pages shown on the way. */
+    async visit() {
+      const before = person.consentPages;
+      let asked = 0;
+      let response = await send("/page");
+      for (let hop = 0; hop < 8 && response.status === 302; hop += 1) {
+        const location = response.headers.get("location") ?? "";
+        if (location.startsWith(`${ISSUER}/authorize`)) {
+          asked += 1;
+          const back = new URL(await person.approve(location));
+          response = await send(`${back.pathname}${back.search}`);
+        } else response = await send(location);
+      }
+      const scopes = response.status === 200 ? ((await response.json()) as string[]) : [];
+      return { status: response.status, scopes, asked, consentPages: person.consentPages - before };
+    },
+  };
+}
+
+it.each([true, false])("renews a session's scopes as the person's grants carry them (IDN-09b, skipConsentWhenApproved %s)", async (skip) => {
+  const policy = kernelIdentity();
+  const configured = policy.skipConsentWhenApproved;
+  policy.skipConsentWhenApproved = skip;
+  const owner = fixture?.owner;
+  if (owner === undefined) throw new Error("the fixture kernel did not start");
+  const grant = (subject: string, roleName: string) =>
+    grantRole(createGrantStore(owner), { userSubject: subject, appName: "invoices", roleName, grantedBy: "operator:fixture" });
+  let made = 0;
+  const someone = async (roleName?: string) => {
+    made += 1;
+    const id = `${skip ? "skip" : "show"}${String(made)}`;
+    const person = { sub: `1043310029988776700${skip ? "1" : "2"}${String(made)}`, email: `renewal-${id}@${DOMAIN}`, hd: DOMAIN, name: "Renewal" };
+    const subject = `usr_renewal${id}`;
+    await createKernelUserStore(owner).upsertByExternalSubject({ idpSub: person.sub, email: person.email, displayName: person.name, newSubject: subject, seenAt: new Date() });
+    if (roleName !== undefined) await grant(subject, roleName);
+    return { subject, ...renewalWorld(person) };
+  };
+  const READ = ["invoices:read"];
+  const WIDER = ["invoices:read", "invoices:write"];
+  /** What a person sees on a try that asks for nothing they have not approved. */
+  const coveredPages = skip ? 0 : 1;
+  try {
+    // 1. The person's role carries the new scope: one consent page, the scope gained, nothing after it.
+    const gains = await someone("invoices.user");
+    expect(await gains.visit()).toEqual({ status: 200, scopes: READ, asked: 1, consentPages: 1 });
+    gains.declare(WIDER);
+    expect(await gains.visit()).toEqual({ status: 200, scopes: WIDER, asked: 1, consentPages: 1 });
+    gains.nextDay();
+    expect(await gains.visit()).toEqual({ status: 200, scopes: WIDER, asked: 0, consentPages: 0 });
+
+    // 2, 4, 6, 8. The role lacks it: nothing is gained, and the daily try shows no page under skipConsentWhenApproved.
+    const lacks = await someone("invoices.reader");
+    await lacks.visit();
+    lacks.declare(WIDER);
+    for (let day = 0; day < 3; day += 1) {
+      expect(await lacks.visit()).toEqual({ status: 200, scopes: READ, asked: 1, consentPages: coveredPages });
+      expect(await lacks.visit()).toEqual({ status: 200, scopes: READ, asked: 0, consentPages: 0 });
+      lacks.nextDay();
+    }
+    await grant(lacks.subject, "invoices.user");
+    expect(await lacks.visit()).toEqual({ status: 200, scopes: WIDER, asked: 1, consentPages: 1 });
+
+    // 3, 8. A decline keeps the old scopes and is not asked again.
+    const declines = await someone("invoices.user");
+    await declines.visit();
+    declines.declare(WIDER);
+    declines.person.decision = "deny";
+    expect(await declines.visit()).toEqual({ status: 200, scopes: READ, asked: 1, consentPages: 1 });
+    for (let day = 0; day < 3; day += 1) {
+      declines.nextDay();
+      expect(await declines.visit()).toEqual({ status: 200, scopes: READ, asked: 0, consentPages: 0 });
+    }
+
+    // 9. No scope at all: one try, then the no-access page; signing out and in after a grant gains access.
+    const none = await someone();
+    expect(await none.visit()).toEqual({ status: 403, scopes: [], asked: 1, consentPages: 1 });
+    none.declare(WIDER);
+    expect(await none.visit()).toEqual({ status: 403, scopes: [], asked: 1, consentPages: 1 });
+    none.nextDay();
+    expect(await none.visit()).toEqual({ status: 403, scopes: [], asked: 0, consentPages: 0 });
+    await grant(none.subject, "invoices.user");
+    expect((await none.send("/auth/logout", "POST")).status).toBe(200);
+    expect(await none.visit()).toEqual({ status: 200, scopes: WIDER, asked: 1, consentPages: 1 });
+  } finally {
+    policy.skipConsentWhenApproved = configured;
+  }
+}, 120_000);

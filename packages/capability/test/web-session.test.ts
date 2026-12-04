@@ -32,7 +32,7 @@ interface Seen {
   readonly dueIn: string | null;
 }
 
-function world(overrides: { fetch?: typeof globalThis.fetch } = {}) {
+function world(overrides: { fetch?: typeof globalThis.fetch; renews?: { retryAfterMs?: number } } = {}) {
   let clock = Date.parse("2026-11-06T09:00:00Z");
   const now = (): number => clock;
   const fake = fakeKernelOAuth({ now });
@@ -40,12 +40,23 @@ function world(overrides: { fetch?: typeof globalThis.fetch } = {}) {
   const key = randomBytes(32);
 
   /** One copy of the app on a host: its own kit instance, the shared key, kernel and clock. */
-  const hostCopy = (): Hono => {
+  const people = new Map<string, string>();
+  /** A request to `/api/slow` reports it has entered and answers once the test releases it. */
+  const slow: { entered: () => void; release: Promise<void> } = { entered: () => undefined, release: Promise.resolve() };
+  /** The fake names one subject; a token listed in `people` is another person's, or no one's when blank. */
+  const verify = async (token: string) => {
+    const ctx = await fake.verify(token);
+    const sub = people.get(token);
+    if (sub === "") throw new InvalidToken(undefined, "signature_invalid");
+    return sub === undefined ? ctx : { ...ctx, principal: { ...ctx.principal, sub } };
+  };
+  const hostCopy = (scopes: readonly string[] = ["demo.read"]): Hono => {
     const kit = createWebSession({
       app: "demo",
       origin: ORIGIN,
       redirectUri: `${ORIGIN}/auth/callback`,
-      kernel: { dialUrl: fake.dialUrl, clientId: fake.clientId, clientSecret: fake.clientSecret, resource: fake.resource, scopes: ["demo.read"] },
+      kernel: { dialUrl: fake.dialUrl, clientId: fake.clientId, clientSecret: fake.clientSecret, resource: fake.resource, scopes },
+      ...(overrides.renews === undefined ? {} : { scopeRenewal: { verify, ...overrides.renews } }),
       key,
       tokenDeadlineMs: DEADLINE_MS,
       logger: log,
@@ -56,11 +67,17 @@ function world(overrides: { fetch?: typeof globalThis.fetch } = {}) {
     app.use(kit.middleware());
     kit.mount(app);
     const page = async (c: Parameters<typeof kit.authenticate>[0]) => {
-      const ctx = await kit.authenticate(c, (token) => fake.verify(token));
+      const ctx = await kit.authenticate(c, verify);
       return c.html(`<p>signed in as ${ctx.principal.sub}</p>`);
     };
     app.get("/", page);
     app.get("/deep/path", page);
+    app.post("/deep/path", page);
+    app.get("/api/slow", async (c) => {
+      await slow.entered();
+      await slow.release;
+      return c.text("slow");
+    });
     app.get("/assets/:file", (c) => c.body("export {};", 200, { "content-type": "text/javascript", "cache-control": "public, max-age=31536000, immutable" }));
     app.get("/api/me", async (c) => {
       const ctx = await kit.authenticate(c, (token) => fake.verify(token));
@@ -83,7 +100,7 @@ function world(overrides: { fetch?: typeof globalThis.fetch } = {}) {
   /** A browser's cookie jar: the newest value per name, a `Max-Age=0` line deletes. */
   class Browser {
     readonly jar = new Map<string, string>();
-    constructor(readonly host: Hono) {}
+    constructor(public host: Hono) {}
     /** The same cookies; `host` sends its requests to another copy of the app. */
     copy(host: Hono = this.host): Browser {
       const twin = new Browser(host);
@@ -138,6 +155,9 @@ function world(overrides: { fetch?: typeof globalThis.fetch } = {}) {
     seen,
     urls,
     key,
+    people,
+    slow,
+    now,
     hostCopy,
     browser: () => new Browser(primary),
     advance(ms: number) {
@@ -667,6 +687,352 @@ describe("a page for a person with no access", () => {
     expect(api.status).toBe(200);
     expect(JSON.parse(api.body)).toEqual({ sub: "usr_fake" });
     expect(w.log.events("page_access_denied")).toHaveLength(0);
+  });
+});
+
+describe("scope renewal", () => {
+  const MARK = "__Host-demo_scopes";
+  const DAY = 24 * 60 * 60 * 1000;
+  const OLD = "demo.read";
+  const BOTH = ["demo.read", "demo.export"];
+  const LOGIN = `/auth/login?return_to=${encodeURIComponent("/deep/path?q=1")}&renew=1`;
+  type World = ReturnType<typeof world>;
+  type Person = ReturnType<World["browser"]>;
+
+  /** A person signed in on a build declaring only the old scope, now on one declaring both. */
+  async function renewing(overrides: Parameters<typeof world>[0] = {}) {
+    const w = world({ renews: {}, ...overrides });
+    const browser = w.browser();
+    await browser.signIn("/");
+    browser.host = w.hostCopy(BOTH);
+    return { w, browser };
+  }
+  const load = (browser: Person, headers: Record<string, string> = {}) => browser.request("/deep/path?q=1", { headers });
+  /** Leaves for the kernel and answers the callback path to come back on; `granted` is what the kernel gives. */
+  async function leave(w: World, browser: Person, granted = OLD): Promise<URL> {
+    const page = await load(browser);
+    expect(page.location).toBe(LOGIN);
+    const start = await browser.request(LOGIN);
+    const authorize = new URL(start.location ?? "");
+    expect(authorize.searchParams.get("scope")).toBe("demo.read demo.export");
+    authorize.searchParams.set("scope", granted);
+    return new URL(w.fake.approve(authorize.toString()));
+  }
+  const land = (browser: Person, back: URL) => browser.request(`${back.pathname}${back.search}`);
+  function asError(back: URL, error: string): URL {
+    back.searchParams.delete("code");
+    back.searchParams.set("error", error);
+    return back;
+  }
+  async function expectServed(browser: Person) {
+    const page = await load(browser);
+    expect(page.status).toBe(200);
+    expect(page.body).toContain("signed in as usr_fake");
+  }
+
+  it("off, a newly declared scope starts nothing and no mark is set", async () => {
+    const w = world();
+    const browser = w.browser();
+    await browser.signIn("/");
+    browser.host = w.hostCopy(BOTH);
+    await expectServed(browser);
+    expect(browser.jar.has(MARK)).toBe(false);
+  });
+
+  it("gains a newly declared scope on a page load, comes back to the page, and revokes only the replaced family", async () => {
+    const { w, browser } = await renewing();
+    const landed = await land(browser, await leave(w, browser, "demo.read demo.export"));
+    expect(landed.location).toBe("/deep/path?q=1");
+    await expectServed(browser);
+    expect(w.fake.revokedFamilies()).toBe(1);
+    w.advance(FIFTEEN_MINUTES);
+    await expectServed(browser);
+  });
+
+  it("marks the try before the redirect leaves, under the kit's cookie rules, so an abandoned try does not loop", async () => {
+    const { w, browser } = await renewing();
+    const page = await load(browser);
+    expect(page.cacheControl).toContain("private");
+    const line = cookieNamed(page.setCookies, MARK) ?? "";
+    expect(line.split(";").map((part) => part.trim())).toEqual(expect.arrayContaining(["Path=/", "HttpOnly", "Secure", "SameSite=Lax"]));
+    await expectServed(browser);
+    expect(w.fake.revokedFamilies()).toBe(0);
+  });
+
+  it.each([
+    ["a form POST", "POST", { origin: ORIGIN, "sec-fetch-site": "same-origin" }],
+    ["a HEAD", "HEAD", {}],
+    ["a prefetch", "GET", { "sec-purpose": "prefetch;prerender" }],
+    ["an API call", "GET", API],
+    ["a frame", "GET", { "sec-fetch-dest": "iframe" }],
+  ] as const)("%s starts nothing", async (_name, method, headers) => {
+    const { browser } = await renewing();
+    const answer = await browser.request("/deep/path?q=1", { method, headers: { ...headers } });
+    expect(answer.status).toBe(200);
+    expect(cookieNamed(answer.setCookies, MARK)).toBeUndefined();
+    expect((await load(browser)).location).toBe(LOGIN);
+  });
+
+  it("a page load on the kit's own paths starts nothing", async () => {
+    const { browser } = await renewing();
+    expect((await browser.request("/auth/elsewhere")).status).toBe(200);
+  });
+
+  it("while the kernel cannot refresh, the page is served and no try is spent", async () => {
+    const { w, browser } = await renewing();
+    w.advance(870_000); // 30 s before the token expires
+    w.fake.failNext("server_error");
+    await expectServed(browser);
+    expect((await load(browser)).location).toBe(LOGIN);
+  });
+
+  it("a person lacking the scope is asked again only after the interval, across a refresh and a stale host copy", async () => {
+    const { w, browser } = await renewing();
+    await land(browser, await leave(w, browser));
+    // A refresh, then another copy writing back the session envelope it knew: the mark is neither's to lose.
+    const stale = browser.jar.get(SESSION) ?? "";
+    w.advance(FIFTEEN_MINUTES);
+    await expectServed(browser);
+    browser.jar.set(SESSION, stale);
+    await expectServed(browser);
+    w.advance(DAY - FIFTEEN_MINUTES - 1);
+    await expectServed(browser);
+    w.advance(1);
+    expect((await load(browser)).location).toBe(LOGIN);
+  });
+
+  it("a scope granted after a try that gained nothing arrives on the first page load after the interval", async () => {
+    const { w, browser } = await renewing({ renews: { retryAfterMs: 3_600_000 } });
+    await land(browser, await leave(w, browser));
+    w.advance(3_600_000);
+    await land(browser, await leave(w, browser, "demo.read demo.export"));
+    w.advance(DAY);
+    await expectServed(browser);
+  });
+
+  it("a decline keeps the session, returns to the page, and is not asked again until a fresh sign-in", async () => {
+    const { w, browser } = await renewing();
+    const landed = await land(browser, asError(await leave(w, browser), "access_denied"));
+    expect(landed.location).toBe("/deep/path?q=1");
+    w.advance(30 * DAY);
+    await expectServed(browser);
+    expect(w.fake.revokedFamilies()).toBe(0);
+    await browser.signIn("/", OLD);
+    w.advance(DAY);
+    expect((await load(browser)).location).toBe(LOGIN);
+  });
+
+  it("a decline is asked again for a newly declared scope", async () => {
+    const { w, browser } = await renewing();
+    await land(browser, asError(await leave(w, browser), "access_denied"));
+    browser.host = w.hostCopy([...BOTH, "demo.share"]);
+    expect((await load(browser)).location).toBe(LOGIN);
+  });
+
+  it("a forged decline marks nothing and goes home", async () => {
+    const { w, browser } = await renewing();
+    const back = asError(await leave(w, browser), "access_denied");
+    back.searchParams.set("state", "forged");
+    expect((await land(browser, back)).location).toBe("/");
+    w.advance(DAY);
+    expect((await load(browser)).location).toBe(LOGIN);
+  });
+
+  it.each(["provider", "invalid_grant", "server_error", "network", "unparseable"] as const)(
+    "a %s failure keeps the session, returns to the page and is retried after the interval",
+    async (failure) => {
+      const { w, browser } = await renewing();
+      let back = await leave(w, browser);
+      if (failure === "provider") back = asError(back, "temporarily_unavailable");
+      else w.fake.failNext(failure);
+      const landed = await land(browser, back);
+      expect([landed.status, landed.location]).toEqual([302, "/deep/path?q=1"]);
+      await expectServed(browser);
+      // Twice more: a try that came back never uses up the unreturned ones.
+      for (let i = 0; i < 2; i += 1) {
+        w.advance(DAY);
+        await land(browser, asError(await leave(w, browser), "server_error"));
+      }
+      w.advance(DAY);
+      expect((await load(browser)).location).toBe(LOGIN);
+    },
+  );
+
+  it("a try that never returned is tried once more after the interval, then not until a fresh sign-in", async () => {
+    const { w, browser } = await renewing();
+    await leave(w, browser);
+    w.advance(DAY);
+    await leave(w, browser);
+    w.advance(30 * DAY);
+    await expectServed(browser);
+    await browser.signIn("/", OLD);
+    w.advance(DAY);
+    expect((await load(browser)).location).toBe(LOGIN);
+  });
+
+  it("a person holding none of the app's scopes gets one try, then the no-access page; signing in again after a grant gains access", async () => {
+    const w = world({ renews: {} });
+    const browser = w.browser();
+    await browser.signIn("/", "other.read");
+    browser.host = w.hostCopy(BOTH);
+    await land(browser, await leave(w, browser, "other.read"));
+    w.advance(5 * DAY);
+    const denied = await load(browser);
+    expect(denied.status).toBe(403);
+    expect(denied.body).toContain('<form method="post" action="/auth/logout">');
+    expect(denied.body).toContain("then sign in again");
+    await browser.request("/auth/logout", { method: "POST", headers: { origin: ORIGIN, "sec-fetch-site": "same-origin" } });
+    await browser.signIn("/", "demo.read demo.export");
+    await expectServed(browser);
+  });
+
+  it("a person holding none of the old scopes gains a newly declared one instead of the no-access page", async () => {
+    const w = world({ renews: {} });
+    const browser = w.browser();
+    await browser.signIn("/", "other.read");
+    expect((await load(browser)).status).toBe(403);
+    browser.host = w.hostCopy(BOTH);
+    await land(browser, await leave(w, browser, "demo.export"));
+    await expectServed(browser);
+  });
+
+  it("two builds declaring different scopes in one deploy ask once each, not in turns", async () => {
+    const { w, browser } = await renewing();
+    const [one, two] = [browser.host, w.hostCopy(["demo.read", "demo.share"])];
+    expect((await load(browser)).location).toBe(LOGIN);
+    browser.host = two;
+    expect((await load(browser)).location).toBe(LOGIN);
+    for (const host of [one, two, one, two]) {
+      browser.host = host;
+      await expectServed(browser);
+    }
+  });
+
+  it.each([["another person", "usr_other"], ["a token that does not verify", ""]])(
+    "a renewal answered with %s keeps the session and revokes the new family",
+    async (_name, sub) => {
+      const fetch: typeof globalThis.fetch = async (input, init) => {
+        const answer = await w.fake.fetch(input, init);
+        if (swap && answer.ok && new URL(new Request(input, init).url).pathname === "/token") {
+          w.people.set(((await answer.clone().json()) as { access_token: string }).access_token, sub);
+        }
+        return answer;
+      };
+      let swap = false;
+      const w = world({ renews: {}, fetch });
+      const browser = w.browser();
+      await browser.signIn("/");
+      browser.host = w.hostCopy(BOTH);
+      const back = await leave(w, browser, "demo.read demo.export");
+      swap = true;
+      expect((await land(browser, back)).location).toBe("/deep/path?q=1");
+      swap = false;
+      await expectServed(browser);
+      expect(w.fake.revokedFamilies()).toBe(1);
+      w.advance(FIFTEEN_MINUTES);
+      await expectServed(browser);
+    },
+  );
+
+  it("a mark does not carry to another person's session", async () => {
+    const { w, browser } = await renewing();
+    await land(browser, asError(await leave(w, browser), "access_denied"));
+    const other = w.browser();
+    await other.signIn("/");
+    const token = openEnvelope(w.key, "session", other.jar.get(SESSION), w.now(), ["at"] as const)?.at ?? "";
+    w.people.set(token, "usr_other");
+    other.host = browser.host;
+    other.jar.set(MARK, browser.jar.get(MARK) ?? "");
+    expect((await load(other)).location).toBe(LOGIN);
+  });
+
+  it("a request sent with the replaced cookie does not put it back or sign the person out", async () => {
+    const { w, browser } = await renewing();
+    const late = browser.copy();
+    await land(browser, await leave(w, browser, "demo.read demo.export"));
+    const answer = await late.request("/api/me", { headers: API });
+    expect(answer.status).toBe(200);
+    expect(clears(answer.setCookies, SESSION)).toBe(false);
+    expect(late.jar.get(SESSION)).toBe(browser.jar.get(SESSION));
+    w.advance(FIFTEEN_MINUTES);
+    await expectServed(late);
+  });
+
+  it("a slow request that refreshed the replaced session answers with the new one's cookie", async () => {
+    const { w, browser } = await renewing();
+    const back = await leave(w, browser, "demo.read demo.export");
+    const other = browser.copy();
+    let release: () => void = () => undefined;
+    w.slow.release = new Promise((resolve) => { release = resolve; });
+    const entered = new Promise<void>((resolve) => { w.slow.entered = resolve; });
+    // Due for refresh; the ten-minute flow cookie is resealed as if the person left just now.
+    w.advance(FIFTEEN_MINUTES);
+    const flow = browser.jar.get(FLOW) ?? "";
+    const pending = other.request("/api/slow", { headers: API });
+    await entered;
+    expect(w.fake.calls().refresh).toBe(1);
+    const flowStart = Date.parse("2026-11-06T09:00:00Z");
+    const opened = openEnvelope(w.key, "flow", flow, flowStart, ["state", "verifier", "return_to", "sid", "sub"] as const);
+    if (opened === undefined) throw new Error("no flow cookie");
+    browser.jar.set(FLOW, sealEnvelope(w.key, "flow", opened, w.now(), 600));
+    await land(browser, back);
+    release();
+    await pending;
+    expect(other.jar.get(SESSION)).toBe(browser.jar.get(SESSION));
+  });
+
+  it("a renewal that returns after the browser signed in afresh keeps that session and revokes the new family", async () => {
+    const { w, browser } = await renewing();
+    const back = await leave(w, browser, "demo.read demo.export");
+    const flow = browser.jar.get(FLOW) ?? "";
+    await browser.signIn("/", OLD);
+    const current = browser.jar.get(SESSION);
+    browser.jar.set(FLOW, flow);
+    expect((await land(browser, back)).location).toBe("/deep/path?q=1");
+    expect(browser.jar.get(SESSION)).toBe(current);
+    expect(w.fake.revokedFamilies()).toBe(1);
+  });
+
+  it("a decline still holds in a session kept alive past a cookie's longest life", async () => {
+    const { w, browser } = await renewing();
+    await land(browser, asError(await leave(w, browser), "access_denied"));
+    for (let i = 0; i < 7; i += 1) {
+      w.advance(80 * DAY);
+      await expectServed(browser);
+    }
+  });
+
+  it("stays within a browser's 4096 bytes over two builds of 100 scopes each, and refuses more at construction", async () => {
+    const w = world({ renews: {} });
+    const browser = w.browser();
+    const named = (prefix: string) => Array.from({ length: 100 }, (_, i) => `demo.${prefix}_${String(i)}`);
+    await browser.signIn("/");
+    const [one, two] = [w.hostCopy(named("first")), w.hostCopy(named("second"))];
+    browser.host = one;
+    await load(browser);
+    browser.host = two;
+    const line = cookieNamed((await load(browser)).setCookies, MARK) ?? "";
+    expect(line).not.toBe("");
+    expect(line.length).toBeLessThanOrEqual(4096);
+    browser.host = one;
+    expect((await load(browser)).location).toBeNull();
+    expect(() => w.hostCopy([...named("first"), "demo.one_more"])).toThrow("at most 100");
+  });
+
+  it("writes no code, state, verifier or token to a log line, body or URL", async () => {
+    const { w, browser } = await renewing();
+    await land(browser, asError(await leave(w, browser), "server_error"));
+    w.advance(DAY);
+    await land(browser, await leave(w, browser, "demo.read demo.export"));
+    const logged = JSON.stringify(w.log.lines);
+    for (const secret of w.fake.secrets()) {
+      expect(logged).not.toContain(secret);
+      for (const answer of w.seen) expect(answer.body).not.toContain(secret);
+      for (const url of w.urls.filter((u) => u.includes(secret))) {
+        const params = new URL(url, ORIGIN).searchParams;
+        expect([params.get("code"), params.get("state")]).toContain(secret);
+      }
+    }
   });
 });
 

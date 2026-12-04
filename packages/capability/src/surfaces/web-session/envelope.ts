@@ -2,7 +2,8 @@
  * The web session's sealed envelopes: the session cookie, holding the session
  * id, the kernel refresh token, the latest token's id and the newest access
  * token with its expiry, and the sign-in flow cookie, holding the PKCE
- * verifier, the `state` and the return path (`IDN-09`).
+ * verifier, the `state` and the return path (`IDN-09`), and the scope-renewal
+ * mark.
  *
  * SECURITY: AES-256-GCM with a fresh 12-byte IV per seal and the version and
  * kind as additional authenticated data, so a flow envelope cannot be
@@ -19,7 +20,7 @@ const IV_BYTES = 12;
 const TAG_BYTES = 16;
 const KEY_BYTES = 32;
 
-export type EnvelopeKind = "session" | "flow";
+export type EnvelopeKind = "session" | "flow" | "scopes";
 
 export type EnvelopeFields = Readonly<Record<string, string>>;
 
