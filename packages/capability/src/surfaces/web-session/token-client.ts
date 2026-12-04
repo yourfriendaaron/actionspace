@@ -60,8 +60,8 @@ export interface KernelClientOptions {
 export interface KernelClient {
   authorizeUrl(params: Readonly<Record<string, string>>): string;
   token(form: Readonly<Record<string, string>>, signal?: AbortSignal): Promise<TokenOutcome>;
-  /** RFC 7009. `true` when the kernel answered `200`. */
-  revoke(refreshToken: string): Promise<boolean>;
+  /** RFC 7009. `true` when the kernel answered `200`. `renewed` says the person did not sign out, so the kernel records no sign-out. */
+  revoke(refreshToken: string, reason?: "renewed"): Promise<boolean>;
 }
 
 function record(value: unknown): Record<string, unknown> | undefined {
@@ -140,10 +140,11 @@ export function createKernelClient(options: KernelClientOptions): KernelClient {
       return tokens === undefined ? { kind: "unavailable", cause: "unparseable" } : { kind: "issued", tokens };
     },
 
-    async revoke(refreshToken) {
+    async revoke(refreshToken, reason) {
       try {
         // RFC 7009: revoking a revoked token is the same answer, so one retry is safe where a resent redemption is not.
-        const response = await post("/revoke", "kernel_revoke", { token: refreshToken, token_type_hint: "refresh_token" }, { methods: "all" });
+        const form = { token: refreshToken, token_type_hint: "refresh_token", ...(reason === undefined ? {} : { revocation_reason: reason }) };
+        const response = await post("/revoke", "kernel_revoke", form, { methods: "all" });
         return response.ok;
       // eslint-disable-next-line actionspace/require-log-in-fallback-catch -- fetchWithDeadline logs the failed attempt; sign-out clears the cookie either way
       } catch {

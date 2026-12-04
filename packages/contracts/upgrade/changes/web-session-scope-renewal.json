@@ -2,13 +2,22 @@
   "steps": [
     {
       "when": "an app on createWebSession whose people should gain a newly declared or newly granted scope without signing out",
-      "do": "Optional, off by default. Pass scopeRenewal: { verify } to createWebSession, verify being the one the app's authenticate calls pass, and compose the kernel with skipConsentWhenApproved, or a person lacking a scope sees the consent page on every try. A page load by a person lacking a declared scope goes through sign-in and back to the page. A try that gained nothing is retried after retryAfterMs (default 24 hours), one that never returned once, a declined one not until a fresh sign-in or a newly declared scope. An app holding its own stand-in for this deletes it. The kit sets one more cookie, __Host-<app>_scopes, and renews at most 100 declared scopes."
+      "do": "Optional, off by default. Pass scopeRenewal: { verify } to createWebSession, verify being the one the app's authenticate calls pass, and compose the kernel with skipConsentWhenApproved, or a person lacking a scope sees the consent page on every try. A page load by a person lacking a declared scope goes through sign-in and back to the page. A try that gained nothing keeps the session and is retried after retryAfterMs (default 24 hours), one that never returned once, a declined one not until a fresh sign-in or a newly declared scope. An app holding its own stand-in for this deletes it. The kit sets two more cookies, __Host-<app>_scopes and, for 60 seconds after a renewal that gained a scope, __Host-<app>_handoff, and renews at most 100 declared scopes. Upgrade the kernel first: an older one records each family a renewal ends as a sign-out."
+    },
+    {
+      "when": "a kernel composition passing its own onSessionEnded, or a reader of the kernel's audit log that counts sign-outs",
+      "do": "A family a scope renewal ended is recorded as kernel.renew_session, with the revoked reason renewed, not as kernel.end_session. onSessionEnded takes a third argument naming which; one that ignores it records both as sign-outs."
     }
   ],
   "exports": [
     {
       "package": "@yourfriendaaron/capability",
       "name": "WebSessionOptions (./web-session): optional scopeRenewal",
+      "change": "changed"
+    },
+    {
+      "package": "@yourfriendaaron/kernel",
+      "name": "ProtocolSurfaceDeps (./surfaces/protocol-shared): onSessionEnded takes an optional kind",
       "change": "changed"
     }
   ]

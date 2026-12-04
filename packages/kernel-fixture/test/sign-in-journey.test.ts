@@ -452,7 +452,9 @@ function renewalWorld(google: FixturePerson) {
   const key = randomBytes(32);
   const verifier = createKernelVerifier({ issuer: ISSUER, audience: APP, jwksUri: `${ISSUER}/jwks.json`, logger: { internal: () => undefined } });
   const verify = (token: string) => verifier.verify(token, "fresh");
-  const build = (scopes: readonly string[]) => {
+  /** A request to `/slow` says it has entered, and answers once released. */
+  const slow: { entered: () => void; release: Promise<void> } = { entered: () => undefined, release: Promise.resolve() };
+  const build = (scopes: readonly string[], aheadMs = 0) => {
     const kit = createWebSession({
       app: "invoices",
       origin: APP,
@@ -461,44 +463,85 @@ function renewalWorld(google: FixturePerson) {
       key,
       logger: { internal: () => undefined },
       fetch: kernelFetch,
-      now: () => at,
+      now: () => at + aheadMs,
       tokenDeadlineMs: 2_000,
       scopeRenewal: { verify },
     });
     const app = new Hono();
     app.use(kit.middleware());
     kit.mount(app);
+    app.get("/slow", async (c) => {
+      slow.entered();
+      await slow.release;
+      return c.text("slow");
+    });
     app.get("*", async (c) => c.json((await kit.authenticate(c, verify)).scopes));
     return app;
   };
   const person = new KernelBrowser(google);
   const jar = new Map<string, string>();
   let app = build(["invoices:read"]);
-  const send = async (path: string, method = "GET"): Promise<Response> => {
+  /** One request with the cookies held now, its answer's cookies not yet taken. */
+  const ask = async (host: Hono, path: string, method = "GET"): Promise<Response> => {
     const cookie = [...jar].map(([name, value]) => `${name}=${value}`).join("; ");
-    const response = await app.fetch(
+    return host.fetch(
       new Request(`${APP}${path}`, {
         method,
         headers: { accept: "text/html", "sec-fetch-dest": "document", "sec-fetch-site": "same-origin", origin: APP, ...(cookie === "" ? {} : { cookie }) },
         redirect: "manual",
       }),
     );
+  };
+  const keep = (response: Response): void => {
     for (const line of response.headers.getSetCookie()) {
       const [pair = ""] = line.split(";");
       const eq = pair.indexOf("=");
       if (/Max-Age=0(;|$)/.test(line)) jar.delete(pair.slice(0, eq));
       else jar.set(pair.slice(0, eq), pair.slice(eq + 1));
     }
+  };
+  const send = async (path: string, method = "GET"): Promise<Response> => {
+    const response = await ask(app, path, method);
+    keep(response);
     return response;
   };
+  /** Scopes the browser adds to what it asks the kernel for, whatever the app sent. */
+  let smuggled = "";
   return {
     person,
     send,
+    cookies: jar,
+    keep,
     declare(scopes: readonly string[]) {
       app = build(scopes);
     },
     nextDay() {
       at += 24 * 60 * 60 * 1000;
+    },
+    smuggle(scope: string) {
+      smuggled = scope;
+    },
+    /** A request with today's cookies, at another copy that finds the session due: it refreshes at once, and answers when `answer` is called. */
+    async slowElsewhere(scopes: readonly string[]) {
+      let release: () => void = () => undefined;
+      slow.release = new Promise((resolve) => { release = resolve; });
+      const entered = new Promise<void>((resolve) => { slow.entered = resolve; });
+      const pending = ask(build(scopes, 14.5 * 60 * 1000), "/slow");
+      await entered;
+      return () => {
+        release();
+        return pending;
+      };
+    },
+    /** The same, sent now with the cookies a test took earlier. */
+    async lateElsewhere(scopes: readonly string[], session: string) {
+      const now = new Map(jar);
+      jar.clear();
+      jar.set("__Host-invoices_session", session);
+      const answer = await ask(build(scopes, 14.5 * 60 * 1000), "/page");
+      jar.clear();
+      for (const [name, value] of now) jar.set(name, value);
+      return answer;
     },
     /** A page load followed to its end: the answer, whether it went through the kernel, and the consent pages shown on the way. */
     async visit() {
@@ -509,7 +552,9 @@ function renewalWorld(google: FixturePerson) {
         const location = response.headers.get("location") ?? "";
         if (location.startsWith(`${ISSUER}/authorize`)) {
           asked += 1;
-          const back = new URL(await person.approve(location));
+          const authorize = new URL(location);
+          if (smuggled !== "") authorize.searchParams.set("scope", `${authorize.searchParams.get("scope") ?? ""} ${smuggled}`);
+          const back = new URL(await person.approve(authorize.toString()));
           response = await send(`${back.pathname}${back.search}`);
         } else response = await send(location);
       }
@@ -539,6 +584,19 @@ it.each([true, false])("renews a session's scopes as the person's grants carry t
   };
   const READ = ["invoices:read"];
   const WIDER = ["invoices:read", "invoices:write"];
+  const SESSION = "__Host-invoices_session";
+  /** How the kernel's audit log and family records describe the person's ended families. */
+  const endings = async (subject: string) => ({
+    actions: (
+      await db.raw(
+        `SELECT action FROM kernel.audit_log WHERE action IN ('kernel.end_session', 'kernel.renew_session') AND envelope->'acting_for'->>'sub' = $1 ORDER BY seq`,
+        [subject],
+      )
+    ).rows.map((row) => (row as { action: string }).action),
+    reasons: (
+      await db.raw(`SELECT DISTINCT revoked_reason FROM kernel.refresh_token WHERE subject = $1 AND revoked_reason IS NOT NULL ORDER BY 1`, [subject])
+    ).rows.map((row) => (row as { revoked_reason: string }).revoked_reason),
+  });
   /** What a person sees on a try that asks for nothing they have not approved. */
   const coveredPages = skip ? 0 : 1;
   try {
@@ -549,6 +607,38 @@ it.each([true, false])("renews a session's scopes as the person's grants carry t
     expect(await gains.visit()).toEqual({ status: 200, scopes: WIDER, asked: 1, consentPages: 1 });
     gains.nextDay();
     expect(await gains.visit()).toEqual({ status: 200, scopes: WIDER, asked: 0, consentPages: 0 });
+    // The replaced family is recorded as a renewal, and only signing out as a sign-out.
+    expect(await endings(gains.subject)).toEqual({ actions: ["kernel.renew_session"], reasons: ["renewed"] });
+    expect((await gains.send("/auth/logout", "POST")).status).toBe(200);
+    expect(await endings(gains.subject)).toEqual({ actions: ["kernel.renew_session", "kernel.end_session"], reasons: ["logout", "renewed"] });
+
+    // A copy that answers late, clearing the cookie or putting the replaced one back, signs nobody out.
+    for (const late of ["cleared", "restored"] as const) {
+      const raced = await someone("invoices.user");
+      await raced.visit();
+      raced.declare(WIDER);
+      const old = raced.cookies.get(SESSION) ?? "";
+      const answer = late === "restored" ? await raced.slowElsewhere(WIDER) : () => raced.lateElsewhere(WIDER, old);
+      expect(await raced.visit()).toEqual({ status: 200, scopes: WIDER, asked: 1, consentPages: 1 });
+      const renewed = raced.cookies.get(SESSION);
+      raced.keep(await answer());
+      expect(raced.cookies.has(SESSION)).toBe(late === "restored");
+      expect(raced.cookies.get(SESSION)).not.toBe(renewed);
+      expect([...raced.cookies].reduce((total, [name, value]) => total + name.length + value.length + 3, 0)).toBeLessThan(8192);
+      expect(await raced.visit()).toEqual({ status: 200, scopes: WIDER, asked: 0, consentPages: 0 });
+      raced.nextDay();
+      expect(await raced.visit()).toEqual({ status: 200, scopes: WIDER, asked: 0, consentPages: 0 });
+    }
+
+    // 4. The kernel decides every grant: a scope the role lacks is not gained, whatever the browser asks for.
+    const asksMore = await someone("invoices.reader");
+    await asksMore.visit();
+    asksMore.declare(WIDER);
+    asksMore.smuggle("invoices:audit");
+    const kept = asksMore.cookies.get(SESSION);
+    expect(await asksMore.visit()).toEqual({ status: 200, scopes: READ, asked: 1, consentPages: coveredPages });
+    // Nothing was gained, so the session is the one from sign-in.
+    expect(asksMore.cookies.get(SESSION)).toBe(kept);
 
     // 2, 4, 6, 8. The role lacks it: nothing is gained, and the daily try shows no page under skipConsentWhenApproved.
     const lacks = await someone("invoices.reader");
@@ -559,6 +649,8 @@ it.each([true, false])("renews a session's scopes as the person's grants carry t
       expect(await lacks.visit()).toEqual({ status: 200, scopes: READ, asked: 0, consentPages: 0 });
       lacks.nextDay();
     }
+    // Each try's own family is ended, never recorded as a sign-out; the session is the one from sign-in throughout.
+    expect(await endings(lacks.subject)).toEqual({ actions: Array.from({ length: 3 }, () => "kernel.renew_session"), reasons: ["renewed"] });
     await grant(lacks.subject, "invoices.user");
     expect(await lacks.visit()).toEqual({ status: 200, scopes: WIDER, asked: 1, consentPages: 1 });
 

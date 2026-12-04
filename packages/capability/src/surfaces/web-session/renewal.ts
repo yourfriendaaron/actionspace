@@ -52,6 +52,17 @@ function scopeDigest(scope: string): string {
   return digest(scope).slice(0, DIGEST_CHARS);
 }
 
+/** The declared scopes a session holds, as digests, sealed into the flow so the callback knows what is new. */
+export function heldDigests(declared: readonly string[], held: readonly string[]): string {
+  return declared.filter((scope) => held.includes(scope)).map(scopeDigest).join(".");
+}
+
+/** Whether a renewal's token holds a declared scope the session it renews did not. */
+export function gainsScope(declared: readonly string[], had: string, held: readonly string[]): boolean {
+  const before = had.split(".");
+  return declared.some((scope) => held.includes(scope) && !before.includes(scopeDigest(scope)));
+}
+
 export function openMark(key: Buffer, value: string | undefined, nowMs: number): RenewalMark | undefined {
   const opened = openEnvelope(key, "scopes", value, nowMs, FIELDS);
   if (opened === undefined || !OUTCOMES.has(opened.out) || !/^\d{1,16}$/.test(opened.at)) return undefined;

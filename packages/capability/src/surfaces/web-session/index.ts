@@ -61,9 +61,18 @@
  *   scope the app declares is sent through sign-in again on a page load and
  *   back to that page, so a scope declared or granted after sign-in reaches
  *   them. The mark that bounds the tries is recorded before the redirect
- *   leaves (`renewal.ts`). A renewal that fails, is declined or answers for
- *   another person leaves the session as it was; one that succeeds replaces
- *   it and revokes the replaced family.
+ *   leaves (`renewal.ts`). A renewal that fails, is declined, gains no scope
+ *   or answers for another person leaves the session as it was, and the new
+ *   family is revoked; one that gains a scope replaces it and revokes the
+ *   replaced family. Neither revoke is recorded as a sign-out.
+ * - Another host copy can answer a request sent before that replacement after
+ *   it, clearing the session cookie or putting the old one back. So the
+ *   replacement also sets `__Host-<app>_handoff` for `HANDOFF_TTL_SECONDS`: a
+ *   request whose session cookie is absent or is the replaced one is served
+ *   the renewed session and has its cookie set again. It is adopted only while
+ *   its access token is not due for refresh, so its refresh token is never one
+ *   a refresh has retired. Sign-out, a new sign-in and the end of the renewed
+ *   session clear it.
  *
  * SECURITY: the tokens, the PKCE verifier and `state` live only in the sealed
  * cookies, process memory and the kernel calls; no URL, log line or body
@@ -83,7 +92,7 @@ import { acceptCorrelationId } from "../correlation.js";
 import { CORRELATION_HEADER, assignCorrelationId } from "../edge.js";
 import { assertEnvelopeKey, openEnvelope, sealEnvelope } from "./envelope.js";
 import { noAccessPage, refusedPage, signedOutPage, staleSignInPage, unavailablePage } from "./pages.js";
-import { MARK_TTL_SECONDS, MAX_RENEWED_SCOPES, nextMark, openMark, renewalDue, sealMark, subjectDigest } from "./renewal.js";
+import { MARK_TTL_SECONDS, MAX_RENEWED_SCOPES, gainsScope, heldDigests, nextMark, openMark, renewalDue, sealMark, subjectDigest } from "./renewal.js";
 import type { RenewalOutcome } from "./renewal.js";
 import { createKernelClient, oauthErrorCode } from "./token-client.js";
 
@@ -104,7 +113,7 @@ export interface WebSessionOptions {
     resource: string;
     scopes: readonly string[];
   };
-  /** 32 bytes; seals both cookies. */
+  /** 32 bytes; seals the cookies. */
   key: Buffer;
   /** The most one kernel token call may take. Default 15 000 ms. */
   tokenDeadlineMs?: number;
@@ -157,14 +166,9 @@ export class WebSessionUnavailable extends ServiceUnavailable {
   }
 }
 
-/** A page load that asks the kernel for scopes again; the middleware answers it with the sign-in redirect. */
-class ScopeRenewalDue extends Forbidden {
-  constructor(readonly mark: string) {
-    super("missing_scope", "Your access is being checked again.");
-  }
-}
-
 const DEFAULT_RENEWAL_RETRY_MS = 24 * 60 * 60 * 1000;
+/** How long a renewed session is handed to a request still carrying the replaced cookie, or none. */
+const HANDOFF_TTL_SECONDS = 60;
 const DEFAULT_TOKEN_DEADLINE_MS = 15_000;
 const FLOW_TTL_SECONDS = 10 * 60;
 const SESSION_TTL_SECONDS = JWT_LIFETIME_CEILINGS.refresh;
@@ -214,8 +218,14 @@ interface RequestState {
   refusalDetail?: SignInRefusalDetail<"session_invalid">;
   /** The refresh failed and the unexpired token is served: the kernel may not be answering. */
   degraded?: boolean;
+  /** `authenticate` found a renewal due: the middleware answers with the sign-in redirect, however the app rendered the error. */
+  renewalDue?: boolean;
   /** The scope-renewal cookie line this response must carry. */
   markLine?: string;
+  /** The session the presented handoff cookie carries, adopted or not. */
+  handoffSid?: string;
+  /** The handoff cookie line this response must carry. */
+  handoffLine?: string;
   clear: boolean;
 }
 
@@ -336,6 +346,8 @@ export function createWebSession(o: WebSessionOptions): WebSession {
     }
   }
   const markCookie = `__Host-${o.app}_scopes`;
+  const handoffCookie = `__Host-${o.app}_handoff`;
+  const noHandoff = cookieLine(handoffCookie, "", 0);
   const sessions = new Map<string, HeldSession>();
   /** The sessions a renewal replaced, by session id, for the requests already sent with the old cookie. */
   const replaced = new Map<string, { readonly by: HeldSession; readonly at: number }>();
@@ -461,6 +473,32 @@ export function createWebSession(o: WebSessionOptions): WebSession {
     return cookieLine(markCookie, sealMark(o.key, mark, now()), MARK_TTL_SECONDS);
   }
 
+  /** The line handing `held` to requests still carrying the session `from` it replaced, or none. */
+  function handoffLine(from: string, held: HeldSession, access: { value: string; expiresAtMs: number }): string {
+    const fields = { from, sid: held.sid, rt: held.refreshToken, tid: held.tokenId, at: access.value, atx: String(access.expiresAtMs) };
+    return cookieLine(handoffCookie, sealEnvelope(o.key, "handoff", fields, now(), HANDOFF_TTL_SECONDS), HANDOFF_TTL_SECONDS);
+  }
+
+  /** The renewed session a request is handed, when its own cookie is the replaced one or absent. */
+  function adopt(c: Context, state: RequestState): HeldSession | undefined {
+    const fields = ["from", "sid", "rt", "tid", "at", "atx"] as const;
+    const opened = openEnvelope(o.key, "handoff", readCookie(c, handoffCookie), now(), fields);
+    if (opened === undefined) return undefined;
+    state.handoffSid = opened.sid;
+    if (state.presented !== undefined) {
+      const session = openEnvelope(o.key, "session", state.presented, now(), ["sid"] as const);
+      if (session?.sid !== opened.from) return undefined;
+    }
+    const access = cookieAccess(opened);
+    // Only a due access token is refreshed, so before that no refresh has retired this refresh token.
+    if (access === undefined || now() >= access.expiresAtMs - REFRESH_MARGIN_MS || ended.has(opened.sid)) return undefined;
+    const known = sessions.get(opened.sid);
+    if (known !== undefined) return known;
+    const held = hold(opened.sid, opened.rt, opened.tid, "", access);
+    held.envelope = sealSession(held);
+    return held;
+  }
+
   async function resolve(state: RequestState, presented: string): Promise<void> {
     const opened = openEnvelope(o.key, "session", presented, now(), ["sid", "rt", "tid"] as const, ["at", "atx"] as const);
     if (opened === undefined) {
@@ -479,6 +517,11 @@ export function createWebSession(o: WebSessionOptions): WebSession {
     }
     // A session this copy ended is redeemed rather than served from its cookie, so the kernel refuses it.
     held ??= hold(opened.sid, opened.rt, opened.tid, presented, ended.has(opened.sid) ? undefined : cookieAccess(opened));
+    await serve(state, held);
+  }
+
+  /** Serves the request `held`, refreshed when due. */
+  async function serve(state: RequestState, held: HeldSession): Promise<void> {
     state.held = held;
     try {
       state.accessToken = await held.access();
@@ -491,6 +534,7 @@ export function createWebSession(o: WebSessionOptions): WebSession {
         delete state.held;
         state.status = "ended";
         state.clear = true;
+        if (state.handoffSid === held.sid) state.handoffLine = noHandoff;
         refused(state, "session_refresh_failed", "refresh_ended", error.oauthError);
         return;
       }
@@ -548,10 +592,10 @@ export function createWebSession(o: WebSessionOptions): WebSession {
       state.status === "live" && state.accessExpiresAtMs !== undefined
         ? String(Math.max(0, Math.floor((state.accessExpiresAtMs - REFRESH_MARGIN_MS - now()) / 1000)))
         : undefined;
-    if (line === undefined && dueIn === undefined && state.markLine === undefined && !c.res.headers.has("set-cookie")) return;
+    const lines = [line, state.markLine, state.handoffLine].filter((value) => value !== undefined);
+    if (lines.length === 0 && dueIn === undefined && !c.res.headers.has("set-cookie")) return;
     const response = new Response(c.res.body, c.res);
-    if (line !== undefined) response.headers.append("set-cookie", line);
-    if (state.markLine !== undefined) response.headers.append("set-cookie", state.markLine);
+    for (const value of lines) response.headers.append("set-cookie", value);
     if (dueIn !== undefined) response.headers.set(SESSION_DUE_HEADER, dueIn);
     response.headers.set("cache-control", privateCacheControl(response.headers.get("cache-control")));
     replaceResponse(c, response);
@@ -602,6 +646,8 @@ export function createWebSession(o: WebSessionOptions): WebSession {
     delete state.held;
     state.status = "ended";
     state.clear = state.presented !== undefined;
+    // Presented or not: a renewal's answer may reach the browser before this one.
+    if (renewal !== undefined) state.handoffLine = noHandoff;
   }
 
   /** A callback with no usable flow: a live session goes home, a signed-out browser is offered sign-in. */
@@ -621,23 +667,24 @@ export function createWebSession(o: WebSessionOptions): WebSession {
         };
         states.set(c.req.raw, state);
         assignCorrelationId(c.req.raw, state.correlationId);
-        if (presented !== undefined && !SAFE_METHODS.has(c.req.method) && crossOrigin(c, origin)) {
+        const handed = renewal === undefined ? undefined : adopt(c, state);
+        if ((presented !== undefined || handed !== undefined) && !SAFE_METHODS.has(c.req.method) && crossOrigin(c, origin)) {
           return refuseCrossOrigin(c, state);
         }
-        if (presented !== undefined) await resolve(state, presented);
+        if (handed !== undefined) await serve(state, handed);
+        else if (presented !== undefined) await resolve(state, presented);
         // eslint-disable-next-line actionspace/no-foreign-framework-idiom -- Hono's middleware continuation: the kit commits the session cookie after any route answers (IDN-09 9b)
         await next();
         const error = c.error;
-        if (error instanceof ScopeRenewalDue) state.markLine = error.mark;
-        if (error !== undefined && thrown.has(error) && isDocument(c)) {
+        if (state.renewalDue === true) {
+          replaceResponse(c, redirect(`${loginHref(returnPath(pathAndQuery(c)))}&renew=1`, 302));
+        } else if (error !== undefined && thrown.has(error) && isDocument(c)) {
           replaceResponse(
             c,
             error instanceof WebSessionUnavailable
               ? html(unavailablePage(returnPath(pathAndQuery(c))), 503, { "retry-after": String(SERVICE_UNAVAILABLE_RETRY_AFTER_SECONDS) })
               : error instanceof WebSessionNoAccess
                 ? html(noAccessPage(), 403)
-                : error instanceof ScopeRenewalDue
-                  ? redirect(`${loginHref(returnPath(pathAndQuery(c)))}&renew=1`, 302)
                 : redirect(loginHref(returnPath(pathAndQuery(c))), 302),
           );
         }
@@ -674,9 +721,9 @@ export function createWebSession(o: WebSessionOptions): WebSession {
         const mark = openMark(o.key, readCookie(c, markCookie), now());
         const outcome = renewalDue({ mark, subject, declared: o.kernel.scopes, held: ctx.scopes, nowMs: now(), retryAfterMs });
         if (outcome !== undefined) {
-          const due = new ScopeRenewalDue(markLine(c, subject, outcome));
-          thrown.add(due);
-          throw due;
+          state.markLine = markLine(c, subject, outcome);
+          state.renewalDue = true;
+          throw new Forbidden("missing_scope", "Your access is being checked again.");
         }
         if (mark?.aging === true) state.markLine = cookieLine(markCookie, sealMark(o.key, mark, now()), MARK_TTL_SECONDS);
       }
@@ -699,7 +746,7 @@ export function createWebSession(o: WebSessionOptions): WebSession {
           if (session.status !== "live" || session.accessToken === undefined) return redirect(returnTo, 302);
           try {
             const ctx = await renewal.verify(session.accessToken);
-            renews = { sid: session.held.sid, sub: subjectDigest(ctx.principal.sub) };
+            renews = { sid: session.held.sid, sub: subjectDigest(ctx.principal.sub), had: heldDigests(o.kernel.scopes, ctx.scopes) };
           // eslint-disable-next-line actionspace/require-log-in-fallback-catch -- logged as auth_failed through refused()
           } catch {
             refused(session, "session_invalid", "session_unknown");
@@ -726,7 +773,7 @@ export function createWebSession(o: WebSessionOptions): WebSession {
       app.get("/auth/callback", async (c) => {
         const state = stateOf(c);
         const flowValue = readCookie(c, flowCookie);
-        const flow = openEnvelope(o.key, "flow", flowValue, now(), ["state", "verifier", "return_to"] as const, ["sid", "sub"] as const);
+        const flow = openEnvelope(o.key, "flow", flowValue, now(), ["state", "verifier", "return_to"] as const, ["sid", "sub", "had"] as const);
         const clearFlow = (response: Response): Response => {
           response.headers.append("set-cookie", cookieLine(flowCookie, "", 0));
           return response;
@@ -787,18 +834,22 @@ export function createWebSession(o: WebSessionOptions): WebSession {
         }
         const { tokens } = outcome;
         let subject: string | undefined;
+        let gained = false;
         if (renewal !== undefined) {
           try {
-            subject = subjectDigest((await renewal.verify(tokens.accessToken)).principal.sub);
+            const ctx = await renewal.verify(tokens.accessToken);
+            subject = subjectDigest(ctx.principal.sub);
+            gained = gainsScope(o.kernel.scopes, flow.had ?? "", ctx.scopes);
           } catch {
             refused(state, "code_exchange_failed", "unparseable");
           }
         }
-        // A renewal never switches who a page belongs to: it answers for the session it left, or that session stands.
+        // A renewal never switches who a page belongs to, and replaces a session only to add to it: else that session stands.
         if (renewing !== undefined && (state.status === "live" || state.status === "unavailable")) {
-          if (subject !== renewing.sub || state.held?.sid !== renewing.sid) {
-            if (subject !== undefined) refused(state, "callback_invalid", "state_mismatch");
-            await kernel.revoke(tokens.refreshToken);
+          const answersFor = subject === renewing.sub && state.held?.sid === renewing.sid;
+          if (!answersFor || !gained) {
+            if (subject !== undefined && !answersFor) refused(state, "callback_invalid", "state_mismatch");
+            await kernel.revoke(tokens.refreshToken, "renewed");
             const back = unchanged(renewing.sub, "r");
             if (back !== undefined) return back;
           }
@@ -813,11 +864,13 @@ export function createWebSession(o: WebSessionOptions): WebSession {
         state.held = held;
         state.status = "live";
         state.clear = false;
+        // A sign-in is nobody's handoff: an earlier one may be another person's.
+        if (renewal !== undefined) state.handoffLine = old === undefined ? noHandoff : handoffLine(old.sid, held, issued);
         if (old !== undefined) {
           for (const [sid, entry] of replaced) if (now() - entry.at >= RETIRED_GRACE_MS) replaced.delete(sid);
           replaced.set(old.sid, { by: held, at: now() });
           forget(old);
-          await kernel.revoke(old.refreshToken);
+          await kernel.revoke(old.refreshToken, "renewed");
         }
         return clearFlow(redirect(returnPath(flow.return_to), 302));
       });

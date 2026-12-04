@@ -140,6 +140,7 @@ describe("the kernel's own rows", () => {
         granted: true,
       }),
       sessionEndEnvelope({ ...base, subject: "usr_01K5AAAAAAAAAAAAAAAAAAAAAA" }),
+      sessionEndEnvelope({ ...base, subject: "usr_01K5AAAAAAAAAAAAAAAAAAAAAA", kind: "renewed" }),
       consentRenewalEnvelope({ ...base, subject: "usr_01K5AAAAAAAAAAAAAAAAAAAAAA", clientId: "example-client" }),
       consentSubmissionEnvelope({
         ...base,
