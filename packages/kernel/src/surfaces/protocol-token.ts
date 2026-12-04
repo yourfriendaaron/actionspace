@@ -187,8 +187,9 @@ export function mountTokenSurface(app: Hono, deps: ProtocolSurfaceDeps): void {
    * call that ended the family; a display family records `logout` on its own
    * rows and writes no such row. `revocation_reason=renewed`, sent by the web
    * session kit for a family a scope renewal ended, is recorded as
-   * `kernel.renew_session` instead: the person did not sign out. Any other
-   * value is a sign-out, so no client can end a family unrecorded.
+   * `kernel.renew_session` instead: the person did not sign out. It is believed
+   * only from a client that authenticated with a secret; from any other, and
+   * with any other value, the call is a sign-out, so no family ends unrecorded.
    */
   // eslint-disable-next-line actionspace/no-hand-mounted-surface -- the kernel's protocol endpoint (api.md "Non-capability paths", the kernel's row)
   app.post("/revoke", formBodyLimit, async (c) => {
@@ -212,7 +213,7 @@ export function mountTokenSurface(app: Hono, deps: ProtocolSurfaceDeps): void {
       const revoked = await revokeRefreshToken(deps.token, { ...request, ...credentials, correlationId }, renewed);
       if (revoked !== undefined && deps.onSessionEnded !== undefined) {
         try {
-          await deps.onSessionEnded(revoked.subject, correlationId, renewed ? "renewed" : "signed_out");
+          await deps.onSessionEnded(revoked.subject, correlationId, revoked.renewed ? "renewed" : "signed_out");
         } catch (err) {
           // The family is still revoked; the missing row is the alert (`OBS-07`).
           const code = codeFor(err);

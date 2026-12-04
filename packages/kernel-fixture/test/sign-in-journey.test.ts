@@ -30,6 +30,7 @@ import { createWebSession } from "@yourfriendaaron/capability/web-session";
 import { expectSignInJourney } from "@yourfriendaaron/capability/testing";
 import { applyMigrations, RUNTIME_PG_MIGRATIONS } from "@yourfriendaaron/runtime-pg";
 import type { IsolatedDatabase } from "@yourfriendaaron/runtime-pg/test-support";
+import { createRefreshTokenStore } from "@yourfriendaaron/kernel/db/identity/protocol";
 import { createKernelUserStore } from "@yourfriendaaron/kernel/db/identity/users";
 import { createGrantStore, grantRole } from "@yourfriendaaron/kernel/domain/grants";
 import { kernelIdentity } from "@yourfriendaaron/kernel/identity/policy";
@@ -510,7 +511,7 @@ function renewalWorld(google: FixturePerson) {
   return {
     person,
     send,
-    cookies: jar,
+    jar,
     keep,
     declare(scopes: readonly string[]) {
       app = build(scopes);
@@ -521,12 +522,12 @@ function renewalWorld(google: FixturePerson) {
     smuggle(scope: string) {
       smuggled = scope;
     },
-    /** A request with today's cookies, at another copy that finds the session due: it refreshes at once, and answers when `answer` is called. */
-    async slowElsewhere(scopes: readonly string[]) {
+    /** A request with today's cookies, at another copy: with the session due there it refreshes at once, and it answers when `answer` is called. */
+    async slowElsewhere(scopes: readonly string[], aheadMs = 14.5 * 60 * 1000) {
       let release: () => void = () => undefined;
       slow.release = new Promise((resolve) => { release = resolve; });
       const entered = new Promise<void>((resolve) => { slow.entered = resolve; });
-      const pending = ask(build(scopes, 14.5 * 60 * 1000), "/slow");
+      const pending = ask(build(scopes, aheadMs), "/slow");
       await entered;
       return () => {
         release();
@@ -617,28 +618,60 @@ it.each([true, false])("renews a session's scopes as the person's grants carry t
       const raced = await someone("invoices.user");
       await raced.visit();
       raced.declare(WIDER);
-      const old = raced.cookies.get(SESSION) ?? "";
+      const old = raced.jar.get(SESSION) ?? "";
       const answer = late === "restored" ? await raced.slowElsewhere(WIDER) : () => raced.lateElsewhere(WIDER, old);
       expect(await raced.visit()).toEqual({ status: 200, scopes: WIDER, asked: 1, consentPages: 1 });
-      const renewed = raced.cookies.get(SESSION);
+      const renewed = raced.jar.get(SESSION);
       raced.keep(await answer());
-      expect(raced.cookies.has(SESSION)).toBe(late === "restored");
-      expect(raced.cookies.get(SESSION)).not.toBe(renewed);
-      expect([...raced.cookies].reduce((total, [name, value]) => total + name.length + value.length + 3, 0)).toBeLessThan(8192);
+      expect(raced.jar.has(SESSION)).toBe(late === "restored");
+      expect(raced.jar.get(SESSION)).not.toBe(renewed);
+      expect([...raced.jar].reduce((total, [name, value]) => total + name.length + value.length + 3, 0)).toBeLessThan(8192);
       expect(await raced.visit()).toEqual({ status: 200, scopes: WIDER, asked: 0, consentPages: 0 });
       raced.nextDay();
       expect(await raced.visit()).toEqual({ status: 200, scopes: WIDER, asked: 0, consentPages: 0 });
     }
+
+    // An answer adopted from the handoff that arrives after sign-out signs nobody back in.
+    const leaves = await someone("invoices.user");
+    await leaves.visit();
+    leaves.declare(WIDER);
+    const replacedCookie = leaves.jar.get(SESSION) ?? "";
+    expect(await leaves.visit()).toEqual({ status: 200, scopes: WIDER, asked: 1, consentPages: 1 });
+    leaves.jar.set(SESSION, replacedCookie);
+    const lateAdoption = await leaves.slowElsewhere(WIDER, 0);
+    expect((await leaves.send("/auth/logout", "POST")).status).toBe(200);
+    leaves.keep(await lateAdoption());
+    expect(leaves.jar.has(SESSION)).toBe(true);
+    // A copy new to the session remembers no sign-out: only the browser's cookies can refuse it.
+    leaves.declare(WIDER);
+    const signedOut = await leaves.send("/page");
+    expect([signedOut.status, signedOut.headers.get("location")]).toEqual([302, "/auth/login?return_to=%2Fpage"]);
+    expect(leaves.jar.has(SESSION)).toBe(false);
+    expect(await endings(leaves.subject)).toEqual({ actions: ["kernel.renew_session", "kernel.end_session"], reasons: ["logout", "renewed"] });
+
+    // An administrator ends the sessions while a handoff is held: its access token is served, its refresh refused.
+    const ousted = await someone("invoices.user");
+    await ousted.visit();
+    ousted.declare(WIDER);
+    expect(await ousted.visit()).toEqual({ status: 200, scopes: WIDER, asked: 1, consentPages: 1 });
+    await createKernelUserStore(owner).endSessions(ousted.subject, new Date("2026-11-06T09:00:00Z"));
+    await createRefreshTokenStore(owner).revokeSubjectFamilies(ousted.subject, "sessions_ended", new Date("2026-11-06T09:00:00Z"));
+    ousted.jar.delete(SESSION);
+    expect((await ousted.send("/page")).status).toBe(200);
+    const due = await ousted.lateElsewhere(WIDER, ousted.jar.get(SESSION) ?? "");
+    expect(due.status).toBe(302);
+    ousted.keep(due);
+    expect(ousted.jar.has(SESSION)).toBe(false);
 
     // 4. The kernel decides every grant: a scope the role lacks is not gained, whatever the browser asks for.
     const asksMore = await someone("invoices.reader");
     await asksMore.visit();
     asksMore.declare(WIDER);
     asksMore.smuggle("invoices:audit");
-    const kept = asksMore.cookies.get(SESSION);
+    const kept = asksMore.jar.get(SESSION);
     expect(await asksMore.visit()).toEqual({ status: 200, scopes: READ, asked: 1, consentPages: coveredPages });
     // Nothing was gained, so the session is the one from sign-in.
-    expect(asksMore.cookies.get(SESSION)).toBe(kept);
+    expect(asksMore.jar.get(SESSION)).toBe(kept);
 
     // 2, 4, 6, 8. The role lacks it: nothing is gained, and the daily try shows no page under skipConsentWhenApproved.
     const lacks = await someone("invoices.reader");

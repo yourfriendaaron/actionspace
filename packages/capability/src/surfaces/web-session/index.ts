@@ -169,6 +169,8 @@ export class WebSessionUnavailable extends ServiceUnavailable {
 const DEFAULT_RENEWAL_RETRY_MS = 24 * 60 * 60 * 1000;
 /** How long a renewed session is handed to a request still carrying the replaced cookie, or none. */
 const HANDOFF_TTL_SECONDS = 60;
+/** The most sign-outs the marker names, newest first: it stays a small cookie. */
+const MAX_ENDED_ROOTS = 20;
 const DEFAULT_TOKEN_DEADLINE_MS = 15_000;
 const FLOW_TTL_SECONDS = 10 * 60;
 const SESSION_TTL_SECONDS = JWT_LIFETIME_CEILINGS.refresh;
@@ -190,6 +192,8 @@ const KERNEL_SIGN_OUT_PATH = "/sign-out";
 /** One session as the process holds it: the newest refresh token, its envelope and the shared redemption. */
 interface HeldSession {
   readonly sid: string;
+  /** The session id its sign-in gave it, which every renewal keeps: what a sign-out ends. */
+  readonly root: string;
   refreshToken: string;
   tokenId: string;
   envelope: string;
@@ -222,8 +226,12 @@ interface RequestState {
   renewalDue?: boolean;
   /** The scope-renewal cookie line this response must carry. */
   markLine?: string;
-  /** The session the presented handoff cookie carries, adopted or not. */
-  handoffSid?: string;
+  /** What the presented handoff cookie carries, adopted or not. */
+  handoff?: { readonly sid: string; readonly root: string; readonly rt: string };
+  /** The root of the presented session, for a sign-out whose session the process does not hold. */
+  presentedRoot?: string;
+  /** The marker line a sign-out's response must carry. */
+  endedLine?: string;
   /** The handoff cookie line this response must carry. */
   handoffLine?: string;
   clear: boolean;
@@ -348,6 +356,8 @@ export function createWebSession(o: WebSessionOptions): WebSession {
   const markCookie = `__Host-${o.app}_scopes`;
   const handoffCookie = `__Host-${o.app}_handoff`;
   const noHandoff = cookieLine(handoffCookie, "", 0);
+  /** Names the sessions signed out in this browser, so an answer sent before the sign-out and arriving after it revives none. */
+  const endedCookie = `__Host-${o.app}_ended`;
   const sessions = new Map<string, HeldSession>();
   /** The sessions a renewal replaced, by session id, for the requests already sent with the old cookie. */
   const replaced = new Map<string, { readonly by: HeldSession; readonly at: number }>();
@@ -376,6 +386,7 @@ export function createWebSession(o: WebSessionOptions): WebSession {
   /** Sealed with the newest access token, so a copy that has never seen the session serves it rather than redeeming. */
   function sealSession(held: HeldSession): string {
     const fields: Record<string, string> = { sid: held.sid, rt: held.refreshToken, tid: held.tokenId };
+    if (held.root !== held.sid) fields["root"] = held.root;
     if (held.current !== undefined) {
       fields["at"] = held.current.value;
       fields["atx"] = String(held.current.expiresAtMs);
@@ -417,9 +428,11 @@ export function createWebSession(o: WebSessionOptions): WebSession {
     envelope: string,
     access?: { value: string; expiresAtMs: number },
     alwaysSeed = false,
+    root = sid,
   ): HeldSession {
     const held: HeldSession = {
       sid,
+      root,
       refreshToken,
       tokenId,
       envelope,
@@ -454,7 +467,11 @@ export function createWebSession(o: WebSessionOptions): WebSession {
   /** Drops a session whose grant has ended; this copy serves none of its cookies' access tokens again. */
   function forget(held: HeldSession): void {
     if (sessions.get(held.sid) === held) sessions.delete(held.sid);
-    ended.add(held.sid);
+    noteEnded(held.sid);
+  }
+
+  function noteEnded(sid: string): void {
+    ended.add(sid);
     if (ended.size > MAX_HELD_SESSIONS) {
       const oldest = ended.values().next().value;
       if (oldest !== undefined) ended.delete(oldest);
@@ -475,16 +492,44 @@ export function createWebSession(o: WebSessionOptions): WebSession {
 
   /** The line handing `held` to requests still carrying the session `from` it replaced, or none. */
   function handoffLine(from: string, held: HeldSession, access: { value: string; expiresAtMs: number }): string {
-    const fields = { from, sid: held.sid, rt: held.refreshToken, tid: held.tokenId, at: access.value, atx: String(access.expiresAtMs) };
+    const fields = { from, sid: held.sid, root: held.root, rt: held.refreshToken, tid: held.tokenId, at: access.value, atx: String(access.expiresAtMs) };
     return cookieLine(handoffCookie, sealEnvelope(o.key, "handoff", fields, now(), HANDOFF_TTL_SECONDS), HANDOFF_TTL_SECONDS);
+  }
+
+  /** The roots of the sessions signed out in this browser, newest first. */
+  function endedRoots(c: Context): readonly string[] {
+    return openEnvelope(o.key, "ended", readCookie(c, endedCookie), now(), ["roots"] as const)?.roots.split(" ") ?? [];
+  }
+
+  /**
+   * The line naming `roots` as signed out. It lasts as long as a session
+   * cookie: the kernel's refusal alone bounds a revived one only when the
+   * revocation reached it.
+   */
+  function endedLine(c: Context, roots: readonly string[]): string {
+    const all = [...new Set([...roots, ...endedRoots(c)])].slice(0, MAX_ENDED_ROOTS);
+    return cookieLine(endedCookie, sealEnvelope(o.key, "ended", { roots: all.join(" ") }, now(), SESSION_TTL_SECONDS), SESSION_TTL_SECONDS);
+  }
+
+  /** Refuses a session cookie this browser signed out, and revokes its family: the sign-out may not have known of it. */
+  async function refuseSignedOut(c: Context, state: RequestState, presented: string): Promise<boolean> {
+    const opened = openEnvelope(o.key, "session", presented, now(), ["sid", "rt"] as const, ["root"] as const);
+    if (opened === undefined || !endedRoots(c).includes(opened.root ?? opened.sid)) return false;
+    state.status = "ended";
+    state.clear = true;
+    refused(state, "session_refresh_failed", "refresh_ended");
+    noteEnded(opened.sid);
+    await kernel.revoke(opened.rt);
+    return true;
   }
 
   /** The renewed session a request is handed, when its own cookie is the replaced one or absent. */
   function adopt(c: Context, state: RequestState): HeldSession | undefined {
-    const fields = ["from", "sid", "rt", "tid", "at", "atx"] as const;
+    const fields = ["from", "sid", "root", "rt", "tid", "at", "atx"] as const;
     const opened = openEnvelope(o.key, "handoff", readCookie(c, handoffCookie), now(), fields);
     if (opened === undefined) return undefined;
-    state.handoffSid = opened.sid;
+    state.handoff = opened;
+    if (endedRoots(c).includes(opened.root)) return undefined;
     if (state.presented !== undefined) {
       const session = openEnvelope(o.key, "session", state.presented, now(), ["sid"] as const);
       if (session?.sid !== opened.from) return undefined;
@@ -494,13 +539,13 @@ export function createWebSession(o: WebSessionOptions): WebSession {
     if (access === undefined || now() >= access.expiresAtMs - REFRESH_MARGIN_MS || ended.has(opened.sid)) return undefined;
     const known = sessions.get(opened.sid);
     if (known !== undefined) return known;
-    const held = hold(opened.sid, opened.rt, opened.tid, "", access);
+    const held = hold(opened.sid, opened.rt, opened.tid, "", access, false, opened.root);
     held.envelope = sealSession(held);
     return held;
   }
 
   async function resolve(state: RequestState, presented: string): Promise<void> {
-    const opened = openEnvelope(o.key, "session", presented, now(), ["sid", "rt", "tid"] as const, ["at", "atx"] as const);
+    const opened = openEnvelope(o.key, "session", presented, now(), ["sid", "rt", "tid"] as const, ["at", "atx", "root"] as const);
     if (opened === undefined) {
       state.refusalDetail = "session_envelope_invalid";
       refused(state, "session_invalid", "session_envelope_invalid");
@@ -508,6 +553,7 @@ export function createWebSession(o: WebSessionOptions): WebSession {
       return;
     }
     state.presentedRefreshToken = opened.rt;
+    state.presentedRoot = opened.root ?? opened.sid;
     const replacement = successor(opened.sid);
     let held = replacement ?? sessions.get(opened.sid);
     if (replacement === undefined && held !== undefined && held.refreshToken !== opened.rt) {
@@ -516,7 +562,7 @@ export function createWebSession(o: WebSessionOptions): WebSession {
       if (retiredAt === undefined || now() - retiredAt >= RETIRED_GRACE_MS) held = undefined;
     }
     // A session this copy ended is redeemed rather than served from its cookie, so the kernel refuses it.
-    held ??= hold(opened.sid, opened.rt, opened.tid, presented, ended.has(opened.sid) ? undefined : cookieAccess(opened));
+    held ??= hold(opened.sid, opened.rt, opened.tid, presented, ended.has(opened.sid) ? undefined : cookieAccess(opened), false, opened.root);
     await serve(state, held);
   }
 
@@ -534,7 +580,7 @@ export function createWebSession(o: WebSessionOptions): WebSession {
         delete state.held;
         state.status = "ended";
         state.clear = true;
-        if (state.handoffSid === held.sid) state.handoffLine = noHandoff;
+        if (state.handoff?.sid === held.sid) state.handoffLine = noHandoff;
         refused(state, "session_refresh_failed", "refresh_ended", error.oauthError);
         return;
       }
@@ -592,7 +638,7 @@ export function createWebSession(o: WebSessionOptions): WebSession {
       state.status === "live" && state.accessExpiresAtMs !== undefined
         ? String(Math.max(0, Math.floor((state.accessExpiresAtMs - REFRESH_MARGIN_MS - now()) / 1000)))
         : undefined;
-    const lines = [line, state.markLine, state.handoffLine].filter((value) => value !== undefined);
+    const lines = [line, state.markLine, state.handoffLine, state.endedLine].filter((value) => value !== undefined);
     if (lines.length === 0 && dueIn === undefined && !c.res.headers.has("set-cookie")) return;
     const response = new Response(c.res.body, c.res);
     for (const value of lines) response.headers.append("set-cookie", value);
@@ -639,10 +685,19 @@ export function createWebSession(o: WebSessionOptions): WebSession {
   }
 
   /** Revokes the family at the kernel and clears the browser's copy: a failed revocation is logged by the outbound call, and the copy is cleared either way. */
-  async function endSession(state: RequestState): Promise<void> {
+  async function endSession(c: Context, state: RequestState): Promise<void> {
     const token = state.held?.refreshToken ?? state.presentedRefreshToken;
+    const root = state.held?.root ?? state.presentedRoot;
     if (token !== undefined) await kernel.revoke(token);
     if (state.held !== undefined) forget(state.held);
+    // The renewed session a handoff carries ends with the one it renewed, adopted or not.
+    const handoff = state.handoff !== undefined && (root === undefined || root === state.handoff.root) ? state.handoff : undefined;
+    if (handoff !== undefined && handoff.sid !== state.held?.sid) {
+      await kernel.revoke(handoff.rt);
+      noteEnded(handoff.sid);
+    }
+    const signedOut = root ?? handoff?.root;
+    if (renewal !== undefined && signedOut !== undefined) state.endedLine = endedLine(c, [signedOut]);
     delete state.held;
     state.status = "ended";
     state.clear = state.presented !== undefined;
@@ -672,7 +727,7 @@ export function createWebSession(o: WebSessionOptions): WebSession {
           return refuseCrossOrigin(c, state);
         }
         if (handed !== undefined) await serve(state, handed);
-        else if (presented !== undefined) await resolve(state, presented);
+        else if (presented !== undefined && !(renewal !== undefined && (await refuseSignedOut(c, state, presented)))) await resolve(state, presented);
         // eslint-disable-next-line actionspace/no-foreign-framework-idiom -- Hono's middleware continuation: the kit commits the session cookie after any route answers (IDN-09 9b)
         await next();
         const error = c.error;
@@ -856,7 +911,7 @@ export function createWebSession(o: WebSessionOptions): WebSession {
         }
         const old = renewing === undefined ? undefined : state.held;
         const issued = { value: tokens.accessToken, expiresAtMs: now() + tokens.expiresInSeconds * 1000 };
-        const held = hold(randomBytes(18).toString("base64url"), tokens.refreshToken, tokens.tokenId, "", issued, true);
+        const held = hold(randomBytes(18).toString("base64url"), tokens.refreshToken, tokens.tokenId, "", issued, true, old?.root);
         held.envelope = sealSession(held);
         if (renewal !== undefined) state.markLine = subject === undefined ? cookieLine(markCookie, "", 0) : markLine(c, subject, "r");
         state.accessToken = await held.access();
@@ -878,7 +933,7 @@ export function createWebSession(o: WebSessionOptions): WebSession {
       app.post("/auth/logout", async (c) => {
         const state = stateOf(c);
         if (crossOrigin(c, origin)) return refuseCrossOrigin(c, state);
-        await endSession(state);
+        await endSession(c, state);
         // Not a 303 to the kernel: a browser holds a form submission's redirect to `form-action 'self'`, so it continues by the page.
         return html(signedOutPage(kernelSignOut), 200);
       });
@@ -888,7 +943,7 @@ export function createWebSession(o: WebSessionOptions): WebSession {
         const state = stateOf(c);
         const site = c.req.header("sec-fetch-site");
         if (site !== "same-origin" && site !== "same-site") return refuseCrossOrigin(c, state);
-        await endSession(state);
+        await endSession(c, state);
         return redirect(kernelSignOut, 303);
       });
     },

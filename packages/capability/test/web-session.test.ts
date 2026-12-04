@@ -1154,6 +1154,165 @@ describe("scope renewal", () => {
       expect(forged.status).toBe(403);
     });
 
+    /** Requests sent at a third copy before sign-out: with the replaced cookie and the handoff, and answered after it. */
+    async function signedOutDuringARequest() {
+      const { w, browser, other, answer } = await raced("restored");
+      const renewed = browser.copy();
+      const before = browser.copy(w.hostCopy(BOTH));
+      before.keep(answer);
+      const late = await before.request("/api/me", { headers: API });
+      expect(cookieNamed(late.setCookies, SESSION)).toBeDefined();
+      const out = await signOut(browser);
+      expect(browser.jar.has(SESSION)).toBe(false);
+      return { w, browser, other, late, renewed, before, out };
+    }
+    const ENDED = "__Host-demo_ended";
+
+    it("after sign-out, a late answer that adopted the handoff signs nobody back in, at any copy", async () => {
+      for (const where of ["the copy that signed out", "another copy", "a copy new to the session"]) {
+        const { w, browser, other, late } = await signedOutDuringARequest();
+        browser.keep(late);
+        expect(browser.jar.has(SESSION)).toBe(true);
+        if (where !== "the copy that signed out") browser.host = where === "another copy" ? other : w.hostCopy(BOTH);
+        const page = await load(browser);
+        expect([page.status, page.location]).toEqual([302, `/auth/login?return_to=${encodeURIComponent("/deep/path?q=1")}`]);
+        expect(clears(page.setCookies, SESSION)).toBe(true);
+        browser.keep(late);
+        expect((await browser.request("/api/me", { headers: API })).status).toBe(401);
+        expect(w.log.events("auth_failed").at(-1)?.fields).toMatchObject({ reason: "session_refresh_failed", detail: "refresh_ended" });
+      }
+    });
+
+    it("after sign-out, neither the replaced cookie nor a handoff put back signs anyone in, however late", async () => {
+      const { w, browser, renewed, before } = await signedOutDuringARequest();
+      const put = [renewed.jar.get(SESSION), before.jar.get(SESSION), undefined];
+      for (const later of [0, 30 * DAY]) {
+        w.advance(later);
+        for (const session of put) {
+          // Each copy is new to the session, so only the browser's own cookies can refuse it.
+          browser.host = w.hostCopy(BOTH);
+          if (session === undefined) browser.jar.delete(SESSION);
+          else browser.jar.set(SESSION, session);
+          const handoff = renewed.jar.get(HANDOFF);
+          if (handoff !== undefined) browser.jar.set(HANDOFF, handoff);
+          expect((await browser.request("/api/me", { headers: API })).status).toBe(401);
+          expect(browser.jar.has(SESSION)).toBe(false);
+        }
+      }
+    });
+
+    it("a renewal answered after sign-out signs nobody back in, and its family is revoked", async () => {
+      const { w, browser } = await renewing();
+      const back = await leave(w, browser, GAIN);
+      const sent = browser.copy(w.hostCopy(BOTH));
+      const late = await land(sent, back);
+      await signOut(browser);
+      browser.keep(late);
+      browser.host = w.hostCopy(BOTH);
+      expect((await browser.request("/api/me", { headers: API })).status).toBe(401);
+      expect(browser.jar.has(SESSION)).toBe(false);
+      expect(w.fake.revokedFamilies()).toBe(2);
+    });
+
+    it.each(["the same person", "another person"])("after sign-out, %s signs in and stays signed in", async (who) => {
+      const { w, browser, late } = await signedOutDuringARequest();
+      browser.keep(late);
+      const known = new Set(w.fake.secrets());
+      await browser.signIn("/", GAIN);
+      if (who === "another person") for (const secret of w.fake.secrets()) if (!known.has(secret)) w.people.set(secret, "usr_other");
+      browser.host = w.hostCopy(BOTH);
+      for (const later of [0, FIFTEEN_MINUTES]) {
+        w.advance(later);
+        expect((await browser.request("/api/me", { headers: API })).status).toBe(200);
+      }
+    });
+
+    it.each(["due to refresh", "already gone"])("sign-out where the handoff is not adopted (its session %s) still revokes the renewed family", async (why) => {
+      const { w, browser, answer } = await raced("cleared");
+      const opened = openEnvelope(w.key, "handoff", browser.jar.get(HANDOFF), w.now(), ["from", "sid", "rt", "tid", "at"] as const, ["root"] as const);
+      if (opened === undefined) throw new Error("no handoff cookie");
+      const renewedCookie = browser.jar.get(SESSION) ?? "";
+      browser.jar.set(HANDOFF, sealEnvelope(w.key, "handoff", { ...opened, atx: String(w.now() + 60_000) }, w.now(), 60));
+      if (why === "already gone") browser.keep(answer);
+      else {
+        const session = openEnvelope(w.key, "session", renewedCookie, w.now(), ["rt", "tid", "at", "atx"] as const) ?? {};
+        browser.jar.set(SESSION, sealEnvelope(w.key, "session", { ...session, sid: opened.from, rt: "retired" }, w.now(), 600));
+        w.fake.failNext("invalid_grant");
+      }
+      browser.host = w.hostCopy(BOTH);
+      await signOut(browser);
+      expect(w.fake.revokedFamilies()).toBe(2);
+      browser.jar.set(SESSION, renewedCookie);
+      expect((await browser.request("/api/me", { headers: API })).status).toBe(401);
+    });
+
+    it("a renewed session refreshed at a copy new to it is still ended by a sign-out sent before that refresh answered", async () => {
+      const { w, browser } = await renewing();
+      await land(browser, await leave(w, browser, GAIN));
+      w.advance(FIFTEEN_MINUTES);
+      const sent = browser.copy(w.hostCopy(BOTH));
+      expect((await sent.request("/api/me", { headers: API })).status).toBe(200);
+      const refreshed = sent.jar.get(SESSION) ?? "";
+      await signOut(browser);
+      browser.jar.set(SESSION, refreshed);
+      browser.host = w.hostCopy(BOTH);
+      expect((await browser.request("/api/me", { headers: API })).status).toBe(401);
+      expect(browser.jar.has(SESSION)).toBe(false);
+    });
+
+    it("sign-out leaves another session's handoff alone", async () => {
+      const { w, browser } = await raced("cleared");
+      const other = w.browser();
+      await other.signIn("/", GAIN);
+      other.jar.set(HANDOFF, browser.jar.get(HANDOFF) ?? "");
+      const revoked = w.fake.revokedFamilies();
+      await signOut(other);
+      expect(w.fake.revokedFamilies()).toBe(revoked + 1);
+      browser.host = w.hostCopy(BOTH);
+      expect((await browser.request("/api/me", { headers: API })).status).toBe(200);
+    });
+
+    it("a renewed session the kernel ended is served from its handoff only until its access token is due", async () => {
+      const { w, browser, answer } = await raced("cleared");
+      browser.keep(answer);
+      browser.host = w.hostCopy(BOTH);
+      expect((await browser.request("/api/me", { headers: API })).status).toBe(200);
+      w.advance(FIFTEEN_MINUTES - 60_000);
+      w.fake.failNext("invalid_grant");
+      expect((await browser.request("/api/me", { headers: API })).status).toBe(401);
+      expect(browser.jar.has(SESSION)).toBe(false);
+    });
+
+    it("the sign-out marker holds no token, follows the kit's cookie rules and stays small; off, none is set", async () => {
+      const { w, browser } = await renewing();
+      let line = "";
+      for (let i = 0; i < 60; i += 1) {
+        await browser.signIn("/", GAIN);
+        line = cookieNamed((await signOut(browser)).setCookies, ENDED) ?? "";
+      }
+      expect(line.split(";").map((part) => part.trim())).toEqual(
+        expect.arrayContaining(["Path=/", "HttpOnly", "Secure", "SameSite=Lax", "Max-Age=7776000"]),
+      );
+      expect(line.length).toBeLessThanOrEqual(1024);
+      const marker = JSON.stringify(openEnvelope(w.key, "ended", browser.jar.get(ENDED), w.now(), ["roots"] as const));
+      expect(marker).toContain("roots");
+      for (const secret of w.fake.secrets()) expect(marker).not.toContain(secret);
+      const off = world();
+      const plain = off.browser();
+      await plain.signIn("/");
+      expect(cookieNamed((await signOut(plain)).setCookies, ENDED)).toBeUndefined();
+    });
+
+    it("a second sign-out keeps what the first one ended", async () => {
+      const { w, browser, late } = await signedOutDuringARequest();
+      browser.host = w.hostCopy(BOTH);
+      await browser.signIn("/", GAIN);
+      await signOut(browser);
+      browser.keep(late);
+      browser.host = w.hostCopy(BOTH);
+      expect((await browser.request("/api/me", { headers: API })).status).toBe(401);
+    });
+
     it("the handoff follows the kit's cookie rules, and off it is neither set nor read", async () => {
       const { w, browser } = await renewing();
       const line = cookieNamed((await land(browser, await leave(w, browser, GAIN))).setCookies, HANDOFF) ?? "";

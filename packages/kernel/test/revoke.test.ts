@@ -175,6 +175,19 @@ describe("POST /revoke", () => {
     expect(refresh.status).toBe(400);
   });
 
+  it("a client that holds no secret cannot call its revoke a renewal: it is recorded as a sign-out", async () => {
+    const refreshToken = await refreshTokenFor();
+    const calls: unknown[] = [];
+    const clients = { ...stores.clients, findById: async () => ({ ...NOTES, clientSecretHash: undefined }) };
+    const app = surface({ ...tokenDeps, clients } as TokenDeps, async (subject, _correlationId, kind) => {
+      calls.push([subject, kind]);
+    });
+    const answer = await post(app, "/revoke", { client_id: NOTES.id, token: refreshToken, revocation_reason: "renewed" });
+    expect(answer.status).toBe(200);
+    expect(calls).toEqual([[SUBJECT, "signed_out"]]);
+    expect((await stores.refreshTokens.findByHash(sha256Hex(refreshToken)))?.revokedReason).toBe("logout");
+  });
+
   it("answers 200 with the family revoked when the audit write fails, logging one line", async () => {
     const refreshToken = await refreshTokenFor();
     const app = surface(tokenDeps, async () => {

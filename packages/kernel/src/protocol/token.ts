@@ -602,9 +602,11 @@ export async function revokeRefreshToken(
   deps: TokenDeps,
   request: TokenRequest,
   renewed = false,
-): Promise<{ subject: string; clientId: string } | undefined> {
+): Promise<{ subject: string; clientId: string; renewed: boolean } | undefined> {
   const now = (deps.now ?? (() => new Date()))();
   const client = await authenticateClient(deps, request, now);
+  // Only a client that proved a secret is believed: anyone holding a public client's token could say it.
+  const isRenewal = renewed && client.clientSecretHash !== undefined;
   if (request.refreshToken === undefined || request.refreshToken === "") {
     throw new OAuthError("invalid_request", "token is required.");
   }
@@ -625,8 +627,8 @@ export async function revokeRefreshToken(
   // second sign-out row is written for it.
   const wasLive = presented.revokedAt === undefined;
   // `logout` is the reason the sign-out path records (`domain/sessions.ts`): one family, one logout.
-  const recorded = await deps.refreshTokens.revokeFamily(presented.familyId, renewed ? "renewed" : "logout", now);
-  return recorded && wasLive ? { subject: presented.subject, clientId: presented.clientId } : undefined;
+  const recorded = await deps.refreshTokens.revokeFamily(presented.familyId, isRenewal ? "renewed" : "logout", now);
+  return recorded && wasLive ? { subject: presented.subject, clientId: presented.clientId, renewed: isRenewal } : undefined;
 }
 
 /**
