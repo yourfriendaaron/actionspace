@@ -595,14 +595,18 @@ export async function clientCredentialsGrant(
  * this call ended the family, so the surface writes one sign-out audit row
  * per family, never one per repeated revoke. A display family (`IDN-09`)
  * ends the same way, records `logout` on its rows and returns nothing, since
- * a display is no person.
+ * a display is no person. `renewed` names a family a scope renewal ended while
+ * the person stays signed in: the family records it, and nothing else differs.
  */
 export async function revokeRefreshToken(
   deps: TokenDeps,
   request: TokenRequest,
-): Promise<{ subject: string; clientId: string } | undefined> {
+  renewed = false,
+): Promise<{ subject: string; clientId: string; renewed: boolean } | undefined> {
   const now = (deps.now ?? (() => new Date()))();
   const client = await authenticateClient(deps, request, now);
+  // Only a client that proved a secret is believed: anyone holding a public client's token could say it.
+  const isRenewal = renewed && client.clientSecretHash !== undefined;
   if (request.refreshToken === undefined || request.refreshToken === "") {
     throw new OAuthError("invalid_request", "token is required.");
   }
@@ -622,9 +626,9 @@ export async function revokeRefreshToken(
   // A family a replay or an earlier revoke already ended stays ended, and no
   // second sign-out row is written for it.
   const wasLive = presented.revokedAt === undefined;
-  // The reason the sign-out path records (`domain/sessions.ts`): one family, one logout.
-  const recorded = await deps.refreshTokens.revokeFamily(presented.familyId, "logout", now);
-  return recorded && wasLive ? { subject: presented.subject, clientId: presented.clientId } : undefined;
+  // `logout` is the reason the sign-out path records (`domain/sessions.ts`): one family, one logout.
+  const recorded = await deps.refreshTokens.revokeFamily(presented.familyId, isRenewal ? "renewed" : "logout", now);
+  return recorded && wasLive ? { subject: presented.subject, clientId: presented.clientId, renewed: isRenewal } : undefined;
 }
 
 /**

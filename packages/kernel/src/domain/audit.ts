@@ -345,9 +345,13 @@ export interface SessionEndRow {
   correlationId: string;
   /** The ended session's subject, from the verified session cookie. */
   subject: string;
+  /** Why the session's family ended; absent, a sign-out. */
+  kind?: "signed_out" | "renewed";
 }
 
 export const SESSION_END_ACTION = "kernel.end_session";
+/** A scope renewal ended one of the person's app families while they stay signed in. */
+export const SESSION_RENEWAL_ACTION = "kernel.renew_session";
 
 /** The resource a session end names: the kernel session, by its subject. */
 const sessionResources = resourceTypes("kernel", "session");
@@ -362,7 +366,7 @@ export function sessionEndEnvelope(row: SessionEndRow): AuditEnvelope {
     ts: row.ts,
     app: row.app,
     build_stamp: row.build_stamp,
-    action: SESSION_END_ACTION,
+    action: row.kind === "renewed" ? SESSION_RENEWAL_ACTION : SESSION_END_ACTION,
     result: "success",
     surface: "ui",
     principal: { sub: row.subject, type: "user", jti: null },

@@ -112,6 +112,7 @@ describe("the admin pages' words", () => {
     expect(actionDone("kernel.grant_display_role", "kernel")).toBe("granted a display a role");
     expect(actionDone("kernel.fetch_client_metadata", "kernel")).toBe("fetched a client's metadata");
     expect(actionDone("kernel.renew_consent", "kernel")).toBe("renewed a client's approval");
+    expect(actionDone("kernel.renew_session", "kernel")).toBe("renewed an app session");
     expect(actionDone("kernel.submit_consent", "kernel")).toBe("approved a client");
     expect(actionDone("kernel.redeem_invite", "kernel")).toBe("accepted an invite");
     expect(actionDone("kernel.automatic_grant", "kernel")).toBe("received a role automatically");

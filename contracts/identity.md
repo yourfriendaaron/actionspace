@@ -52,9 +52,10 @@ Rationale: `guides/security.md` "Rationale: identity.md".
    visibility needs one answers it `404`, as to any service principal.
 9. `IDN-09` · **An app may hold a kernel refresh token for its session and
    redeem it to re-resolve the user's authorization.** All of:
-   - Stored only in the app's encrypted `httpOnly` session cookie: never a
-     database, browser storage, URL or log line. The cookie is never passed to
-     another app.
+   - Stored only in the app's encrypted `httpOnly` session cookie or, for at
+     most 60 seconds after a scope renewal, the kit's encrypted `httpOnly`
+     handoff cookie: never a database, browser storage, URL or log line.
+     Neither cookie is passed to another app.
    - Redeemed only by the app it was issued to, for the owning session, to
      refresh that user's claims; never forwarded or exchanged for a service
      token.
