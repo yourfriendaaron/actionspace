@@ -58,6 +58,16 @@
     },
     {
       "package": "@yourfriendaaron/runtime-pg",
+      "name": "ServiceTokenRequest",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/runtime-pg",
+      "name": "KernelAuditDrainOptions.serviceToken takes an optional { scopes } request",
+      "change": "changed"
+    },
+    {
+      "package": "@yourfriendaaron/runtime-pg",
       "name": "SpendFeedTables",
       "change": "added"
     },
@@ -88,12 +98,8 @@
       "do": "Run runtime-pg migration 0009_budget_spend_owner.sql: it adds the owner columns and reported_amount to budget_spend_micro and creates spend_policy_cap and spend_policy_revision. Then paste controlTableGrants' new lines into the app's role-split.sql: GRANT UPDATE (amount, budget_subject, chat_amount, background_amount) ON TABLE <schema>.budget_spend_micro TO <invocation role>; GRANT SELECT ON TABLE <schema>.spend_policy_cap TO <invocation role>; and to the drain role GRANT SELECT ON TABLE <schema>.budget_spend_micro, GRANT UPDATE (reported_amount) ON it, GRANT SELECT, INSERT, DELETE ON TABLE <schema>.spend_policy_cap, GRANT UPDATE (currency, amount) ON it, GRANT SELECT, INSERT ON TABLE <schema>.spend_policy_revision and GRANT UPDATE (revision, confirmed_revision, synced_at) ON it. Own the two new tables with the migration owner. checkRoleSplit refuses a split that leaves any of these grants out (control_companion_missing, DATA-05a), so the conformance gate fails before a deploy that would deny a spend-capped call or stop the feed."
     },
     {
-      "when": "an app whose service token minter names the scopes it requests",
-      "do": "The kernel commits kernel:spend.write to every app's service principal, and kernel:spend_policy.read and kernel:spend_policy.receipt to an app the composition enrolls with spendPolicy, so no kernel part lists them; the token issues only the scopes it requests, so a minter that names its scopes names these with them. Left out, the drain logs spend_feed_stopped (kernel_refused, 403) on every run and leaves every total for the next; its audit delivery is unaffected."
-    },
-    {
       "when": "an app that runs drainAuditOutboxToKernel",
-      "do": "Nothing to wire: the drain run reports the ledger's moved day totals to the kernel's report_budget_spend after its audit delivery, as the app's bound app (the report names no app). A ledger on tables other than RUNTIME_PG_TABLES passes spendTables. Alerting may key on spend_feed_stopped, spend_feed_failed and spend_report_refused."
+      "do": "drainAuditOutboxToKernel now calls serviceToken({ scopes }) with the kernel scopes each call needs: kernel:audit.write for the audit delivery, kernel:spend.write for a spend report, kernel:spend_policy.read and kernel:spend_policy.receipt for an enrolled app's policy calls. The argument is optional in the type (ServiceTokenRequest), so a minter that takes none still compiles. Make the minter request exactly the scopes it is handed (scope: request.scopes.join(\" \") in its client-credentials request): the kernel commits each of them to every app's service principal, the policy pair to an app the composition enrolls, so no kernel part lists them. A minter that ignores the argument and names its own list must name these too. A 403 on a spend report or a policy call logs spend_feed_stopped or spend_policy_sync_stopped at error with missing_scope naming the scope the token lacked; alert on that field. The drain run reports the ledger's moved day totals to the kernel's report_budget_spend after its audit delivery, as the app's bound app (the report names no app). A ledger on tables other than RUNTIME_PG_TABLES passes spendTables. Alerting may key on spend_feed_stopped, spend_feed_failed and spend_report_refused."
     },
     {
       "when": "an app the kernel's composition enrolls with spendPolicy",
@@ -114,7 +120,7 @@
     {
       "event": "spend_feed_stopped",
       "change": "added",
-      "what": "a spend feed run stopped by the path to the kernel (kernel_unreachable, kernel_refused with its status, kernel_answer_unread); its totals wait for the next run"
+      "what": "error: a spend feed run stopped by the path to the kernel (kernel_unreachable, kernel_refused with its status, kernel_answer_unread), with missing_scope on a 403; its totals wait for the next run"
     },
     {
       "event": "spend_feed_failed",
@@ -129,7 +135,7 @@
     {
       "event": "spend_policy_sync_stopped",
       "change": "added",
-      "what": "an enrolled app's policy read or receipt that did not land, or a stored revision ahead of the one the kernel served (policy_ahead_of_kernel); the next run retries it"
+      "what": "error: an enrolled app's policy read or receipt that did not land, with missing_scope on a 403, or a stored revision ahead of the one the kernel served (policy_ahead_of_kernel); the next run retries it"
     },
     {
       "event": "spend_policy_confirmed",

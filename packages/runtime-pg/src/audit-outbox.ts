@@ -28,7 +28,7 @@ import { assertTableName } from "./identifier.js";
 import { pruneBatchSql, pruneInBatches } from "./prune.js";
 import type { PruneBatchOptions } from "./prune.js";
 import { forwardSpendToKernel } from "./spend-feed.js";
-import type { SpendFeedReport, SpendFeedTables } from "./spend-feed.js";
+import type { ServiceTokenRequest, SpendFeedReport, SpendFeedTables } from "./spend-feed.js";
 import type { Queryable } from "./types.js";
 import { clockOf, RUNTIME_PG_TABLES } from "./types.js";
 
@@ -214,8 +214,13 @@ export interface KernelAuditDrainOptions {
   table?: string;
   /** The kernel's issuer; the rows post to its `/v1/audit/entries`. */
   kernelIssuer: string;
-  /** The app's service principal's access token, minted per call (`JWT-05`). */
-  serviceToken: () => Promise<string>;
+  /**
+   * The app's service principal's access token, minted per call (`JWT-05`)
+   * with the scopes the call hands it: `kernel:audit.write` for the audit
+   * delivery, and the spend feed's (`ServiceTokenRequest`). A minter
+   * requests exactly what it is handed.
+   */
+  serviceToken: (request?: ServiceTokenRequest) => Promise<string>;
   logger: Logger;
   now?: () => Date;
   /** How long a delivered row stays in the outbox before the run prunes it; no contract names a default. */
@@ -256,7 +261,7 @@ export async function drainAuditOutboxToKernel(options: KernelAuditDrainOptions)
   const outbox = createPgAuditOutboxReader({ client: options.client, table: options.table ?? RUNTIME_PG_TABLES.audit_outbox, now });
   const emitter = createKernelAuditEmitter({
     endpoint: `${options.kernelIssuer.replace(/\/+$/, "")}/v1/audit/entries`,
-    serviceToken: options.serviceToken,
+    serviceToken: () => options.serviceToken({ scopes: ["kernel:audit.write"] }),
     logger: options.logger,
     ...(options.fetch === undefined ? {} : { fetch: options.fetch }),
   });

@@ -279,14 +279,14 @@ export const PLATFORM_EVENTS = {
   audit_outbox_settled: { level: "info", fields: ["action", "audit_id", "staged_at", "settle_correlation_id"], numbers: ["status"] },
   // A settle run that stopped at a row the kernel did not record, or that was released before the mark.
   audit_outbox_settle_stopped: { level: "warn", fields: ["audit_id", "reason"], numbers: ["status"] },
-  // The spend feed (`CAP-18`): a run stopped by the path, its totals left for the next run.
-  spend_feed_stopped: { level: "warn", fields: ["reason"], numbers: ["status"] },
+  // The spend feed (`CAP-18`): a run stopped by the path, its totals left for the next run; a `403` names the scope the token lacked.
+  spend_feed_stopped: { level: "error", fields: ["reason", "missing_scope"], numbers: ["status"] },
   // A run that failed on the ledger itself; the audit drain and the app's capping stand.
   spend_feed_failed: { level: "error" },
   // A day's report the kernel refused for its content; it is sent again once its amount moves.
   spend_report_refused: { level: "error", fields: ["window_day"], numbers: ["status"] },
-  // An enrolled app's policy read or receipt that did not land; the next run retries it.
-  spend_policy_sync_stopped: { level: "warn", fields: ["reason"], numbers: ["status"] },
+  // An enrolled app's policy read or receipt that did not land; the next run retries it. A `403` names the scope the token lacked.
+  spend_policy_sync_stopped: { level: "error", fields: ["reason", "missing_scope"], numbers: ["status"] },
   // The kernel recorded the app's receipt for the revision it now enforces.
   spend_policy_confirmed: { level: "info", numbers: ["revision"] },
 

@@ -301,18 +301,23 @@ function feed() {
     tables: TABLES,
     now: clock.now,
   });
+  // Each token the drain asks for, as the scopes it handed the minter.
+  const minted: (readonly string[] | undefined)[] = [];
   const drain = (kernel: { fetch: typeof globalThis.fetch }, extra: { spendPolicy?: boolean; logger?: ReturnType<typeof captureLogger> } = {}) =>
     drainAuditOutboxToKernel({
       client: async () => db.as(LIVE_ROLES.drain).client,
       kernelIssuer: "https://kernel.example.test/",
-      serviceToken: async () => "svc_tok",
+      serviceToken: async (request) => {
+        minted.push(request?.scopes);
+        return "svc_tok";
+      },
       logger: extra.logger ?? captureLogger(),
       now: clock.now,
       deliveredRetentionSeconds: 24 * 60 * 60,
       ...(extra.spendPolicy === undefined ? {} : { spendPolicy: extra.spendPolicy }),
       fetch: kernel.fetch,
     });
-  return { db, clock, ledger, drain };
+  return { db, clock, ledger, drain, minted };
 }
 
 const byJson = (rows: unknown[]) => [...rows].map((row) => JSON.stringify(row)).sort().map((row) => JSON.parse(row) as unknown);
@@ -538,5 +543,21 @@ describe("CAP-18, an enrolled app's spend policy", () => {
     expect(await ledger.ownerRoom?.({ owner: chat })).toBe(true);
     const { rows } = await db.as(LIVE_ROLES.drain).client.query("SELECT revision, confirmed_revision FROM runtime.spend_policy_revision");
     expect(rows).toEqual([{ revision: 0, confirmed_revision: null }]);
+  });
+
+  // The bug: a minter that requests named scopes and left out kernel:spend.write had every report refused, logged only as a warning with no scope, so nothing alerted on it.
+  it("hands each call's scope to serviceToken, and logs a 403 at error naming the scope the token lacked", async () => {
+    const { ledger, drain, minted } = feed();
+    await ledger.record({ capability: "draft_reply", principalSub: ALICE, owner: { budget_subject: ALICE, workload: "chat" }, spend: { currency: "USD", amount: 1 } });
+    await drain(fakeKernel({ policy: policy(1, "1.00") }), { spendPolicy: true });
+    expect(minted).toEqual([["kernel:spend.write"], ["kernel:spend_policy.read"], ["kernel:spend_policy.receipt"]]);
+
+    const { ledger: other, drain: refusedDrain } = feed();
+    await other.record({ capability: "draft_reply", principalSub: ALICE, spend: { currency: "USD", amount: 1 } });
+    const logger = captureLogger();
+    await refusedDrain(fakeKernel({ policy: policy(1, "1.00"), answer: () => 403 }), { spendPolicy: true, logger });
+    logger.expectEvent("spend_feed_stopped", { reason: "kernel_refused", status: 403, missing_scope: "kernel:spend.write" });
+    logger.expectEvent("spend_policy_sync_stopped", { reason: "kernel_refused", status: 403, missing_scope: "kernel:spend_policy.read" });
+    expect([...logger.events("spend_feed_stopped"), ...logger.events("spend_policy_sync_stopped")].map((line) => line.level)).toEqual(["error", "error"]);
   });
 });

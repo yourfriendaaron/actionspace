@@ -38,14 +38,31 @@ import { budgetSpendMicroTable, RUNTIME_PG_TABLES, spendPolicyTables } from "./t
 
 export type SpendFeedTables = Pick<RuntimePgTables, "budget_spend" | "budget_spend_micro" | "spend_policy_cap" | "spend_policy_revision">;
 
+/** What a drain call asks its service token to hold: exactly the kernel scopes that call needs. */
+export interface ServiceTokenRequest {
+  scopes: readonly string[];
+}
+
+/** The kernel scope each spend feed call needs (`CAP-18d`). */
+const SPEND_WRITE = "kernel:spend.write";
+const SPEND_POLICY_READ = "kernel:spend_policy.read";
+const SPEND_POLICY_RECEIPT = "kernel:spend_policy.receipt";
+// A `403` logs the scope the token lacked as `missing_scope`, so an alert keys on the minter that left it out.
+
 export interface SpendFeedOptions {
   /** A statement-level connection under the drain role. */
   client: () => Promise<Queryable>;
   /** The ledger's tables; default `RUNTIME_PG_TABLES`. */
   tables?: SpendFeedTables;
   kernelIssuer: string;
-  /** The app's service principal's token; it holds `kernel:spend.write`, and for an enrolled app `kernel:spend_policy.read` and `kernel:spend_policy.receipt`. */
-  serviceToken: () => Promise<string>;
+  /**
+   * The app's service principal's token, minted per call with the scopes the
+   * call hands it: `kernel:spend.write` for a report, `kernel:spend_policy.read`
+   * and `kernel:spend_policy.receipt` for an enrolled app's policy calls. The
+   * kernel commits each to the app, so a minter requests exactly what it is
+   * handed.
+   */
+  serviceToken: (request?: ServiceTokenRequest) => Promise<string>;
   logger: Logger;
   now: () => Date;
   /** The app is enrolled in the kernel's spend policy; absent, no policy is read and no receipt sent. */
@@ -154,6 +171,7 @@ async function callKernel(
   options: SpendFeedOptions,
   path: string,
   target: string,
+  scope: string,
   body?: unknown,
 ): Promise<CallOutcome> {
   let response: Response;
@@ -161,7 +179,7 @@ async function callKernel(
     response = await fetchWithDeadline(`${options.kernelIssuer.replace(/\/+$/, "")}${path}`, {
       method: body === undefined ? "GET" : "POST",
       headers: {
-        authorization: `Bearer ${await options.serviceToken()}`,
+        authorization: `Bearer ${await options.serviceToken({ scopes: [scope] })}`,
         ...(body === undefined ? {} : { "content-type": "application/json" }),
       },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
@@ -212,7 +230,7 @@ async function sendTuple(
     tuple.capability.length <= FITS.capability && tuple.principal_sub.length <= FITS.principal_sub && tuple.currency.length <= FITS.currency;
   if (!fits) refused = 0;
   for (const report of fits ? reportsOf(tuple, rows) : []) {
-    const outcome = await callKernel(options, "/v1/spend/reports", "kernel_spend_report", { report });
+    const outcome = await callKernel(options, "/v1/spend/reports", "kernel_spend_report", SPEND_WRITE, { report });
     if (outcome.kind === "stopped") return outcome;
     if (outcome.kind === "refused") {
       refused = outcome.status;
@@ -267,13 +285,13 @@ async function syncSpendPolicy(
   const names = spendPolicyTables(options.tables ?? RUNTIME_PG_TABLES);
   const capTable = assertTableName(names.cap, "tables.spend_policy_cap");
   const revisionTable = assertTableName(names.revision, "tables.spend_policy_revision");
-  const stop = (reason: string, status: number): { revision?: number; confirmed?: boolean } => {
-    options.logger.internal("spend_policy_sync_stopped", { reason, status });
+  const stop = (reason: string, status: number, scope = ""): { revision?: number; confirmed?: boolean } => {
+    options.logger.internal("spend_policy_sync_stopped", { reason, status, ...(status === 403 ? { missing_scope: scope } : {}) });
     return {};
   };
 
-  const read = await callKernel(options, "/v1/spend/policy/snapshot", "kernel_spend_policy");
-  if (read.kind !== "ok") return stop(read.kind === "refused" ? "kernel_refused" : read.reason, read.status);
+  const read = await callKernel(options, "/v1/spend/policy/snapshot", "kernel_spend_policy", SPEND_POLICY_READ);
+  if (read.kind !== "ok") return stop(read.kind === "refused" ? "kernel_refused" : read.reason, read.status, SPEND_POLICY_READ);
   const snapshot = read.body as { revision?: unknown; defaults?: unknown; overrides?: unknown };
   const served = snapshot.revision;
   if (typeof served !== "number" || !Number.isSafeInteger(served) || served < 0 || !Array.isArray(snapshot.defaults) || !Array.isArray(snapshot.overrides)) {
@@ -326,11 +344,11 @@ async function syncSpendPolicy(
   // Never a receipt ahead of what the kernel served.
   if (held > served) return { ...stop("policy_ahead_of_kernel", 0), revision: held };
 
-  const receipt = await callKernel(options, "/v1/spend/policy/receipts", "kernel_spend_policy_receipt", { revision: held });
+  const receipt = await callKernel(options, "/v1/spend/policy/receipts", "kernel_spend_policy_receipt", SPEND_POLICY_RECEIPT, { revision: held });
   // A `409` here is the kernel's replay: it already holds this revision or a newer one, so no receipt is owed.
   const recorded = receipt.kind === "ok" || (receipt.kind === "stopped" && receipt.status === 409);
   if (!recorded) {
-    stop(receipt.kind === "refused" ? "kernel_refused" : receipt.reason, receipt.status);
+    stop(receipt.kind === "refused" ? "kernel_refused" : receipt.reason, receipt.status, SPEND_POLICY_RECEIPT);
     return { revision: held, confirmed: false };
   }
   await db.query(
@@ -377,7 +395,7 @@ export async function forwardSpendToKernel(options: SpendFeedOptions): Promise<S
       else if (outcome === "refused") report.spend_tuples_refused += 1;
       else {
         report.spend_stopped = true;
-        if (outcome.kind === "stopped") options.logger.internal("spend_feed_stopped", { reason: outcome.reason, status: outcome.status });
+        if (outcome.kind === "stopped") options.logger.internal("spend_feed_stopped", { reason: outcome.reason, status: outcome.status, ...(outcome.status === 403 ? { missing_scope: SPEND_WRITE } : {}) });
         break;
       }
     }
