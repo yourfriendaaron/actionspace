@@ -34,7 +34,8 @@ export const FEED_MAX_LIMIT = 200;
 
 /**
  * Administrative changes: roles, invites, clients, service principals,
- * displays, the kill switch, the signing key and the spend policy. Listed by audit action, so a new
+ * displays, the kill switch, the signing key, the spend policy and the model
+ * provider credentials. Listed by audit action, so a new
  * administrative capability joins the people view by an edit here.
  */
 export const ADMIN_CHANGE_ACTIONS: readonly string[] = [
@@ -70,11 +71,12 @@ export const ADMIN_CHANGE_ACTIONS: readonly string[] = [
   "kernel.set_spend_policy_override",
   "kernel.clear_spend_policy_override",
   "kernel.erase_spend_policy",
+  "kernel.rotate_model_credential",
 ];
 
 /**
  * The admin pages' own reads, which the people view leaves out: Home makes
- * five on every view, the audit log two, the kill switch three, the displays,
+ * five on every view, the audit log two, the kill switch three, the model credentials one, the displays,
  * Authorization, a person's Authorization page and cloud agents pages one each, the invite field's people directory one per pause in typing, and the live feed one every few seconds, so the
  * view would otherwise fill with its own visits. A refused one still shows,
  * as every refusal does. A kernel whose own admin pages add reads passes its
@@ -94,6 +96,7 @@ export const FEED_QUIET_ACTIONS: readonly string[] = [
   "kernel.list_frozen_capabilities",
   "kernel.list_service_principals",
   "kernel.list_signing_keys",
+  "kernel.list_model_credentials",
 ];
 
 export interface FeedConfig {

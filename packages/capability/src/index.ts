@@ -259,6 +259,8 @@ export type {
   AuditOutbox,
   BudgetKey,
   BudgetLedger,
+  SpendOwner,
+  SpendWorkload,
   CapabilityRuntimePorts,
   ChangeMarkPage,
   ChangeMarkQuery,
@@ -1117,6 +1119,26 @@ export { KERNEL_INBOX_PROVIDER, StagedActNotFound, sendKernelInboxEffect, withIn
 export type { AppEffects, InboxEffectsOptions } from "./inbox-effects.js";
 export { InboxPostRefused, KERNEL_INBOX_POST_PATH, createKernelInboxClient } from "./kernel-inbox-client.js";
 export type { KernelInboxConfig } from "./kernel-inbox-client.js";
+export {
+  DEFAULT_MODEL_CREDENTIAL_TTL_MS,
+  KERNEL_MODEL_CREDENTIAL_READ_PATH,
+  ModelCredentialReportRefused,
+  SecretNotHeld,
+  createKernelModelCredentialReport,
+  createMemorySecretStore,
+  createModelCredentialReader,
+  withModelCredential,
+} from "./model-credential.js";
+export type {
+  KernelModelCredentialReportConfig,
+  ModelCredentialEntry,
+  ModelCredentialRead,
+  ModelCredentialReader,
+  ModelCredentialReaderOptions,
+  ModelCredentialValue,
+  SecretStoreReader,
+  SecretStoreWriter,
+} from "./model-credential.js";
 export { createMemoryInboxPort } from "./memory-agent-inbox.js";
 export type { MemoryInboxPort } from "./memory-agent-inbox.js";
 export { WORKER_ENVELOPE_LIMITS, boundsWithin, narrowWorkerEntries, narrowWorkerEnvelope } from "./worker-envelope.js";

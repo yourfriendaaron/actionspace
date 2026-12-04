@@ -172,7 +172,7 @@ describe("search with an embedder bound", () => {
     const [expected] = await createTestEmbedder({ width: 4 }).embed(["refrigerated freight"], { correlation_id: "x", reportSpend: () => undefined });
     expect(inputs).toEqual([{ text: "  refrigerated freight  ", page: 1, page_size: 20, embedding: { model_id: "test-embedder", vector: expected } }]);
     // The provider's reported cost, against this capability and the acting principal (`CAP-18`).
-    expect(rec.spend).toEqual([{ capability: "search_records", principalSub: "usr_alice", bucket: "usr_alice", spend: { currency: "USD", amount: 2 } }]);
+    expect(rec.spend).toEqual([{ capability: "search_records", principalSub: "usr_alice", bucket: "usr_alice", owner: { budget_subject: "usr_alice", workload: "chat" }, spend: { currency: "USD", amount: 2 } }]);
     expect(rec.rows.at(-1)).toMatchObject({ action: "search.search_records", result: "success", extra: { "search.vector_leg": "ran" } });
     // Another page is another call, and another embedding.
     await invoke(search, { text: "refrigerated freight", page: 2 }, testContext(scopes), meta);

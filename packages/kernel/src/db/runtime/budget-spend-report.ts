@@ -3,7 +3,10 @@
  *
  * Apps push their ledgers here; the kernel never pulls. The upsert sets
  * `amount` to the reported cumulative total rather than adding to it, so a
- * redelivered report is a no-op. Rows carry identifiers and amounts only
+ * redelivered report is a no-op. A day total only grows in the app's ledger,
+ * so the upsert keeps the larger of the held and reported totals: a stale
+ * total that two overlapping drain runs land out of order never lowers the
+ * record. Rows carry identifiers and amounts only
  * (`SEC-05`). A window with no rows returns empty arrays (`CAP-21`).
  *
  * A row carries its budget owner and workload bucket (migration 0010). A row
@@ -201,7 +204,7 @@ export function createSpendReportStore(client: SqlClient): SpendReportStore {
            (app, capability, principal_sub, budget_subject, bucket, window_day, currency, amount)
          VALUES ($1, $2, $3, $4, $5, $6::date, $7, $8::numeric)
          ON CONFLICT (app, capability, principal_sub, budget_subject, bucket, window_day, currency)
-         DO UPDATE SET amount = EXCLUDED.amount`,
+         DO UPDATE SET amount = GREATEST(kernel.budget_spend_report.amount, EXCLUDED.amount)`,
         [
           report.app,
           report.capability,

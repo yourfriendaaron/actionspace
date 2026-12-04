@@ -596,6 +596,7 @@ export async function createKernelRuntime(deps: KernelRuntimeDeps): Promise<Kern
         signingKeys: (unit) => createSigningKeyService(createSigningKeyStore(unit), composition.signingKeyEncryptionKey()),
         // The adopter's two opt-in switches, read at each access change; both unset stages nothing.
         accessNotifications: () => accessNotificationSettings(composition),
+        ...(composition.secretStore === undefined ? {} : { secretStore: composition.secretStore() }),
       },
       registry,
     );

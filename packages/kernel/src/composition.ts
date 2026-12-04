@@ -20,7 +20,7 @@ import { clientMetadataEnabled } from "./protocol/client-metadata.js";
 import { checkAliasDomains, checkIdentityAssertionIssuer } from "./protocol/identity-assertion.js";
 import type { IdentityAssertionConfig } from "./protocol/identity-assertion.js";
 import type { AccountDirectory } from "./identity/account-standing.js";
-import type { FreezeStore, Logger, MessageProvider, Registry } from "@yourfriendaaron/capability";
+import type { FreezeStore, Logger, MessageProvider, Registry, SecretStoreWriter } from "@yourfriendaaron/capability";
 import { DEFAULT_KERNEL_DATABASE_ROLES, checkedKernelRoles } from "./commands/role-split.js";
 import type { KernelDatabaseRoles } from "./commands/role-split.js";
 import type { DatabaseCredential, PoolWarmth } from "./database.js";
@@ -84,6 +84,8 @@ export interface KernelCapabilityStores {
   signingKeys?: (unit: SqlClient) => SigningKeyService;
   /** The composition's `welcomeNotifications` and `roleChangeAlerts`; both unset stages nothing. */
   accessNotifications?: () => AccessNotificationSettings;
+  /** The host's secret store the model credential area writes, narrowed to the credentials it lists; absent, none is listed. */
+  secretStore?: SecretStoreWriter;
 }
 
 /** The cold start's input: the one app whose web client and service principal it mints. */
@@ -159,6 +161,14 @@ export interface KernelCompositionConfig {
    * handoff with no requester to take it goes nowhere and is logged.
    */
   cloudAgents?: () => CloudAgentDirectory;
+  /**
+   * The host's secret store the model credential area writes a rotated value
+   * into (`SecretStoreWriter`, the adopter's adapter), its credential narrowed
+   * to the names it lists. Read once, when the capabilities are declared.
+   * Absent, the area lists no credential and refuses every rotation, and each
+   * app keeps the secrets its host binds.
+   */
+  secretStore?: () => SecretStoreWriter;
   /**
    * `mandate_review_days` (`IDN-15c`): how often the kernel tick asks a
    * mandate's grantor to review it, in whole days; 90 when absent.

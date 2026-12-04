@@ -5,7 +5,7 @@
  * here instead of at the first deploy.
  */
 import { randomBytes } from "node:crypto";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Client } from "pg";
@@ -61,7 +61,7 @@ describe("migrations under the deploy principal (DATA-28)", () => {
     const owner = LIVE_ROLES.owner;
     const first = await applyMigrations(deploy, { app: "runtime-pg", dir: RUNTIME_PG_MIGRATIONS, owner, roleSplit: false });
     expect(first.ranAs).toBe(owner);
-    expect(first.applied.at(-1)).toBe("0008_audit_outbox_settle.sql");
+    expect(first.applied).toEqual(readdirSync(RUNTIME_PG_MIGRATIONS).filter((file) => file.endsWith(".sql")).sort());
     const grants = controlTableGrants({
       invocation: LIVE_ROLES.invocation,
       domains: [LIVE_ROLES.domain],

@@ -569,3 +569,88 @@ describe("the in-memory agent ledger's mandated acts (CAP-18b, CAP-31a)", () => 
     expect(ledger.buckets("mandate", `${MANDATE}/crm.ping`)).toMatchObject([{ currency: "XXX", reserved_count: 0, settled_count: 1 }]);
   });
 });
+
+// The bug: the per-app ledger booked spend with no owner, so the kernel's spend
+// record could not say whose chat or background work a model call was.
+describe("the owner and workload a spend is booked for (CAP-18)", () => {
+  const plain = (extra: Parameters<typeof descriptor>[0] = {}) => {
+    const declared = descriptor({
+      side_effects: ["write", "external"],
+      rate_limit: { per_principal: "30/minute" },
+      spend_cap: { currency: "USD", per_principal_per_day: 5 },
+      handler: reports({ currency: "USD", amount: "0.004" }) as (input: z.infer<z.ZodType>, ctx: InvocationContext) => Promise<unknown>,
+      ...extra,
+    } as Parameters<typeof descriptor>[0]);
+    delete (declared as { idempotency?: unknown }).idempotency;
+    return new Registry().define(declared);
+  };
+
+  it("books a cloud agent's model round to the user it works for, as background work", async () => {
+    const ledger = ledgerAt();
+    const { ports, rec } = appPorts("crm", ledger);
+
+    await createInvoker(ports, ADMITTING)(modelCapability(reports({ currency: "USD", amount: "0.004" })), INPUT, agentContext(), meta);
+
+    expect(rec.spend).toEqual([
+      expect.objectContaining({ owner: { budget_subject: "usr_alice", workload: "background" }, spend: { currency: "USD", amount: "0.004" } }),
+    ]);
+  });
+
+  it("books a person's own call on an interactive surface as chat, and the same call from a job as background", async () => {
+    const { ports, rec } = testPorts();
+    const invoke = createInvoker(ports);
+
+    await invoke(plain(), INPUT, testContext(), { ...meta, surface: "mcp" });
+    await invoke(plain(), INPUT, testContext(), { ...meta, correlation_id: "cor_02", surface: "job" });
+
+    expect(rec.spend.map((args) => args.owner)).toEqual([
+      { budget_subject: "usr_alice", workload: "chat" },
+      { budget_subject: "usr_alice", workload: "background" },
+    ]);
+  });
+
+  it("books no owner for a service on its own account", async () => {
+    const { ports, rec } = testPorts();
+    const service = testContext({ principal: { sub: "svc_sync", type: "service" }, acting_for: { sub: "svc_sync", type: "service" } });
+
+    await createInvoker(ports)(plain(), INPUT, service, { ...meta, surface: "job" });
+
+    expect(rec.spend).toHaveLength(1);
+    expect(rec.spend[0]).not.toHaveProperty("owner");
+  });
+
+  // The bug: an enrolled app applied no kernel spend policy, so a user past
+  // their chat limit kept spending.
+  it("refuses at step 3 once the owner's spend policy holds no room for the workload, before the handler runs", async () => {
+    const { ports, rec } = testPorts();
+    const asked: unknown[] = [];
+    let ran = 0;
+    ports.budget = {
+      ...ports.budget,
+      ownerRoom: async (args) => {
+        asked.push(args.owner);
+        return false;
+      },
+    };
+    const cap = plain({
+      handler: (async () => {
+        ran += 1;
+        return { firm: { id: "frm_01", name: "Northwind" } };
+      }) as (input: z.infer<z.ZodType>, ctx: InvocationContext) => Promise<unknown>,
+    });
+
+    await expect(createInvoker(ports)(cap, INPUT, testContext(), meta)).rejects.toMatchObject({ code: "spend_cap_reached" });
+    expect(asked).toEqual([{ budget_subject: "usr_alice", workload: "chat" }]);
+    expect(ran).toBe(0);
+    expect(rec.spend).toEqual([]);
+  });
+
+  it("runs the call when the owner's policy holds room", async () => {
+    const { ports, rec } = testPorts();
+    ports.budget = { ...ports.budget, ownerRoom: async () => true };
+
+    await createInvoker(ports)(plain(), INPUT, testContext(), meta);
+
+    expect(rec.spend).toHaveLength(1);
+  });
+});

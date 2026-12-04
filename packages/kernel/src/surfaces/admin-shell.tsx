@@ -3,7 +3,9 @@
  * (`kernel-header.tsx`) around each page, server-rendered. The header carries
  * the logo and `admin`, the pages this kernel serves as top tabs (Home,
  * Authorization, Displays, Audit log, Spend, Cloud agents, Kill switch), the
- * environment marker, the settings gear and Sign out. Every page loads the
+ * environment marker, the settings gear and Sign out. The model credentials
+ * page (`ADMIN_MODEL_CREDENTIALS_PATH`) is no top tab: the Settings page
+ * links to it. Every page loads the
  * design system's copy script (`DIAGNOSTIC_COPY_SCRIPT_PATH`), which makes
  * each `DiagnosticIdentifier` copy button work on a page React never hydrates
  * (`DSN-07`); Home and the audit log also load the live feed's script
@@ -72,12 +74,14 @@ export const ADMIN_AUDIT_PATH = "/admin/audit";
 export const ADMIN_AGENTS_PATH = "/admin/agents";
 /** The kill switch. */
 export const ADMIN_FREEZE_PATH = "/admin/kill-switch";
+/** The model provider credentials: their rotation and each app's last read. */
+export const ADMIN_MODEL_CREDENTIALS_PATH = "/admin/model-credentials";
 /** The settings page the header's gear opens (`settings-admin.ts`). */
 export const ADMIN_SETTINGS_PATH = "/admin/settings";
 /** The theme choice every kernel header posts to (`admin-theme.ts`); its home is `page-theme.ts`. */
 export { PAGE_THEME_PATH as ADMIN_THEME_PATH } from "./page-theme.js";
 
-export type AdminPage = "home" | "authorization" | "displays" | "audit" | "spend" | "agents" | "freeze" | "settings";
+export type AdminPage = "home" | "authorization" | "displays" | "audit" | "spend" | "agents" | "freeze" | "modelCredentials" | "settings";
 
 /** One top tab. */
 export interface AdminNavItem {
@@ -93,6 +97,7 @@ export interface AdminNavItem {
 export const OPTIONAL_ADMIN_PAGES: Readonly<Partial<Record<AdminPage, string>>> = {
   displays: "list_displays",
   agents: "list_cloud_agents",
+  modelCredentials: "list_model_credentials",
 };
 
 /** The optional admin pages a registry does not serve: their area's capability is not in it. */
@@ -133,6 +138,7 @@ export const ADMIN_RETURN_PATHS = [
   ADMIN_AUDIT_PATH,
   ADMIN_AGENTS_PATH,
   ADMIN_FREEZE_PATH,
+  ADMIN_MODEL_CREDENTIALS_PATH,
   ADMIN_SETTINGS_PATH,
 ] as const;
 
@@ -142,6 +148,7 @@ export type AdminReturnPath = (typeof ADMIN_RETURN_PATHS)[number];
 const OPTIONAL_PAGE_PATHS: Readonly<Partial<Record<AdminPage, AdminReturnPath>>> = {
   displays: ADMIN_DISPLAYS_PATH,
   agents: ADMIN_AGENTS_PATH,
+  modelCredentials: ADMIN_MODEL_CREDENTIALS_PATH,
 };
 
 /** A return target this kernel serves: one of `ADMIN_RETURN_PATHS`, never an unserved page's. With no `unserved` set, every optional page counts as served. */

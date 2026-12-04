@@ -291,17 +291,68 @@ describe("DATA-05a, a role granted budget_spend holds the same on budget_spend_m
 
   it("reports a split that copies the control-table grants from before budget_spend_micro, naming each role and grant it lacks", () => {
     const verdict = withoutMicro(() => false);
-    expect(kinds(verdict)).toEqual(["control_companion_missing", "control_companion_missing"]);
-    const [invocation, prune] = verdict.findings.map((finding) => finding.message);
+    expect(kinds(verdict)).toEqual(["control_companion_missing", "control_companion_missing", "control_companion_missing", "control_companion_missing"]);
+    const messages = verdict.findings.map((finding) => finding.message);
+    const [invocation, prune] = messages.filter((message) => message.includes(" is granted "));
+    // The drain's spend feed grants on the ledger went with them.
+    expect(messages.filter((message) => message.includes("example_outbox_drain holds UPDATE (delivered_at)"))).toHaveLength(2);
     expect(invocation).toContain("example_app_invocation is granted runtime.budget_spend and not SELECT, INSERT, UPDATE (amount) on runtime.budget_spend_micro");
     expect(prune).toContain("example_runtime_prune is granted runtime.budget_spend and not DELETE, SELECT (window_day) on runtime.budget_spend_micro");
     expectCites(invocation ?? "", "the companion finding", ["DATA-05a"]);
   });
 
   it("reports a column grant left off the companion, and passes once every grant is there", () => {
-    const verdict = withoutMicro((line) => !line.includes("UPDATE (amount)"));
+    const verdict = withoutMicro((line) => !line.includes(" UPDATE (amount") || !line.includes("example_app_invocation"));
     expect(verdict.findings.map((finding) => finding.message)).toEqual([expect.stringContaining("not UPDATE (amount) on runtime.budget_spend_micro")]);
     expect(withoutMicro(() => true).findings).toEqual([]);
+  });
+
+  // The bug: a split copied from before the spend feed passed, and on deploy a user's spend-capped call failed with permission denied and the drain reported no spend.
+  const editing = (edit: (line: string) => string | undefined) =>
+    checkRoleSplit({
+      roleSplit: { file: "role-split.sql", sql: ROLE_SPLIT.split("\n").flatMap((line) => edit(line) ?? []).join("\n") },
+      migrations: MIGRATIONS,
+      domains: DOMAINS,
+    });
+
+  it("reports a split missing the policy tables' grants, for the ledger's writer and the drain, one finding per grant (CAP-18d)", () => {
+    const verdict = editing((line) => (/runtime\.spend_policy_(cap|revision) TO/.test(line) && line.startsWith("GRANT") ? undefined : line));
+    expect(verdict.findings.map((finding) => finding.message.replace(/^role-split\.sql: /, "").replace(/, which runtime-pg.*$/, ""))).toEqual([
+      "the role example_app_invocation holds UPDATE (amount) on runtime.budget_spend_micro and not SELECT on runtime.spend_policy_cap",
+      "the role example_outbox_drain holds UPDATE (delivered_at) on runtime.audit_outbox and not SELECT on runtime.spend_policy_cap",
+      "the role example_outbox_drain holds UPDATE (delivered_at) on runtime.audit_outbox and not INSERT on runtime.spend_policy_cap",
+      "the role example_outbox_drain holds UPDATE (delivered_at) on runtime.audit_outbox and not DELETE on runtime.spend_policy_cap",
+      "the role example_outbox_drain holds UPDATE (delivered_at) on runtime.audit_outbox and not UPDATE (currency, amount) on runtime.spend_policy_cap",
+      "the role example_outbox_drain holds UPDATE (delivered_at) on runtime.audit_outbox and not SELECT on runtime.spend_policy_revision",
+      "the role example_outbox_drain holds UPDATE (delivered_at) on runtime.audit_outbox and not INSERT on runtime.spend_policy_revision",
+      "the role example_outbox_drain holds UPDATE (delivered_at) on runtime.audit_outbox and not UPDATE (revision, confirmed_revision, synced_at) on runtime.spend_policy_revision",
+    ]);
+    expect(kinds(verdict).every((kind) => kind === "control_companion_missing")).toBe(true);
+  });
+
+  // The bug: an app whose own migrations create the ledger, without the policy tables, passed a split missing the policy grants.
+  it("holds a ledger the app's own migrations create to the policy grants too (CAP-18d)", () => {
+    const verdict = checkRoleSplit({
+      roleSplit: { file: "role-split.sql", sql: ROLE_SPLIT.split("\n").filter((line) => !(/runtime\.spend_policy_(cap|revision) TO/.test(line) && line.startsWith("GRANT"))).join("\n") },
+      migrations: [...MIGRATIONS, { file: "9999_own_ledger.sql", sql: "CREATE TABLE runtime.budget_spend_micro (budget_key text PRIMARY KEY, amount bigint NOT NULL);" }],
+      domains: DOMAINS,
+    });
+    expect(verdict.findings.map((finding) => finding.message)).toContainEqual(
+      expect.stringContaining("holds UPDATE (amount) on runtime.budget_spend_micro and not SELECT on runtime.spend_policy_cap"),
+    );
+  });
+
+  it("reports the ledger's writer without the owner columns and the drain without its ledger grants (CAP-18d)", () => {
+    const verdict = editing((line) =>
+      line.includes("TO example_outbox_drain") && line.includes("runtime.budget_spend_micro")
+        ? undefined
+        : line.replace("UPDATE (amount, budget_subject, chat_amount, background_amount) ON TABLE runtime.budget_spend_micro", "UPDATE (amount, chat_amount) ON TABLE runtime.budget_spend_micro"),
+    );
+    expect(verdict.findings.map((finding) => finding.message.replace(/^role-split\.sql: /, "").replace(/, which runtime-pg.*$/, ""))).toEqual([
+      "the role example_app_invocation holds UPDATE (amount) on runtime.budget_spend_micro and not UPDATE (budget_subject, background_amount) on runtime.budget_spend_micro",
+      "the role example_outbox_drain holds UPDATE (delivered_at) on runtime.audit_outbox and not SELECT on runtime.budget_spend_micro",
+      "the role example_outbox_drain holds UPDATE (delivered_at) on runtime.audit_outbox and not UPDATE (reported_amount) on runtime.budget_spend_micro",
+    ]);
   });
 });
 

@@ -44,6 +44,12 @@ describe("the feed's quiet actions", () => {
     for (const read of ["kernel.list_frozen_capabilities", "kernel.list_service_principals", "kernel.list_signing_keys"]) {
       expect(FEED_QUIET_ACTIONS).toContain(read);
     }
+    // The model credentials page lists the credentials' versions on every view.
+    expect(FEED_QUIET_ACTIONS).toContain("kernel.list_model_credentials");
+  });
+
+  it("counts a model credential rotation as a change", () => {
+    expect(ADMIN_CHANGE_ACTIONS).toContain("kernel.rotate_model_credential");
   });
 
   it("counts every Authorization page write as a change, a role set there included", () => {

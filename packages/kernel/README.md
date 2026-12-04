@@ -31,14 +31,15 @@ This package holds the parts every kernel needs and no host changes:
 - **The kernel's capabilities.** The audit log's write and reads, grants,
   Authorization (every app's people, roles, invites and requests, removing all of a person's access, and the opt-in welcome and role-change alert email that `welcomeNotifications` and `roleChangeAlerts` turn on), web clients, displays,
   service principals, the kill switch, the signing keys' rotation, spend reports,
-  the spend policy, and an app's sign-out revoke, declared into the registry
+  the spend policy, an app's sign-out revoke, and the model provider
+  credentials' rotation, declared into the registry
   your kernel owns, beside its own. Displays, cloud agents, the agent
-  ledger, the inbox and mandates are optional areas (`contracts/scope.md`):
+  ledger, the inbox, mandates and model credentials are optional areas (`contracts/scope.md`):
   declare only those you use: an area's pages and admin navigation links are
   served only when it is declared.
 - **The HTTP surface and the admin pages.** The protocol routes, the consent
   and sign-out pages, and the admin home, the Authorization page with a page
-  per person, audit log, spend page and kill switch, named with your product and your apps.
+  per person, audit log, spend page, kill switch and model credentials page, named with your product and your apps.
 - **The whole kernel, assembled from your settings.** The runtime, the four
   modes your host runs (`serve`, and the `tick`, `audit-ops` and
   `partition-ahead` jobs your scheduler starts), the operator commands (the
@@ -145,7 +146,8 @@ The package reads no environment and names no host. Your kernel passes:
   many proxies sit in front of it (`trustedProxyHops`), and, where it has
   them, its pool warmth, listener and TLS, migration URL, database role names,
   ledger schema, identity provider's sign-in leg, registry, sign-in hook,
-  logger, cold-start app and first administrator. `serve` refuses to start
+  logger, cold-start app, first administrator and secret store
+  (`secretStore`, below). `serve` refuses to start
   without a sign-in leg. Each value is a function read when it is needed, so a
   job never reads the sign-in leg's client secret.
 - **Its identity provider** to `createSignIn`, such as
@@ -158,6 +160,29 @@ The package reads no environment and names no host. Your kernel passes:
   already name (`databaseRoles`). A new kernel takes the neutral defaults.
   An Entra kernel whose people are already keyed on `oid` alone passes
   `stableSubject: "object"` with its one tenant.
+
+**Model provider credentials.** A kernel administrator rotates a model
+provider key from the model credentials page, which the Settings page (the
+header's gear) links to, with no terminal session. Pass
+`secretStore: () => SecretStoreWriter` to `configureKernelComposition`: your
+adapter over the host's secret store lists each credential by name, label and
+vendor console link, and writes a new value under a name; it never reads a
+value back. It lists at most 64 credentials: a longer list is refused when
+the kernel's capabilities are declared, since the page shows every one it
+lists and REST could otherwise rotate one it never shows. The page lists each credential, its last rotation and each app's
+last read (on the current key or the previous one), and links to the
+vendor's console to mint the key; it never shows a value. A rotation takes the
+pasted value with a confirmation box, writes it to the store, records only the
+name, instant, person and version, and is audited with the value kept out of
+the row (`rotate_model_credential`, `restricted`). Only a person holding
+`kernel:model_credential.write` rotates; that scope is human-only and the
+admin role's. An app reads the key through `createModelCredentialReader` from
+`@yourfriendaaron/capability`, which re-reads after its TTL and at once after
+the provider refuses the key, so a rotation reaches it with no restart, and
+reports each read with `createKernelModelCredentialReport` under a service
+token holding `kernel:model_credential.report`, which the kernel folds into every
+app's committed service grant. With no `secretStore` the page
+lists nothing and a rotation answers `404`.
 
 Four choices are yours, off or at the package's value unless you pass them:
 

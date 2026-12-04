@@ -12,6 +12,7 @@ import type {
   InvocationMeta,
   Logger,
   ReportedSpend,
+  SpendOwner,
 } from "../src/index.js";
 // Via `./testing`, not the package root: the root does not export the mint, so no surface can assemble a context.
 import { buildAuthzContext, memoryKeyOf, memoryRuntimePorts } from "../src/testing.js";
@@ -35,7 +36,7 @@ export type HeldKey = MemoryHeldKey;
 export interface Recorder {
   rows: AuditEnvelope[];
   logs: Array<{ event: string; fields: Record<string, string | number | boolean> }>;
-  spend: Array<{ capability: string; principalSub: string; spend: ReportedSpend }>;
+  spend: Array<{ capability: string; principalSub: string; owner?: SpendOwner; spend: ReportedSpend }>;
   /** Every envelope the outbox took, with whether it was staged atomically. */
   staged: StagedRow[];
   /** Every unit the handle provider opened, in order, with how it ended. */

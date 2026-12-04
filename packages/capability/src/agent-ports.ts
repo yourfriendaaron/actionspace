@@ -310,7 +310,7 @@ export class OwnAccountOutwardRefused extends Forbidden {
 
 /** Thrown by a port client when the kernel cannot be reached or answers 5xx; callers fail closed. */
 export class KernelUnreachable extends Error {
-  constructor(readonly port: "envelope" | "model_spend" | "inbox" | "token", cause?: unknown) {
+  constructor(readonly port: "envelope" | "model_spend" | "inbox" | "token" | "model_credential", cause?: unknown) {
     super(`The kernel's ${port} endpoint cannot be reached.`, { cause });
     this.name = "KernelUnreachable";
   }

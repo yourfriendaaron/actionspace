@@ -15,7 +15,7 @@ import { declareKernelCapabilities } from "../src/capabilities/declare.js";
 import type { KernelAppDefinition } from "../src/identity/app-definition.js";
 import { createClientSecretMac } from "../src/protocol/client-secret-mac.js";
 import { resetKernelIdentity } from "../src/identity/policy.js";
-import { ADMIN_PAGE_SCOPES, KERNEL_AGENT_SPONSOR_SCOPES } from "../src/identity/scopes.js";
+import { ADMIN_PAGE_SCOPES, KERNEL_AGENT_SPONSOR_SCOPES, KERNEL_SCOPES } from "../src/identity/scopes.js";
 import { createKernelLogger } from "../src/log-events.js";
 import { signState } from "../src/protocol/oauth.js";
 import { configureKernelSurfaces, resetKernelSurfaces } from "../src/surfaces/config.js";
@@ -238,12 +238,13 @@ describe("an admin page's GET", () => {
 });
 
 describe("the settings page (as-lvpq.2)", () => {
-  it("puts You first, holding the theme choice, which returns to the page", async () => {
+  it("puts You first, holding the theme choice, which returns to the page, then the product's section linking to model credentials", async () => {
     const response = await get(apps(async () => adminContext(), invokeOk()).settings as Hono, "/admin/settings");
     expect(response.status).toBe(200);
     const html = await response.text();
     const headings = [...html.matchAll(/<h\d[^>]*>([^<]+)<\/h\d>/g)].map(([, text]) => text);
-    expect(headings).toEqual(["Settings", "You"]);
+    expect(headings).toEqual(["Settings", "You", "Fixture OS"]);
+    expect(html).toMatch(/<a[^>]*href="\/admin\/model-credentials"[^>]*>Model credentials<\/a>/);
     const main = html.slice(html.indexOf("<main"));
     const form = /<form[^>]*action="\/admin\/theme"[^>]*>(<input[^>]*>)/.exec(main);
     expect(form?.[0]).toContain('method="post"');
@@ -256,6 +257,37 @@ describe("the settings page (as-lvpq.2)", () => {
     expect(html).not.toContain('aria-current="page"');
     // A completed sign-in may return here.
     expect(ADMIN_RETURN_PATHS).toContain("/admin/settings");
+  });
+
+  it("leaves the product's section out for a person whose token holds neither model credential scope", async () => {
+    const reader = async () => {
+      const ctx = adminContext();
+      return { ...ctx, scopes: ctx.scopes.filter((scope) => !scope.startsWith("kernel:model_credential.")) } as AuthzContext;
+    };
+    const html = await (await get(apps(reader, invokeOk()).settings as Hono, "/admin/settings")).text();
+    expect([...html.matchAll(/<h\d[^>]*>([^<]+)<\/h\d>/g)].map(([, text]) => text)).toEqual(["Settings", "You"]);
+    expect(html).not.toContain('href="/admin/model-credentials"');
+  });
+
+  it("shows no link to a person who holds the write scope alone: the page's GET needs the read scope, so they would land on its 403", async () => {
+    const writer = async () => {
+      const ctx = adminContext();
+      const kept = ctx.scopes.filter((scope) => !scope.startsWith("kernel:model_credential."));
+      return { ...ctx, scopes: [...kept, KERNEL_SCOPES.MODEL_CREDENTIAL_WRITE] } as AuthzContext;
+    };
+    const response = await get(apps(writer, invokeOk()).settings as Hono, "/admin/settings");
+    expect(response.status).toBe(200);
+    const html = await response.text();
+    expect([...html.matchAll(/<h\d[^>]*>([^<]+)<\/h\d>/g)].map(([, text]) => text)).toEqual(["Settings", "You"]);
+    expect(html).not.toContain('href="/admin/model-credentials"');
+    // The read scope alone is what shows the link.
+    const readOnly = async () => {
+      const ctx = adminContext();
+      const kept = ctx.scopes.filter((scope) => !scope.startsWith("kernel:model_credential."));
+      return { ...ctx, scopes: [...kept, KERNEL_SCOPES.MODEL_CREDENTIAL_READ] } as AuthzContext;
+    };
+    const linked = await (await get(apps(readOnly, invokeOk()).settings as Hono, "/admin/settings")).text();
+    expect(linked).toMatch(/<a[^>]*href="\/admin\/model-credentials"[^>]*>Model credentials<\/a>/);
   });
 
   it("refuses a person without the admin grant exactly as admin home refuses them", async () => {

@@ -1,0 +1,48 @@
+{
+  "migrations": [
+    {
+      "package": "@yourfriendaaron/runtime-pg",
+      "files": [
+        "0010_budget_spend_feed_indexes.sql"
+      ]
+    }
+  ],
+  "steps": [
+    {
+      "when": "an app that uses runtime-pg's budget ledger",
+      "do": "Run runtime-pg migration 0010_budget_spend_feed_indexes.sql after 0009: a no-transaction file that builds, concurrently, two indexes on budget_spend_micro: a partial one the spend feed reads its moved rows by, and one on (budget_subject, window_day) that ownerRoom's per-owner read runs on. It needs no grant."
+    }
+  ],
+  "traps": [
+    {
+      "what": "drainAuditOutboxToKernel's runBudgetMs bounds the whole run, on the clock its now option gives: the spend feed starts no report, policy read or receipt past what the audit delivery left of it, and those wait for the next run. A run past its budget reports spend_stopped: true."
+    },
+    {
+      "what": "The spend feed re-sends only the reports a moved ledger row counts toward, not every report of its (capability, principal, day, currency), and marks a row only once each of those reports was recorded or refused for its content. A report refused for its content (400, 413, 422) logs spend_report_refused and the tuple's other reports are still sent. A tuple with an empty capability, principal or currency is refused locally (spend_report_refused with status 0) and never sent."
+    },
+    {
+      "what": "The kernel's report_budget_spend keeps the larger of the total it holds and the one reported for the same (app, capability, principal, owner, bucket, day, currency), so a stale total that lands late never lowers the record. A caller that relied on a report lowering a recorded total sees it unchanged."
+    },
+    {
+      "what": "A held effect the held-effect drain sends later books its reported spend for the person the cloud agent works for, as the background workload, as step 7b books the same call: it counts toward that person's background cap and shows under them in the kernel's spend record. An agent on its own account books no owner."
+    },
+    {
+      "what": "declareModelCredentialCapabilities refuses a secretStore whose credentials list holds more than 64 entries, when the kernel's capabilities are declared: the page lists every credential REST can rotate. A composition past the bound fails at start."
+    },
+    {
+      "what": "The kernel's Settings page links to the model credentials page only for a person holding kernel:model_credential.read, the scope that page's own read requires; the write scope alone shows no link."
+    },
+    {
+      "what": "createKernelModelCredentialReport writes one outbound_call_failed line (target kernel_model_credential) when the service token mint throws (reason token) and when the kernel refuses a report (reason refused, with its status and code), besides the fetch's own lines, so a reader that drops the rejection still leaves a line."
+    },
+    {
+      "what": "pruneBudgetSpend removes a day whether or not the spend feed has reported it: set the retention longer than the longest kernel outage the app tolerates."
+    },
+    {
+      "what": "The kernel refuses at boot an app's kernel parts that list machineScopes: [], that list kernel:spend_policy.read or kernel:spend_policy.receipt while spendPolicy is not true, or whose list plus the scopes the kernel adds to every app's grant passes 64 scopes or 4096 characters: drop the empty list, drop the policy scopes (an enrolled app holds them unlisted), or shorten the list."
+    },
+    {
+      "what": "checkRoleSplit holds a ledger an app's own migrations create to the spend feed's policy-table grants as well: a split that rendered runtime-pg's budget tables into the app's own migrations grants controlTableGrants' spend_policy_cap and spend_policy_revision lines too."
+    }
+  ]
+}

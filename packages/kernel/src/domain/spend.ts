@@ -27,7 +27,8 @@ export { createSpendReportStore, UNREPORTED } from "../db/runtime/budget-spend-r
 /**
  * An idempotent upsert on `(app, capability, principal, owner, bucket, UTC
  * day, currency)`: a redelivery rewrites the same cumulative total, a grown
- * total replaces it.
+ * total replaces it, and a smaller one (a stale report landing late) leaves
+ * the held total.
  */
 export async function recordSpendReport(
   store: SpendReportStore,

@@ -294,6 +294,30 @@ export const KERNEL_SCOPES = {
    * operator's command when no administrator is reachable; held by no app.
    */
   SIGNING_KEY_ROTATE: "kernel:signing_key.rotate",
+  /**
+   * Read the model provider credentials the kernel may rotate
+   * (`list_model_credentials`): each one's name, when it was last rotated and
+   * by whom, and when each app last read it. Never a value: the kernel holds
+   * none. Its own scope (`JWT-14`): seeing the rotation state is no reason to
+   * be able to rotate.
+   */
+  MODEL_CREDENTIAL_READ: "kernel:model_credential.read",
+  /**
+   * Write a new value for a model provider credential into the host's secret
+   * store (`rotate_model_credential`).
+   *
+   * SECURITY: human-only (`KERNEL_HUMAN_ONLY_SCOPES`) and refused to every
+   * service principal: a program that could set the key every app calls its
+   * model provider with could point them at its own account.
+   */
+  MODEL_CREDENTIAL_WRITE: "kernel:model_credential.write",
+  /**
+   * Report that the calling app read a model provider credential from the
+   * store (`record_model_credential_read`). Held by an app's service principal
+   * under its `kernel.service_app_binding`; the app comes from the binding,
+   * never from the caller. Absent from every ordinary ceiling.
+   */
+  MODEL_CREDENTIAL_REPORT: "kernel:model_credential.report",
 } as const;
 
 export type KernelScope = (typeof KERNEL_SCOPES)[keyof typeof KERNEL_SCOPES];
@@ -338,6 +362,7 @@ export const KERNEL_HUMAN_ONLY_SCOPES: readonly KernelScope[] = [
   KERNEL_SCOPES.DISPLAY_WRITE,
   KERNEL_SCOPES.DISPLAY_GRANT,
   KERNEL_SCOPES.INBOX_READ,
+  KERNEL_SCOPES.MODEL_CREDENTIAL_WRITE,
 ];
 
 /**
@@ -359,6 +384,9 @@ export const KERNEL_MACHINE_FORBIDDEN_SCOPES: readonly KernelScope[] = [
   // So are the signing keys: an app that could rotate them could cut every app off.
   KERNEL_SCOPES.SIGNING_KEY_READ,
   KERNEL_SCOPES.SIGNING_KEY_ROTATE,
+  // So are the model provider credentials: an app that could set one could point every app at another account.
+  KERNEL_SCOPES.MODEL_CREDENTIAL_READ,
+  KERNEL_SCOPES.MODEL_CREDENTIAL_WRITE,
 ];
 
 /**
@@ -381,8 +409,8 @@ export const KERNEL_ORDINARY_CEILING: readonly KernelScope[] = [
   KERNEL_SCOPES.PRINCIPAL_WRITE,
   // Human-only (`mintToken` refuses it on service tokens). The audit and
   // spend drains' writes, the freeze read, the spend-policy read and receipt
-  // scopes, the refresh-family revoke and the address read are service-held and deliberately
-  // absent.
+  // scopes, the model credential report, the refresh-family revoke and the
+  // address read are service-held and deliberately absent.
   KERNEL_SCOPES.SPEND_POLICY_WRITE,
   // In this ceiling only: an administrator may hold the view without the write.
   KERNEL_SCOPES.SPEND_POLICY_FULL_READ,
@@ -407,6 +435,9 @@ export const KERNEL_ORDINARY_CEILING: readonly KernelScope[] = [
   // The signing keys' state and an emergency rotation: an administrator's.
   KERNEL_SCOPES.SIGNING_KEY_READ,
   KERNEL_SCOPES.SIGNING_KEY_ROTATE,
+  // The model provider credentials' state and a rotation: an administrator's.
+  KERNEL_SCOPES.MODEL_CREDENTIAL_READ,
+  KERNEL_SCOPES.MODEL_CREDENTIAL_WRITE,
 ];
 
 /**
@@ -436,6 +467,9 @@ export const ADMIN_PAGE_SCOPES: readonly KernelScope[] = [
   // The kill switch page's signing keys: their state, and "Rotate now".
   KERNEL_SCOPES.SIGNING_KEY_READ,
   KERNEL_SCOPES.SIGNING_KEY_ROTATE,
+  // The model credentials page: their state, and a rotation.
+  KERNEL_SCOPES.MODEL_CREDENTIAL_READ,
+  KERNEL_SCOPES.MODEL_CREDENTIAL_WRITE,
 ];
 
 /** One role an app grants a display, as the display stores return it. */

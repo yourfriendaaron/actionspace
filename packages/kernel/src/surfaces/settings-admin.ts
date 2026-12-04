@@ -24,6 +24,7 @@ import type { AdminHomeDeps } from "./admin-home.js";
 import { ADMIN_SETTINGS_PATH, adminNav } from "./admin-shell.js";
 import type { HomePageRefusal } from "./home-page.js";
 import { settingsPage, settingsRefusalPage } from "./settings-page.js";
+import { KERNEL_SCOPES } from "../identity/scopes.js";
 import { adminPageHelpers, htmlResponse } from "./admin-page.js";
 
 /** Mounted before `mountRest`, beside the other admin pages. */
@@ -61,7 +62,10 @@ export function mountSettingsAdmin(app: Hono, deps: AdminHomeDeps): void {
       logFailure(err, correlationId);
       return refusedPage(c, { kind: "error", correlationId }, statusFor(err), correlationId);
     }
-    return htmlResponse(c, settingsPage(nav), 200, correlationId);
+    // The link only where the page is served and the person may open it: they hold the read scope the page's own GET requires. The write scope alone rotates over REST but opens no page, so it shows no link.
+    const modelCredentials =
+      deps.unservedPages?.has("modelCredentials") !== true && auth.ctx.scopes.includes(KERNEL_SCOPES.MODEL_CREDENTIAL_READ);
+    return htmlResponse(c, settingsPage(nav, modelCredentials), 200, correlationId);
   });
 }
 

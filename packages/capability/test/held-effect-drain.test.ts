@@ -18,7 +18,7 @@ import {
   createMemoryHeldEffectStore,
   heldEffectInboxLatestSeconds,
 } from "../src/index.js";
-import type { AdmissionRegistry, AgentLedger, BudgetLedger, EffectContext, EffectResult, EffectsPort, ExternalEffect, HeldEffect, HeldEffectDrainDeps, HeldEffectStore, ReportedSpend } from "../src/index.js";
+import type { AdmissionRegistry, AgentLedger, BudgetLedger, EffectContext, EffectResult, EffectsPort, ExternalEffect, HeldEffect, HeldEffectDrainDeps, HeldEffectStore, ReportedSpend, SpendOwner } from "../src/index.js";
 import { captureLogger, createMemoryEffects } from "../src/testing.js";
 import { AGENT_SUB, ENVELOPE_ID, REQUESTER_SUB, memoryEnvelope, memoryInbox } from "./agent-dispatch-helpers.js";
 
@@ -56,7 +56,7 @@ function setup(options: { send?: (effect: ExternalEffect, ctx: EffectContext) =>
   const envelope = memoryEnvelope();
   const inbox = memoryInbox();
   const logger = captureLogger();
-  const spend: { capability: string; principalSub: string; bucket?: string; spend: ReportedSpend }[] = [];
+  const spend: { capability: string; principalSub: string; bucket?: string; spend: ReportedSpend; owner?: SpendOwner }[] = [];
   const budget: BudgetLedger = {
     hasRoom: async () => true,
     record: async (args) => {
@@ -385,7 +385,7 @@ describe("the held-effect drain", () => {
     logger.expectEvent("held_effect_intent_missing", { held_id: "hld_01", provider: "mailer" });
   });
 
-  it("records an effect's reported spend in the owner bucket step 7b uses (CAP-18)", async () => {
+  it("records an effect's reported spend in the owner bucket step 7b uses, for the person the agent works for (CAP-18, CAP-18d)", async () => {
     const { store, spend, runAt } = setup({
       send: async (_effect, ctx) => {
         ctx.reportSpend({ currency: "USD", amount: "0.02" });
@@ -394,7 +394,13 @@ describe("the held-effect drain", () => {
     await store.hold(heldEffect());
     await runAt(5);
     expect(spend).toEqual([
-      { capability: "create_firm", principalSub: AGENT_SUB, bucket: `${AGENT_SUB}|${REQUESTER_SUB}`, spend: { currency: "USD", amount: "0.02" } },
+      {
+        capability: "create_firm",
+        principalSub: AGENT_SUB,
+        bucket: `${AGENT_SUB}|${REQUESTER_SUB}`,
+        spend: { currency: "USD", amount: "0.02" },
+        owner: { budget_subject: REQUESTER_SUB, workload: "background" },
+      },
     ]);
   });
 

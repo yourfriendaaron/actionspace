@@ -159,14 +159,16 @@ describe("the PostgreSQL role-split reference", () => {
       .filter((statement) => statement.startsWith("GRANT"))).toEqual(rendered);
   });
 
-  it("scopes the drain credential to the outbox alone", () => {
+  it("scopes the drain credential to the outbox and the spend feed's ledger and policy tables", () => {
     const drainLines = roles.split("\n").map((l) => l.trim())
       .filter((l) => l.startsWith("GRANT") && l.includes("example_outbox_drain"));
     expect(drainLines.length).toBeGreaterThan(0);
     for (const line of drainLines) {
       expect(line).not.toMatch(/invoices|purchase_orders|purchasing/);
-      // Every object grant it holds is the outbox; schema usage is permitted beside it.
-      if (line.includes("ON TABLE")) expect(line).toMatch(/runtime\.audit_outbox/);
+      // Every object grant it holds is the outbox or a spend-feed table (`CAP-18d`); schema usage is permitted beside it.
+      if (line.includes("ON TABLE")) expect(line).toMatch(/runtime\.(audit_outbox|budget_spend_micro|spend_policy_cap|spend_policy_revision) /);
+      // On the ledger it reads the totals and writes only the mark of what the kernel recorded.
+      if (line.includes("runtime.budget_spend_micro ")) expect(line).toMatch(/^GRANT (SELECT|UPDATE \(reported_amount\)) ON/);
     }
   });
 });

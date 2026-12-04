@@ -75,9 +75,10 @@ describe("the two-app reference", () => {
       ["ledger", "Ledger"],
     ]);
     expect(local.kernel.machineGrants).toEqual([
-      { app: "notes", scopes: ["notes:read"] },
+      // The kernel folds the spend feed's and the model credential report's scopes into each app's grant (CAP-18d).
+      { app: "notes", scopes: ["notes:read", "kernel:spend.write", "kernel:model_credential.report"] },
       { connector: "notes-connector", scopes: ["notes:read"] },
-      { app: "ledger", scopes: ["kernel:audit.write"] },
+      { app: "ledger", scopes: ["kernel:audit.write", "kernel:spend.write", "kernel:model_credential.report"] },
     ]);
     expect(local.manifest.clients.map((client) => client.redirect_uris[0])).toEqual([
       "https://notes.acme.localhost:4102/auth/callback",
@@ -104,7 +105,7 @@ describe("the two-app reference", () => {
     ]);
 
     const input = coldStart(root, "ledger", "local");
-    expect([input.app, input.redirectUris(), input.serviceScopes()]).toEqual(["ledger", ["https://ledger.acme.localhost:4103/auth/callback"], ["kernel:audit.write"]]);
+    expect([input.app, input.redirectUris(), input.serviceScopes()]).toEqual(["ledger", ["https://ledger.acme.localhost:4103/auth/callback"], ["kernel:audit.write", "kernel:spend.write", "kernel:model_credential.report"]]);
     expect(() => coldStart(root, "ledger", "production")).toThrow(/declared for production: notes/);
     expect(repositoryFindings()).toEqual([]);
   });

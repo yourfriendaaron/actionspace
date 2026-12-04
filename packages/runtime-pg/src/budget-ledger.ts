@@ -26,13 +26,32 @@
  * `hasRoom` reads and never reserves (the cost is known only afterwards), so
  * N concurrent calls that each passed it can overshoot the cap by up to N
  * costs. Bounding that needs an estimate, which `CAP-18` refuses.
+ *
+ * `record` also books the spend to its owner, the verified user it was for,
+ * in that user's `chat` or `background` share of the row, which the audit
+ * drain reports to the kernel's spend record (`forwardSpendToKernel`). A row
+ * keeps the first owner it was booked for; another owner's spend on it, and
+ * spend for no user, is the row's unallocated rest. `ownerRoom` holds a
+ * user's share for a workload to the cap the drain last stored for them from
+ * the kernel's spend policy; an app the policy does not enroll holds no cap,
+ * as its drain clears them, so every call has room.
  */
 
 import { reportedMicroUnits } from "@yourfriendaaron/capability";
-import type { BudgetLedger, BudgetKey, ReportedSpend, SpendCap } from "@yourfriendaaron/capability";
+import type { BudgetLedger, BudgetKey, ReportedSpend, SpendCap, SpendOwner } from "@yourfriendaaron/capability";
 import { assertTableName } from "./identifier.js";
 import type { RuntimePgConfig } from "./types.js";
-import { budgetSpendMicroTable, clockOf } from "./types.js";
+import { budgetSpendMicroTable, clockOf, spendPolicyTables } from "./types.js";
+
+/** An owner the kernel's spend record takes: a subject within its bound, and one of its two workloads. */
+function checkedOwner(owner: SpendOwner): SpendOwner {
+  const subjectFits = typeof owner.budget_subject === "string" && owner.budget_subject.length > 0 && owner.budget_subject.length <= 128;
+  if (!subjectFits || (owner.workload !== "chat" && owner.workload !== "background")) {
+    // The subject is not echoed: it is caller-supplied text.
+    throw new Error("runtime-pg: a spend owner is a subject of 1 to 128 characters and the workload chat or background (CAP-18).");
+  }
+  return owner;
+}
 
 /** `YYYY-MM-DD`. */
 export function utcDay(now: Date): string {
@@ -78,7 +97,32 @@ export function createPgBudgetLedger(config: RuntimePgConfig): BudgetLedger {
   const table = assertTableName(budgetSpendMicroTable(config.tables), "tables.budget_spend_micro");
   const clock = clockOf(config);
 
+  const ownerRoomOver = (cap: string) => async (args: { owner: SpendOwner }): Promise<boolean> => {
+    const owner = checkedOwner(args.owner);
+    const db = await config.client();
+    // The user's override for the workload, else the platform default (`*`),
+    // against what the user's rows booked for that workload today in its currency.
+    const found = await db.query(
+      `WITH cap AS (
+         SELECT currency, amount FROM ${cap}
+          WHERE workload = $2 AND subject IN ($1, '*')
+          ORDER BY subject = '*' LIMIT 1)
+       SELECT cap.amount::text AS cap,
+              COALESCE((SELECT SUM(CASE WHEN $2 = 'chat' THEN chat_amount ELSE background_amount END)
+                          FROM ${table}
+                         WHERE budget_subject = $1 AND window_day = $3::date AND currency = cap.currency), 0)::text AS spent
+         FROM cap`,
+      [owner.budget_subject, owner.workload, utcDay(clock())],
+    );
+    const row = found.rows[0];
+    if (row === undefined) return true;
+    return BigInt(String(row["spent"])) < BigInt(String(row["cap"]));
+  };
+
+  const ownerRoom = ownerRoomOver(assertTableName(spendPolicyTables(config.tables).cap, "tables.spend_policy_cap"));
+
   return {
+    ownerRoom,
     async hasRoom(args: { key: BudgetKey; principalSub: string; cap: SpendCap }): Promise<boolean> {
       const cap = capMicroUnits(args.cap.per_principal_per_day);
       const db = await config.client();
@@ -115,9 +159,11 @@ export function createPgBudgetLedger(config: RuntimePgConfig): BudgetLedger {
       capability: string;
       principalSub: string;
       bucket?: string;
+      owner?: SpendOwner;
       spend: ReportedSpend;
     }): Promise<void> {
       const amount = microUnits(args.spend.amount);
+      const owner = args.owner === undefined ? undefined : checkedOwner(args.owner);
       const db = await config.client();
       const day = utcDay(clock());
       // One statement, so the exact row and the whole-minor-unit row a previous
@@ -125,17 +171,29 @@ export function createPgBudgetLedger(config: RuntimePgConfig): BudgetLedger {
       // ceiling took, not the ceiling again, so a second report in the day does
       // not add the first one; the previous ceiling is the tuple's micro-units
       // before this report, and the increment is inside the micro upsert, so
-      // concurrent reports never lose one another.
+      // concurrent reports never lose one another. The owner's workload share
+      // grows with `amount`; a row keeps the first owner it was booked for, and
+      // another owner's spend on it stays unallocated rather than misattributed.
       await db.query(
         `WITH tuple_before AS (
            SELECT COALESCE(SUM(amount), 0)::bigint AS micro
              FROM ${table}
             WHERE capability = $1 AND principal_sub = $2 AND window_day = $4::date AND currency = $5),
          micro_row AS (
-           INSERT INTO ${table} AS spent (capability, principal_sub, bucket, window_day, currency, amount)
-           VALUES ($1, $2, $3, $4::date, $5, $6::bigint)
+           INSERT INTO ${table} AS spent
+             (capability, principal_sub, bucket, window_day, currency, amount, budget_subject, chat_amount, background_amount)
+           VALUES ($1, $2, $3, $4::date, $5, $6::bigint, $7::text,
+                   CASE WHEN $8::text = 'chat' THEN $6::bigint ELSE 0 END,
+                   CASE WHEN $8::text = 'background' THEN $6::bigint ELSE 0 END)
            ON CONFLICT (capability, principal_sub, bucket, window_day, currency)
-           DO UPDATE SET amount = spent.amount + EXCLUDED.amount
+           DO UPDATE SET amount = spent.amount + EXCLUDED.amount,
+                         budget_subject = COALESCE(spent.budget_subject, EXCLUDED.budget_subject),
+                         chat_amount = spent.chat_amount + CASE
+                           WHEN COALESCE(spent.budget_subject, EXCLUDED.budget_subject) = EXCLUDED.budget_subject
+                           THEN EXCLUDED.chat_amount ELSE 0 END,
+                         background_amount = spent.background_amount + CASE
+                           WHEN COALESCE(spent.budget_subject, EXCLUDED.budget_subject) = EXCLUDED.budget_subject
+                           THEN EXCLUDED.background_amount ELSE 0 END
            RETURNING 1),
          whole_row AS (
            INSERT INTO ${legacy} AS whole (capability, principal_sub, window_day, currency, amount)
@@ -146,7 +204,16 @@ export function createPgBudgetLedger(config: RuntimePgConfig): BudgetLedger {
              - CEIL((SELECT micro FROM tuple_before)::numeric / 1000000)::bigint
            RETURNING 1)
          SELECT 1`,
-        [args.capability, args.principalSub, args.bucket ?? args.principalSub, day, args.spend.currency, amount.toString()],
+        [
+          args.capability,
+          args.principalSub,
+          args.bucket ?? args.principalSub,
+          day,
+          args.spend.currency,
+          amount.toString(),
+          owner?.budget_subject ?? null,
+          owner?.workload ?? null,
+        ],
       );
     },
   };
@@ -156,6 +223,12 @@ export function createPgBudgetLedger(config: RuntimePgConfig): BudgetLedger {
  * How long spend rows stay: the last `retain_days` UTC days (today included),
  * or every day from the UTC date `retain_months` calendar months before now
  * on (that date included; a month end clamps to the target month's last day).
+ *
+ * The bound is by day alone: `pruneBudgetSpend` does not ask whether the
+ * spend feed (`spend-feed.ts`) has reported a day before deleting it. So the
+ * retention must exceed the longest kernel outage the app tolerates, or a day
+ * the feed could not report in time is removed unreported and its spend never
+ * reaches the kernel.
  */
 export type BudgetSpendRetention = { retain_days: number } | { retain_months: number };
 
@@ -189,6 +262,11 @@ function oldestDayKept(now: Date, retention: BudgetSpendRetention): string {
 /**
  * Deletes every day before the oldest `retention` keeps, from both spend
  * tables; a row on that day survives. Returns rows removed.
+ *
+ * A day is removed whether or not the spend feed has reported it
+ * (`BudgetSpendRetention`): a day whose report was still owed when it passed
+ * the retention is lost unreported, so the retention must exceed the longest
+ * kernel outage the app tolerates.
  */
 export async function pruneBudgetSpend(
   config: Pick<RuntimePgConfig, "client" | "now"> & {

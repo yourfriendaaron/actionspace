@@ -122,5 +122,5 @@ for adopters.
 | Tier | Kernel areas | Packages |
 | --- | --- | --- |
 | core | `audit`, `authorization`, `clients`, `freeze`, `grants`, `principals`, `sessions`, `signing-keys`, `spend`, `spend-policy` | `capability`, `kernel`, `runtime-pg`, `conformance`, `contracts`, `design-system`, `dev-stack` |
-| optional | `displays`, `agents`, `agent-ledger`, `mandates`, `inbox` | `agent-runtime` |
+| optional | `displays`, `agents`, `agent-ledger`, `mandates`, `inbox`, `model-credentials` | `agent-runtime` |
 | internal | none | `kernel-fixture` |
