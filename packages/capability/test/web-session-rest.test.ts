@@ -18,7 +18,7 @@ const ORIGIN = "https://app.test";
 const SESSION = "__Host-demo_session";
 const API = { accept: "application/json", "sec-fetch-dest": "empty" };
 
-function app() {
+function app(declared: readonly string[] = ["crm:read"], renews = false) {
   const now = (): number => Date.parse("2026-11-06T09:00:00Z");
   const fake = fakeKernelOAuth({ now });
   const log = captureLogger();
@@ -26,8 +26,9 @@ function app() {
     app: "demo",
     origin: ORIGIN,
     redirectUri: `${ORIGIN}/auth/callback`,
-    kernel: { dialUrl: fake.dialUrl, clientId: fake.clientId, clientSecret: fake.clientSecret, resource: fake.resource, scopes: ["crm:read"] },
+    kernel: { dialUrl: fake.dialUrl, clientId: fake.clientId, clientSecret: fake.clientSecret, resource: fake.resource, scopes: declared },
     key: randomBytes(32),
+    ...(renews ? { scopeRenewal: { verify: (token: string) => fake.verify(token) } } : {}),
     logger: log,
     fetch: fake.fetch,
     now,
@@ -55,8 +56,37 @@ function app() {
     newRequestId: () => "req_01",
     build: { stamp: "test_build" },
   });
-  return { hono, log };
+  return { hono, log, fake };
 }
+
+describe("a REST address opened as a page by a person lacking a declared scope", () => {
+  it("goes to the kernel once, then is answered by its route", async () => {
+    const { hono, fake } = app(["crm:read", "crm:export"], true);
+    const jar = new Map<string, string>();
+    const open = async (path: string) => {
+      const cookie = [...jar].map(([name, value]) => `${name}=${value}`).join("; ");
+      const answer = await hono.request(`${ORIGIN}${path}`, { headers: { accept: "text/html", "sec-fetch-dest": "document", cookie } });
+      for (const line of answer.headers.getSetCookie()) {
+        const [pair = ""] = line.split(";");
+        jar.set(pair.slice(0, pair.indexOf("=")), pair.slice(pair.indexOf("=") + 1));
+      }
+      return answer;
+    };
+    const authorize = new URL((await open("/auth/login")).headers.get("location") ?? "");
+    authorize.searchParams.set("scope", "crm:read");
+    const back = new URL(fake.approve(authorize.toString()));
+    await open(`${back.pathname}${back.search}`);
+    // The scope was declared after that sign-in, so no mark names it.
+    jar.delete("__Host-demo_scopes");
+
+    const first = await open("/v1/firms?name=Acme");
+    expect([first.status, first.headers.get("location")]).toEqual([302, "/auth/login?return_to=%2Fv1%2Ffirms%3Fname%3DAcme&renew=1"]);
+    expect(await first.text()).toBe("");
+    const second = await open("/v1/firms?name=Acme");
+    expect(second.status).toBe(200);
+    expect(second.headers.get("content-type")).toContain("application/json");
+  });
+});
 
 describe("a refused session under mountRest", () => {
   it("answers with the correlation id of the kit's auth_failed line when the client sent none", async () => {

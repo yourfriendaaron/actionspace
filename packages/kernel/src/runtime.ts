@@ -237,13 +237,15 @@ export interface SessionEndSinkDeps {
 /**
  * The sink a sign-out's session end lands through (`AUD-03`): one
  * `kernel.end_session` row, in its own transaction, for the subject the
- * verified session cookie named.
+ * verified session cookie or revoked family named; `kernel.renew_session`
+ * when a scope renewal ended the family.
  */
 export function createSessionEndSink(
   deps: SessionEndSinkDeps,
-): (subject: string, correlationId?: string) => Promise<void> {
-  return async (subject: string, correlationId?: string): Promise<void> => {
+): (subject: string, correlationId?: string, kind?: "signed_out" | "renewed") => Promise<void> {
+  return async (subject, correlationId, kind = "signed_out"): Promise<void> => {
     const envelope = sessionEndEnvelope({
+      kind,
       id: prefixedId("aud"),
       ts: deps.now().toISOString(),
       app: deps.app,

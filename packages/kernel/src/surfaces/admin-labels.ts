@@ -26,6 +26,7 @@ const ACTIONS: Readonly<Record<string, Phrase>> = {
   // The kernel: sign-in, access, clients and principals.
   "kernel.refuse_sign_in": ["signed in", "sign in"],
   "kernel.end_session": ["signed out", "sign out"],
+  "kernel.renew_session": ["renewed an app session", "renew an app session"],
   "kernel.revoke_refresh_family": ["ended a session at sign-out", "end a session at sign-out"],
   "kernel.read_user_addresses": ["looked up people's addresses to notify them", "look up people's addresses to notify them"],
   "kernel.read_app_roles": ["read people's roles on an app", "read people's roles on an app"],

@@ -111,8 +111,8 @@ export interface ProtocolSurfaceDeps {
   now?: () => Date;
   /** Absent, the surface builds the kernel's catalogued logger, so a refusal is never unlogged. */
   logger?: Logger;
-  /** Records a sign-out's session end (`kernel.end_session`); absent, sign-out writes no row. */
-  onSessionEnded?: (subject: string, correlationId?: string) => Promise<void>;
+  /** Records a sign-out's session end (`kernel.end_session`), or a family a scope renewal ended (`kernel.renew_session`); absent, neither writes a row. */
+  onSessionEnded?: (subject: string, correlationId?: string, kind?: "signed_out" | "renewed") => Promise<void>;
   /**
    * Records a code issued from the GET under a covering stored approval
    * (`kernel.renew_consent`); absent, the GET always shows the consent page.

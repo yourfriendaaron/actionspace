@@ -673,7 +673,7 @@ describe("/revoke's server half of sign-out", () => {
       clientSecret: SECRET,
       refreshToken,
     }));
-    expect(revoked).toEqual({ subject: SUBJECT, clientId: ORDINARY.id });
+    expect(revoked).toEqual({ subject: SUBJECT, clientId: ORDINARY.id, renewed: false });
     const refused = await refusedWith(refreshTokenGrant(deps, tokenRequest({
       grantType: "refresh_token",
       clientId: ORDINARY.id,

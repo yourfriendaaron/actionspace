@@ -155,6 +155,8 @@ function validateConditionalFields(envelope: AuditEnvelope): void {
  *   sign-in at the same point, for the same reason.
  * - `kernel.end_session`: a sign-out is authenticated by the kernel's session
  *   cookie it ends, which is not a kernel token, so no token id exists.
+ * - `kernel.renew_session`: a family a scope renewal ended is named by the
+ *   refresh token its app presented at `/revoke`, which carries no token id.
  * - `kernel.renew_consent`: a code issued from `GET /authorize` under a
  *   covering stored approval is authenticated by the session cookie, before
  *   any kernel token for it exists.
@@ -175,6 +177,7 @@ const PRE_AUTH_ACTIONS: ReadonlySet<string> = new Set([
   "kernel.redeem_invite",
   "kernel.automatic_grant",
   "kernel.end_session",
+  "kernel.renew_session",
   "kernel.renew_consent",
   "kernel.submit_consent",
   "kernel.fetch_client_metadata",

@@ -15,7 +15,7 @@ import { issueAuthorizationCode, validateAuthorizationRequest } from "../src/pro
 import type { AuthorizationRequest } from "../src/protocol/authorize.js";
 import { ClientMetadataThrottled } from "../src/protocol/client-metadata.js";
 import type { ClientMetadataResolver } from "../src/protocol/client-metadata.js";
-import { hashClientSecret, newPkcePair } from "../src/protocol/oauth.js";
+import { hashClientSecret, newPkcePair, sha256Hex } from "../src/protocol/oauth.js";
 import { authorizationCodeGrant } from "../src/protocol/token.js";
 import { ACCOUNT_STANDING_RETRY_AFTER_SECONDS } from "../src/protocol/token-issue.js";
 import type { TokenDeps, TokenRequest } from "../src/protocol/token.js";
@@ -49,7 +49,7 @@ let logged: Record<string, unknown>[];
 
 function surface(
   token: TokenDeps = tokenDeps,
-  onSessionEnded: (subject: string, correlationId?: string) => Promise<void> = async (
+  onSessionEnded: NonNullable<ProtocolSurfaceDeps["onSessionEnded"]> = async (
     subject: string,
     correlationId?: string,
   ) => {
@@ -150,6 +150,42 @@ describe("POST /revoke", () => {
     );
     expect(refresh.status).toBe(400);
     expect(((await refresh.json()) as Record<string, unknown>)["error"]).toBe("invalid_grant");
+  });
+
+  it.each([
+    ["renewed", true],
+    ["anything-else", false],
+  ])("a revoke carrying revocation_reason=%s ends the family and is recorded as a renewal: %s", async (reason, renewed) => {
+    const refreshToken = await refreshTokenFor();
+    const calls: unknown[] = [];
+    const app = surface(tokenDeps, async (subject, _correlationId, kind) => {
+      calls.push([subject, kind]);
+    });
+    const answer = await post(app, "/revoke", { token: refreshToken, revocation_reason: reason }, { authorization: basic(NOTES.id) });
+    expect(answer.status).toBe(200);
+    expect(calls).toEqual([[SUBJECT, renewed ? "renewed" : "signed_out"]]);
+    const row = await stores.refreshTokens.findByHash(sha256Hex(refreshToken));
+    expect(row?.revokedReason).toBe(renewed ? "renewed" : "logout");
+    const refresh = await post(
+      app,
+      "/token",
+      { grant_type: "refresh_token", refresh_token: refreshToken, resource: APP_AUDIENCE },
+      { authorization: basic(NOTES.id) },
+    );
+    expect(refresh.status).toBe(400);
+  });
+
+  it("a client that holds no secret cannot call its revoke a renewal: it is recorded as a sign-out", async () => {
+    const refreshToken = await refreshTokenFor();
+    const calls: unknown[] = [];
+    const clients = { ...stores.clients, findById: async () => ({ ...NOTES, clientSecretHash: undefined }) };
+    const app = surface({ ...tokenDeps, clients } as TokenDeps, async (subject, _correlationId, kind) => {
+      calls.push([subject, kind]);
+    });
+    const answer = await post(app, "/revoke", { client_id: NOTES.id, token: refreshToken, revocation_reason: "renewed" });
+    expect(answer.status).toBe(200);
+    expect(calls).toEqual([[SUBJECT, "signed_out"]]);
+    expect((await stores.refreshTokens.findByHash(sha256Hex(refreshToken)))?.revokedReason).toBe("logout");
   });
 
   it("answers 200 with the family revoked when the audit write fails, logging one line", async () => {
