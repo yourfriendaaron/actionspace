@@ -20,7 +20,9 @@
  * - An app enrolled in the spend policy (`spendPolicy`) also reads its
  *   snapshot, stores a newer revision as the caps `ownerRoom` enforces, and
  *   then confirms the stored revision with a receipt, once: never one the
- *   kernel already holds, never one ahead of what it served.
+ *   kernel already holds, never one ahead of what it served. An app not
+ *   enrolled reads nothing and clears any caps a past enrollment stored, so
+ *   the ledger enforces a policy only while the drain syncs one.
  * - Nothing here throws into the audit drain or the app's capping: a failure
  *   is logged and the totals wait for the next run.
  *
@@ -241,6 +243,22 @@ const snapshotRow = (value: unknown): value is { bucket: string; currency: strin
   return typeof row["bucket"] === "string" && typeof row["currency"] === "string" && typeof row["amount"] === "string";
 };
 
+/**
+ * An app not enrolled holds no caps: a past enrollment's are removed and its
+ * revision reset, so a later enrollment stores whatever revision it is served.
+ * One statement, and a no-op once clear.
+ */
+async function clearSpendPolicy(options: SpendFeedOptions, db: Queryable): Promise<void> {
+  const names = spendPolicyTables(options.tables ?? RUNTIME_PG_TABLES);
+  const capTable = assertTableName(names.cap, "tables.spend_policy_cap");
+  const revisionTable = assertTableName(names.revision, "tables.spend_policy_revision");
+  await db.query(
+    `WITH gone AS (DELETE FROM ${capTable} RETURNING 1)
+     UPDATE ${revisionTable} SET revision = 0, confirmed_revision = NULL
+      WHERE singleton AND (revision > 0 OR confirmed_revision IS NOT NULL OR EXISTS (SELECT 1 FROM gone))`,
+  );
+}
+
 /** The enrolled app's policy: a newer revision stored as its caps, then the stored revision confirmed once. */
 async function syncSpendPolicy(
   options: SpendFeedOptions,
@@ -367,6 +385,8 @@ export async function forwardSpendToKernel(options: SpendFeedOptions): Promise<S
       const policy = await syncSpendPolicy(options, db);
       if (policy.revision !== undefined) report.spend_policy_revision = policy.revision;
       if (policy.confirmed !== undefined) report.spend_policy_confirmed = policy.confirmed;
+    } else {
+      await clearSpendPolicy(options, db);
     }
   } catch (err) {
     // The audit drain's delivery and the app's capping stand; the totals are re-sent next run.

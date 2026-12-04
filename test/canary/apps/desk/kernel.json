@@ -2,5 +2,5 @@
   "scopes": ["desk:notes.read", "desk:notes.write", "desk:notes.erase", "desk:tone.learn"],
   "ordinaryCeiling": ["desk:notes.read", "desk:notes.write", "desk:notes.erase", "desk:tone.learn"],
   "roles": [{ "name": "desk.user", "label": "desk access" }],
-  "machineScopes": ["kernel:audit.write", "kernel:spend.write"]
+  "machineScopes": ["kernel:audit.write"]
 }

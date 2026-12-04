@@ -318,7 +318,8 @@ external-text read is `templates/capability-example.ts`.
     The audit drain reports each moved day total to `report_budget_spend`
     as cumulative minor units, per owner and workload, the rest
     `unallocated`; a failed report is resent on the next run and never
-    fails the drain. An app the kernel enrolls in the spend policy reads
+    fails the drain. The kernel commits the scope each report needs to
+    every app's service principal, so no app lists it. An app the kernel enrolls in the spend policy reads
     its snapshot on that run, enforces it at step 3 as each owner's
     workload cap, and confirms the revision it stores.
 19. `CAP-19` · **A capability that touches a visibility-bearing resource

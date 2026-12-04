@@ -295,14 +295,12 @@ function fakeKernel(options: {
 function feed() {
   const db = createLocalDb();
   const clock = testClock(NOW);
-  const make = (spendPolicy?: boolean) =>
-    createPgBudgetLedger({
-      client: async () => db.runtime.client,
-      handleOf: () => db.runtime.client,
-      tables: TABLES,
-      now: clock.now,
-      ...(spendPolicy === undefined ? {} : { spendPolicy }),
-    });
+  const ledger = createPgBudgetLedger({
+    client: async () => db.runtime.client,
+    handleOf: () => db.runtime.client,
+    tables: TABLES,
+    now: clock.now,
+  });
   const drain = (kernel: { fetch: typeof globalThis.fetch }, extra: { spendPolicy?: boolean; logger?: ReturnType<typeof captureLogger> } = {}) =>
     drainAuditOutboxToKernel({
       client: async () => db.as(LIVE_ROLES.drain).client,
@@ -314,7 +312,7 @@ function feed() {
       ...(extra.spendPolicy === undefined ? {} : { spendPolicy: extra.spendPolicy }),
       fetch: kernel.fetch,
     });
-  return { db, clock, ledger: make(), enrolledLedger: make(true), drain };
+  return { db, clock, ledger, drain };
 }
 
 const byJson = (rows: unknown[]) => [...rows].map((row) => JSON.stringify(row)).sort().map((row) => JSON.parse(row) as unknown);
@@ -432,7 +430,7 @@ describe("CAP-18, an enrolled app's spend policy", () => {
   });
 
   it("stores the snapshot as the caps it enforces and confirms the revision once", async () => {
-    const { enrolledLedger, drain } = feed();
+    const { ledger, drain } = feed();
     const kernel = fakeKernel({ policy: policy(2, "0.05") });
 
     await expect(drain(kernel, { spendPolicy: true })).resolves.toMatchObject({ spend_policy_revision: 2, spend_policy_confirmed: true });
@@ -440,13 +438,13 @@ describe("CAP-18, an enrolled app's spend policy", () => {
 
     // $0.05 is five cents: a chat call has room until five cents are booked.
     const chat = { budget_subject: ALICE, workload: "chat" as const };
-    expect(await enrolledLedger.ownerRoom?.({ owner: chat })).toBe(true);
-    await enrolledLedger.record({ capability: "draft_reply", principalSub: ALICE, owner: chat, spend: { currency: "USD", amount: "4.999999" } });
-    expect(await enrolledLedger.ownerRoom?.({ owner: chat })).toBe(true);
-    await enrolledLedger.record({ capability: "draft_reply", principalSub: ALICE, owner: chat, spend: { currency: "USD", amount: "0.000001" } });
-    expect(await enrolledLedger.ownerRoom?.({ owner: chat })).toBe(false);
+    expect(await ledger.ownerRoom?.({ owner: chat })).toBe(true);
+    await ledger.record({ capability: "draft_reply", principalSub: ALICE, owner: chat, spend: { currency: "USD", amount: "4.999999" } });
+    expect(await ledger.ownerRoom?.({ owner: chat })).toBe(true);
+    await ledger.record({ capability: "draft_reply", principalSub: ALICE, owner: chat, spend: { currency: "USD", amount: "0.000001" } });
+    expect(await ledger.ownerRoom?.({ owner: chat })).toBe(false);
     // The background cap is its own.
-    expect(await enrolledLedger.ownerRoom?.({ owner: { budget_subject: ALICE, workload: "background" } })).toBe(true);
+    expect(await ledger.ownerRoom?.({ owner: { budget_subject: ALICE, workload: "background" } })).toBe(true);
 
     const again = fakeKernel({ policy: policy(2, "0.05") });
     await drain(again, { spendPolicy: true });
@@ -454,30 +452,30 @@ describe("CAP-18, an enrolled app's spend policy", () => {
   });
 
   it("applies a user's override before the default", async () => {
-    const { enrolledLedger, drain } = feed();
+    const { ledger, drain } = feed();
     await drain(
       fakeKernel({ policy: { ...policy(1, "5.00"), overrides: [{ subject: ALICE, bucket: "chat", currency: "USD", amount: "0", revision: 1 }] } }),
       { spendPolicy: true },
     );
 
-    expect(await enrolledLedger.ownerRoom?.({ owner: { budget_subject: ALICE, workload: "chat" } })).toBe(false);
-    expect(await enrolledLedger.ownerRoom?.({ owner: { budget_subject: "usr_01JB0B00000000000000000000", workload: "chat" } })).toBe(true);
+    expect(await ledger.ownerRoom?.({ owner: { budget_subject: ALICE, workload: "chat" } })).toBe(false);
+    expect(await ledger.ownerRoom?.({ owner: { budget_subject: "usr_01JB0B00000000000000000000", workload: "chat" } })).toBe(true);
   });
 
   it("picks up a newer revision on the next read and confirms it", async () => {
-    const { enrolledLedger, drain } = feed();
+    const { ledger, drain } = feed();
     const kernel = fakeKernel({ policy: policy(2, "5.00") });
     await drain(kernel, { spendPolicy: true });
     const chat = { budget_subject: ALICE, workload: "chat" as const };
-    await enrolledLedger.record({ capability: "draft_reply", principalSub: ALICE, owner: chat, spend: { currency: "USD", amount: 10 } });
-    expect(await enrolledLedger.ownerRoom?.({ owner: chat })).toBe(true);
+    await ledger.record({ capability: "draft_reply", principalSub: ALICE, owner: chat, spend: { currency: "USD", amount: 10 } });
+    expect(await ledger.ownerRoom?.({ owner: chat })).toBe(true);
 
     const newer = fakeKernel({ policy: policy(3, "0.10") });
     newer.receipts.push(2);
     await expect(drain(newer, { spendPolicy: true })).resolves.toMatchObject({ spend_policy_revision: 3, spend_policy_confirmed: true });
 
     expect(newer.receipts).toEqual([2, 3]);
-    expect(await enrolledLedger.ownerRoom?.({ owner: chat })).toBe(false);
+    expect(await ledger.ownerRoom?.({ owner: chat })).toBe(false);
   });
 
   it("never sends a receipt the kernel already holds", async () => {
@@ -515,13 +513,30 @@ describe("CAP-18, an enrolled app's spend policy", () => {
 
   it("makes no policy read and sends no receipt for an app that is not enrolled, and its ledger enforces no policy", async () => {
     const { ledger, drain } = feed();
-    await ledger.record({ capability: "draft_reply", principalSub: ALICE, owner: { budget_subject: ALICE, workload: "chat" }, spend: { currency: "USD", amount: 1 } });
+    const chat = { budget_subject: ALICE, workload: "chat" as const };
+    await ledger.record({ capability: "draft_reply", principalSub: ALICE, owner: chat, spend: { currency: "USD", amount: 1 } });
     const kernel = fakeKernel({ policy: policy(1, "0") });
 
     const report = await drain(kernel);
 
     expect(kernel.calls.map((call) => call.path)).toEqual(["/v1/spend/reports"]);
     expect(report).not.toHaveProperty("spend_policy_revision");
-    expect(ledger.ownerRoom).toBeUndefined();
+    expect(await ledger.ownerRoom?.({ owner: chat })).toBe(true);
+  });
+
+  // The bug: an app the composition stopped enrolling kept enforcing the caps it last stored, refusing its users' calls under a policy the kernel no longer applies to it.
+  it("clears the stored caps and revision once the app is no longer enrolled, so its ledger enforces nothing", async () => {
+    const { db, ledger, drain } = feed();
+    const chat = { budget_subject: ALICE, workload: "chat" as const };
+    await drain(fakeKernel({ policy: policy(3, "0") }), { spendPolicy: true });
+    expect(await ledger.ownerRoom?.({ owner: chat })).toBe(false);
+
+    const kernel = fakeKernel({ policy: policy(3, "0") });
+    await drain(kernel);
+
+    expect(kernel.calls.map((call) => call.path)).not.toContain("/v1/spend/policy/snapshot");
+    expect(await ledger.ownerRoom?.({ owner: chat })).toBe(true);
+    const { rows } = await db.as(LIVE_ROLES.drain).client.query("SELECT revision, confirmed_revision FROM runtime.spend_policy_revision");
+    expect(rows).toEqual([{ revision: 0, confirmed_revision: null }]);
   });
 });

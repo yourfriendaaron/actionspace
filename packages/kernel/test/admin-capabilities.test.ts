@@ -18,6 +18,7 @@ import { buildAuthzContext, captureLogger, memoryRuntimePorts } from "@yourfrien
 import { Hono } from "hono";
 import { afterEach, describe, expect, it } from "vitest";
 import { declareKernelCapabilities } from "../src/capabilities/declare.js";
+import { declaredKernelApps } from "../src/declared-apps.js";
 import type { SqlClient } from "../src/db-client.js";
 import { resetKernelIdentity } from "../src/identity/policy.js";
 import { KERNEL_SCOPES } from "../src/identity/scopes.js";
@@ -933,6 +934,21 @@ describe("report_budget_spend holds the report's app to the writer's binding", (
     await expect(
       invoke(capability(registry, "report_budget_spend"), { report: unnamed }, drain(), META),
     ).resolves.toEqual({ outcome: "recorded" });
+    expect(db.spendReports).toEqual([{ app: "notes", capability: "notes.write_note", amount: "1.50" }]);
+  });
+
+  // The bug: an app whose kernel parts listed only kernel:audit.write had every spend report refused, so its spend never reached the kernel.
+  it("records the spend of an app whose kernel parts list only kernel:audit.write, under the grant the kernel commits for it", async () => {
+    const { registry, db, invoke } = harness();
+    const notes = { name: "notes", kind: "app" as const, label: "Notes", local: { port: 3002 }, production: { origin: "https://notes.acme.example", deploy: true } };
+    const [grant] = declaredKernelApps([notes], () => ({ scopes: ["notes:read"], roles: [{ name: "notes.member", label: "notes access" }], machineScopes: ["kernel:audit.write"] }), { environment: "local" }).machineGrants;
+    const service = context({
+      scopes: [...(grant?.scopes ?? [])],
+      principal: { sub: SERVICE, type: "service" },
+      acting_for: { sub: SERVICE, type: "service" },
+    });
+    const { app: _named, ...unnamed } = report("notes");
+    await expect(invoke(capability(registry, "report_budget_spend"), { report: unnamed }, service, META)).resolves.toEqual({ outcome: "recorded" });
     expect(db.spendReports).toEqual([{ app: "notes", capability: "notes.write_note", amount: "1.50" }]);
   });
 

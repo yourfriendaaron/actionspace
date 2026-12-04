@@ -31,9 +31,10 @@
  * in that user's `chat` or `background` share of the row, which the audit
  * drain reports to the kernel's spend record (`forwardSpendToKernel`). A row
  * keeps the first owner it was booked for; another owner's spend on it, and
- * spend for no user, is the row's unallocated rest. An app enrolled in the
- * kernel's spend policy (`spendPolicy`) also gets `ownerRoom`, which holds a
- * user's share for a workload to the cap the drain last stored for them.
+ * spend for no user, is the row's unallocated rest. `ownerRoom` holds a
+ * user's share for a workload to the cap the drain last stored for them from
+ * the kernel's spend policy; an app the policy does not enroll holds no cap,
+ * as its drain clears them, so every call has room.
  */
 
 import { reportedMicroUnits } from "@yourfriendaaron/capability";
@@ -91,16 +92,7 @@ function totalOf(rows: readonly Record<string, unknown>[]): bigint {
   throw new Error("runtime-pg: the budget ledger returned a total that is not a whole number.");
 }
 
-export interface PgBudgetLedgerConfig extends RuntimePgConfig {
-  /**
-   * The app is enrolled in the kernel's spend policy, as its audit drain's
-   * `spendPolicy` says: the ledger offers `ownerRoom` over the caps the drain
-   * stores. Absent, it offers none and reads no policy.
-   */
-  spendPolicy?: boolean;
-}
-
-export function createPgBudgetLedger(config: PgBudgetLedgerConfig): BudgetLedger {
+export function createPgBudgetLedger(config: RuntimePgConfig): BudgetLedger {
   const legacy = assertTableName(config.tables.budget_spend, "tables.budget_spend");
   const table = assertTableName(budgetSpendMicroTable(config.tables), "tables.budget_spend_micro");
   const clock = clockOf(config);
@@ -127,10 +119,10 @@ export function createPgBudgetLedger(config: PgBudgetLedgerConfig): BudgetLedger
     return BigInt(String(row["spent"])) < BigInt(String(row["cap"]));
   };
 
-  const ownerRoom = config.spendPolicy === true ? ownerRoomOver(assertTableName(spendPolicyTables(config.tables).cap, "tables.spend_policy_cap")) : undefined;
+  const ownerRoom = ownerRoomOver(assertTableName(spendPolicyTables(config.tables).cap, "tables.spend_policy_cap"));
 
   return {
-    ...(ownerRoom === undefined ? {} : { ownerRoom }),
+    ownerRoom,
     async hasRoom(args: { key: BudgetKey; principalSub: string; cap: SpendCap }): Promise<boolean> {
       const cap = capMicroUnits(args.cap.per_principal_per_day);
       const db = await config.client();

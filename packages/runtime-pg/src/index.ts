@@ -67,7 +67,7 @@ export type {
   PgAgentTriggerStore,
 } from "./agent-tasks.js";
 export { createPgBudgetLedger, MICRO_UNITS_PER_MINOR_UNIT, pruneBudgetSpend, utcDay } from "./budget-ledger.js";
-export type { BudgetSpendRetention, PgBudgetLedgerConfig } from "./budget-ledger.js";
+export type { BudgetSpendRetention } from "./budget-ledger.js";
 export type { SpendFeedReport, SpendFeedTables } from "./spend-feed.js";
 export {
   CHANGE_MARK_RETENTION_HOURS,
