@@ -45,7 +45,7 @@ import { assertIdentifier, assertTableName } from "./identifier.js";
 import { NOTIFICATIONS_TABLES } from "./notifications.js";
 import type { NotificationsTables } from "./notifications.js";
 import { checkRelationship } from "./search-query.js";
-import { budgetSpendMicroTable, RUNTIME_PG_TABLES, SEARCH_TABLES } from "./types.js";
+import { budgetSpendMicroTable, RUNTIME_PG_TABLES, SEARCH_TABLES, spendPolicyTables } from "./types.js";
 import type { RuntimePgTables, SearchRelationship, SearchTables } from "./types.js";
 
 export interface ControlTableRoles {
@@ -75,12 +75,15 @@ export function controlTableGrants(
   const micro = assertTableName(budgetSpendMicroTable(tables), "tables.budget_spend_micro");
   const idem = assertTableName(tables.idempotency_key, "tables.idempotency_key");
   const outbox = assertTableName(tables.audit_outbox, "audit outbox table");
+  const policyNames = spendPolicyTables(tables);
+  const policyCap = assertTableName(policyNames.cap, "tables.spend_policy_cap");
+  const policyRevision = assertTableName(policyNames.revision, "tables.spend_policy_revision");
 
   const everyone = [invocation, ...domains, drain, prune];
   if (new Set(everyone).size !== everyone.length) {
     throw new Error("runtime-pg: control-table roles must be distinct, or one would hold another's grants.");
   }
-  const schemas = [...new Set([admit, spend, micro, idem, outbox].map((table) => table.split(".")[0]))];
+  const schemas = [...new Set([admit, spend, micro, idem, outbox, policyCap, policyRevision].map((table) => table.split(".")[0]))];
 
   return [
     ...schemas.flatMap((schema) => everyone.map((to) => `GRANT USAGE ON SCHEMA ${schema} TO ${to}`)),
@@ -89,7 +92,8 @@ export function controlTableGrants(
     `GRANT SELECT, INSERT ON TABLE ${spend} TO ${invocation}`,
     `GRANT UPDATE (amount) ON TABLE ${spend} TO ${invocation}`,
     `GRANT SELECT, INSERT ON TABLE ${micro} TO ${invocation}`,
-    `GRANT UPDATE (amount) ON TABLE ${micro} TO ${invocation}`,
+    `GRANT UPDATE (amount, budget_subject, chat_amount, background_amount) ON TABLE ${micro} TO ${invocation}`,
+    `GRANT SELECT ON TABLE ${policyCap} TO ${invocation}`,
     `GRANT SELECT, INSERT, DELETE ON TABLE ${idem} TO ${invocation}`,
     `GRANT UPDATE (intent_hash, claim_token, status, output, unobserved, claimed_at, lease_expires_at, completed_at) ON TABLE ${idem} TO ${invocation}`,
     `GRANT INSERT ON TABLE ${outbox} TO ${invocation}`,
@@ -102,6 +106,13 @@ export function controlTableGrants(
 
     `GRANT SELECT, DELETE ON TABLE ${outbox} TO ${drain}`,
     `GRANT UPDATE (delivered_at, quarantined_at, quarantine_status, quarantine_count, redriven_at, settled_at, settle_reason, settle_correlation_id) ON TABLE ${outbox} TO ${drain}`,
+    // The spend feed (`CAP-18`): it reads the ledger, marks what the kernel recorded, and stores the enrolled app's policy.
+    `GRANT SELECT ON TABLE ${micro} TO ${drain}`,
+    `GRANT UPDATE (reported_amount) ON TABLE ${micro} TO ${drain}`,
+    `GRANT SELECT, INSERT, DELETE ON TABLE ${policyCap} TO ${drain}`,
+    `GRANT UPDATE (currency, amount) ON TABLE ${policyCap} TO ${drain}`,
+    `GRANT SELECT, INSERT ON TABLE ${policyRevision} TO ${drain}`,
+    `GRANT UPDATE (revision, confirmed_revision, synced_at) ON TABLE ${policyRevision} TO ${drain}`,
 
     `GRANT SELECT (admitted_at) ON TABLE ${admit} TO ${prune}`,
     `GRANT DELETE ON TABLE ${admit} TO ${prune}`,

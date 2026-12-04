@@ -62,7 +62,8 @@ describe("CAP-18, record writes both ledgers in one statement", () => {
     expect(statement).toContain("ON CONFLICT (capability, principal_sub, bucket, window_day, currency)");
     expect(statement).toContain("ON CONFLICT (capability, principal_sub, window_day, currency)");
     // A spend with no bucket is filed under the principal's own, and the day is the injected clock's.
-    expect(sole(sent).values).toEqual(["draft_reply", "usr_a", "usr_a", DAY, "USD", "2500000"]);
+    // A spend booked with no owner leaves the owner columns unset: the whole amount is unallocated.
+    expect(sole(sent).values).toEqual(["draft_reply", "usr_a", "usr_a", DAY, "USD", "2500000", null, null]);
   });
 
   it("rounds the whole-minor-unit row up from every bucket of the tuple, never down", async () => {

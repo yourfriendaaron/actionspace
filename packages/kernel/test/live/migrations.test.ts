@@ -206,6 +206,7 @@ describe("adopting a schema an earlier history built", () => {
       "0030_kernel_user_email_index.sql",
       "0031_identity_assertion_link.sql",
       "0032_model_credentials.sql",
+      "0033_budget_spend_owner.sql",
     ]);
     const ddl = await seen();
     // Nothing the baseline creates was created again: the expand's table, then the display migration's.
@@ -285,6 +286,7 @@ describe("adopting a schema an earlier history built", () => {
       "0030_kernel_user_email_index.sql",
       "0031_identity_assertion_link.sql",
       "0032_model_credentials.sql",
+      "0033_budget_spend_owner.sql",
     ]);
   });
 
@@ -345,6 +347,7 @@ describe("adopting a schema an earlier history built", () => {
       "0030_kernel_user_email_index.sql",
       "0031_identity_assertion_link.sql",
       "0032_model_credentials.sql",
+      "0033_budget_spend_owner.sql",
     ]);
     // Nothing the adopted baseline creates was created again, the two checks included.
     const ddl = await seen();

@@ -259,6 +259,8 @@ export type {
   AuditOutbox,
   BudgetKey,
   BudgetLedger,
+  SpendOwner,
+  SpendWorkload,
   CapabilityRuntimePorts,
   ChangeMarkPage,
   ChangeMarkQuery,

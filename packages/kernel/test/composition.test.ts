@@ -261,7 +261,9 @@ describe("the role split", () => {
       notificationsTables("kernel"),
     );
     // The kernel writes its audit log directly (`AUD-02`) and keeps no outbox, so the outbox's grants have no table here.
-    const expected = privileges([...control, ...notification].filter((grant) => !grant.includes("kernel.audit_outbox")));
+    // The kernel is the spend record and the policy's source (`CAP-18d`): it forwards no spend and holds no copy of a policy, so the spend feed's mark and policy tables have no table here.
+    const feedOnly = (grant: string) => grant.includes("UPDATE (reported_amount)") || grant.includes("kernel.spend_policy_");
+    const expected = privileges([...control, ...notification].filter((grant) => !grant.includes("kernel.audit_outbox") && !feedOnly(grant)));
     const granted = privileges(kernelRoleSplit().filter((grant) => / TO kernel_runtime$/.test(grant)));
     for (const table of Object.keys(expected)) expect([table, granted[table]]).toEqual([table, expected[table]]);
     expect(Object.keys(expected).sort()).toEqual([

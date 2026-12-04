@@ -47,7 +47,8 @@ GRANT SELECT, INSERT, DELETE ON TABLE runtime.rate_limit_admit TO billing_app_in
 GRANT SELECT, INSERT ON TABLE runtime.budget_spend TO billing_app_invocation;
 GRANT UPDATE (amount) ON TABLE runtime.budget_spend TO billing_app_invocation;
 GRANT SELECT, INSERT ON TABLE runtime.budget_spend_micro TO billing_app_invocation;
-GRANT UPDATE (amount) ON TABLE runtime.budget_spend_micro TO billing_app_invocation;
+GRANT UPDATE (amount, budget_subject, chat_amount, background_amount) ON TABLE runtime.budget_spend_micro TO billing_app_invocation;
+GRANT SELECT ON TABLE runtime.spend_policy_cap TO billing_app_invocation;
 GRANT SELECT, INSERT, DELETE ON TABLE runtime.idempotency_key TO billing_app_invocation;
 GRANT UPDATE (intent_hash, claim_token, status, output, unobserved, claimed_at, lease_expires_at, completed_at) ON TABLE runtime.idempotency_key TO billing_app_invocation;
 GRANT INSERT ON TABLE runtime.audit_outbox TO billing_app_invocation;
@@ -56,6 +57,12 @@ GRANT UPDATE (status, output, unobserved, completed_at, lease_expires_at) ON TAB
 GRANT INSERT ON TABLE runtime.audit_outbox TO billing_runtime;
 GRANT SELECT, DELETE ON TABLE runtime.audit_outbox TO billing_outbox_drain;
 GRANT UPDATE (delivered_at, quarantined_at, quarantine_status, quarantine_count, redriven_at, settled_at, settle_reason, settle_correlation_id) ON TABLE runtime.audit_outbox TO billing_outbox_drain;
+GRANT SELECT ON TABLE runtime.budget_spend_micro TO billing_outbox_drain;
+GRANT UPDATE (reported_amount) ON TABLE runtime.budget_spend_micro TO billing_outbox_drain;
+GRANT SELECT, INSERT, DELETE ON TABLE runtime.spend_policy_cap TO billing_outbox_drain;
+GRANT UPDATE (currency, amount) ON TABLE runtime.spend_policy_cap TO billing_outbox_drain;
+GRANT SELECT, INSERT ON TABLE runtime.spend_policy_revision TO billing_outbox_drain;
+GRANT UPDATE (revision, confirmed_revision, synced_at) ON TABLE runtime.spend_policy_revision TO billing_outbox_drain;
 GRANT SELECT (admitted_at) ON TABLE runtime.rate_limit_admit TO billing_runtime_prune;
 GRANT DELETE ON TABLE runtime.rate_limit_admit TO billing_runtime_prune;
 GRANT SELECT (window_day) ON TABLE runtime.budget_spend TO billing_runtime_prune;

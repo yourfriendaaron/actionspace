@@ -309,6 +309,19 @@ external-text read is `templates/capability-example.ts`.
     refuses reserves until under cap. `in` reserves the amount and a count;
     `refund`, at most the remainder (`CAP-34d`). A mitigation refund
     waives only `not_after`.
+
+    **18d.** **An app's reported spend reaches the kernel's spend record
+    through the runtime's drain, with no per-app wiring.** Every spend the
+    app's ledger books, through the pipeline or a direct `record`, carries
+    its owner (the verified effective user, else none) and workload (`chat`
+    for a person's own call on an interactive surface, else `background`).
+    The audit drain reports each moved day total to `report_budget_spend`
+    as cumulative minor units, per owner and workload, the rest
+    `unallocated`; a failed report is resent on the next run and never
+    fails the drain. The kernel commits the scope each report needs to
+    every app's service principal, so no app lists it. An app the kernel enrolls in the spend policy reads
+    its snapshot on that run, enforces it at step 3 as each owner's
+    workload cap, and confirms the revision it stores.
 19. `CAP-19` · **A capability that touches a visibility-bearing resource
     declares `visibility`** (`AUTHZ-10` to `AUTHZ-13`). Two relation forms,
     the owner form and an opt-out:

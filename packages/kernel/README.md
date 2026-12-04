@@ -178,7 +178,8 @@ admin role's. An app reads the key through `createModelCredentialReader` from
 `@yourfriendaaron/capability`, which re-reads after its TTL and at once after
 the provider refuses the key, so a rotation reaches it with no restart, and
 reports each read with `createKernelModelCredentialReport` under a service
-token holding `kernel:model_credential.report`. With no `secretStore` the page
+token holding `kernel:model_credential.report`, which the kernel folds into every
+app's committed service grant. With no `secretStore` the page
 lists nothing and a rotation answers `404`.
 
 Four choices are yours, off or at the package's value unless you pass them:

@@ -86,8 +86,35 @@ export function declaredIn(app: Pick<KernelDeclaredApp, "production">, environme
 
 const included = declaredIn;
 
-/** The kernel scopes a service principal's committed list may hold when the composition names none: writing its audit rows and settling the ones the kernel can never accept. */
-export const DEFAULT_KERNEL_MACHINE_SCOPES: readonly string[] = [KERNEL_SCOPES.AUDIT_WRITE, KERNEL_SCOPES.AUDIT_SETTLE];
+/**
+ * The kernel scopes a service principal's committed list may hold when the
+ * composition names none: writing its audit rows and settling the ones the
+ * kernel can never accept, reporting its spend (`CAP-18`), and, for an app
+ * the spend policy enrolls, reading that policy and confirming it.
+ */
+export const DEFAULT_KERNEL_MACHINE_SCOPES: readonly string[] = [
+  KERNEL_SCOPES.AUDIT_WRITE,
+  KERNEL_SCOPES.AUDIT_SETTLE,
+  KERNEL_SCOPES.SPEND_WRITE,
+  KERNEL_SCOPES.SPEND_POLICY_READ,
+  KERNEL_SCOPES.SPEND_POLICY_RECEIPT,
+];
+
+/**
+ * What the kernel adds to every app's service principal grant, whatever its
+ * parts list: its spend reaches the kernel's spend record through the drain
+ * (`CAP-18d`), and its model credential reader reports each read, with no
+ * line in the app. Each is bound to the caller's own app. An app the
+ * composition enrolls in the spend policy also reads that policy and
+ * confirms the revision it stores.
+ */
+const EVERY_APP_SCOPES: readonly string[] = [KERNEL_SCOPES.SPEND_WRITE, KERNEL_SCOPES.MODEL_CREDENTIAL_REPORT];
+const SPEND_POLICY_SCOPES: readonly string[] = [KERNEL_SCOPES.SPEND_POLICY_READ, KERNEL_SCOPES.SPEND_POLICY_RECEIPT];
+
+/** An app's committed machine scopes: its parts' list, then what the kernel folds in, once each. */
+function committedMachineScopes(listed: readonly string[], enrolled: boolean): string[] {
+  return [...new Set([...listed, ...EVERY_APP_SCOPES, ...(enrolled ? SPEND_POLICY_SCOPES : [])])];
+}
 
 const phrase = z.tuple([z.string().min(1), z.string().min(1)]);
 
@@ -132,7 +159,10 @@ function refuse(message: string): never {
  * `configureKernelIdentity`'s `apps`, `machineGrants` and `connectors` from
  * the declarations: one definition per `app` declaration in the given order,
  * named and labelled by it, its parts from `partsOf`; one `{ app, scopes }`
- * grant per app whose parts list `machineScopes`; one approved connector per
+ * grant per app whose parts list `machineScopes`, with `kernel:spend.write`
+ * and `kernel:model_credential.report` folded in, and the spend policy's read
+ * and receipt for an app whose parts set `spendPolicy` (`CAP-18d`); one
+ * approved connector per
  * app whose declaration names one, `connectorNameOf(app)` targeting its agent
  * surface (`agent.path` under its primary resource in the configured
  * manifest, read at each use), and one `{ connector, scopes }` grant per such
@@ -192,7 +222,7 @@ export function declaredKernelApps<A extends KernelDeclaredApp>(
     }
     const { machineScopes, connectorScopes, label, ...rest } = parts;
     definitions.push({ ...rest, name: app.name, label: label ?? app.label });
-    if (machineScopes !== undefined) machineGrants.push({ app: app.name, scopes: [...machineScopes] });
+    if (machineScopes !== undefined) machineGrants.push({ app: app.name, scopes: committedMachineScopes(machineScopes, parts.spendPolicy === true) });
     if (app.agent?.connector !== undefined) {
       connected.push({ name: connectorNameOf(app), app: app.name, path: app.agent.path });
       if (connectorScopes !== undefined) machineGrants.push({ connector: connectorNameOf(app), scopes: [...connectorScopes] });

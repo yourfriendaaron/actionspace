@@ -396,7 +396,7 @@ describe("CAP-18, spend accounting", () => {
     const { ports, rec } = testPorts();
     await createInvoker(ports)(spending(), { name: "N" }, testContext(), meta);
     expect(rec.spend).toEqual([
-      { capability: "create_firm", principalSub: "usr_alice", bucket: "usr_alice", spend: { currency: "USD", amount: 0.4 } },
+      { capability: "create_firm", principalSub: "usr_alice", bucket: "usr_alice", owner: { budget_subject: "usr_alice", workload: "chat" }, spend: { currency: "USD", amount: 0.4 } },
     ]);
   });
 

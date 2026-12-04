@@ -2,8 +2,11 @@
  * `report_budget_spend` (the feed) and `read_budget_spend` (the operator view)
  * over `kernel.budget_spend_report`.
  *
- * - Push only, like `AUD-10`'s outbox: each app's drain reports its own ledger
- *   with a kernel-minted service token (`SEC-13`) holding `kernel:spend.write`.
+ * - Push only, like `AUD-10`'s outbox: each app's audit drain reports its own
+ *   ledger's day totals (runtime-pg's `forwardSpendToKernel`) with a
+ *   kernel-minted service token (`SEC-13`) holding `kernel:spend.write`. The
+ *   report's app is the one the calling service is bound to; a report naming
+ *   another is refused.
  * - Idempotent on the natural key (`CAP-18`). The record is visibility, not
  *   enforcement: each app's own ledger is what the pipeline caps on.
  * - `read_budget_spend` is the one query path over these rows (as `AUD-12`),
@@ -33,13 +36,11 @@ const spendResources = resourceTypes("kernel", "spend_report");
 const WINDOW_DAY = z.iso.date();
 
 /**
- * Numeric text end to end, so no float round-trip moves a cent. The column's
- * `CHECK (amount >= 0)` is the database's copy of the rule.
- */
-/**
- * Numeric text of a day's cumulative spend. The column is unbounded `numeric`;
- * 40 characters hold the spend policy's 14 integer digits (`numeric(20, 6)`)
- * and 25 fractional digits, past the float-derived sums an app reports.
+ * Numeric text of a day's cumulative spend, end to end, so no float
+ * round-trip moves a cent; the column's `CHECK (amount >= 0)` is the
+ * database's copy of the rule. The column is unbounded `numeric`; 40
+ * characters hold the spend policy's 14 integer digits (`numeric(20, 6)`) and
+ * 25 fractional digits, past the six an app's micro-unit ledger reports.
  */
 const AMOUNT = z.string().max(40).regex(/^\d+(\.\d+)?$/, "amount must be a non-negative decimal");
 
@@ -59,19 +60,17 @@ const BUDGET_SUBJECT = z
     "a budget owner is a user subject (`usr_` + a canonical ULID) or `unallocated`",
   );
 
-/**
- * An app's spend drain is the only caller: a person's or a delegated token
- * holding `kernel:spend.write` is refused before any total is written.
- */
+/** The workload the app's ledger booked the spend under, or its `unallocated` label. */
 const REPORT_BUCKET = z.enum(["chat", "background", UNALLOCATED]);
 
 /**
  * `strictObject`: no field beyond identifiers and amounts crosses the door
- * (`SEC-05`). The owner and the bucket come together or not at all.
+ * (`SEC-05`). The owner and the bucket come together or not at all. `app` may
+ * be left out: the report is then the calling service's bound app's.
  */
 const reportSchema = z
   .strictObject({
-    app: z.string().min(1).max(64),
+    app: z.string().min(1).max(64).optional(),
     capability: z.string().min(1).max(128),
     principal_sub: z.string().min(1).max(128),
     budget_subject: BUDGET_SUBJECT.optional(),
@@ -208,12 +207,13 @@ export function declareSpendCapability(
       reason: "the natural key upserts; there is no prior version to check",
     },
     surfaces: ["rest", "job", "cli"],
-    // One call per priced effect, so a busy drain passes the 120/minute write
-    // default; throttling would leave the spend view behind the ledgers.
+    // One call per moved day total per owner and bucket on every drain run, so a
+    // busy app passes the 120/minute write default; throttling would leave the
+    // spend view behind the ledgers.
     rate_limit: {
       none: true,
       reason:
-        "service-principal-only drain of staged spend reports, one call per priced effect; " +
+        "service-principal-only drain of each app's ledger day totals, one call per moved total; " +
         "a per-principal cap lets the kernel's spend view fall behind the apps' ledgers (CAP-18)",
       reattest_by: "2027-09-01",
     },
@@ -232,10 +232,16 @@ export function declareSpendCapability(
     ],
     input: z.strictObject({ report: reportSchema }),
     output: z.strictObject({ outcome: z.literal("recorded") }),
+    // An app's spend drain is the only caller: a person's or a delegated token
+    // holding `kernel:spend.write` is refused before any total is written.
     handler: async (input, ctx) => {
       const unit = unitOf(ctx, "report_budget_spend");
-      await callerApp(createServiceBindings(unit), ctx, { resource: "kernel.spend_reporter", app: input.report.app });
-      await recordSpendReport(createSpendReportStore(unit), input.report);
+      const { app: named, ...report } = input.report;
+      const app = await callerApp(createServiceBindings(unit), ctx, {
+        resource: "kernel.spend_reporter",
+        ...(named === undefined ? {} : { app: named }),
+      });
+      await recordSpendReport(createSpendReportStore(unit), { ...report, app });
       return { outcome: "recorded" as const };
     },
   });

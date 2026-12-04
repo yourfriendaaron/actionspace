@@ -30,9 +30,10 @@ describe("declaredKernelApps", () => {
       ["notes", "Notes"],
       ["ledger", "Ledger"],
     ]);
+    // Each grant also holds what the kernel folds in for the spend feed (`CAP-18d`).
     expect(machineGrants).toEqual([
-      { app: "notes", scopes: ["notes:read"] },
-      { app: "ledger", scopes: ["ledger:read"] },
+      { app: "notes", scopes: ["notes:read", "kernel:spend.write", "kernel:model_credential.report"] },
+      { app: "ledger", scopes: ["ledger:read", "kernel:spend.write", "kernel:model_credential.report"] },
     ]);
     configureKernelIdentity({ issuer: () => "https://kernel.acme.example", manifest: () => ({}) as never, apps, machineGrants });
     expect(kernelIdentity().roles.map((role) => role.name)).toContain("ledger.member");
@@ -65,10 +66,26 @@ describe("declaredKernelApps", () => {
 
   it("allows the default kernel machine scope and the ones the composition names, and the app's own actions' words", () => {
     const withAudit = (app: KernelDeclaredApp) => ({ ...parts(app), machineScopes: ["kernel:audit.write"], actionLabels: { [`${app.name}.note.created`]: ["wrote a note", "write a note"] as const, "ledger.entry.created": ["posted an entry", "post an entry"] as const } });
-    expect(declaredKernelApps(APPS, withAudit, { environment: "local" }).machineGrants[0]).toEqual({ app: "notes", scopes: ["kernel:audit.write"] });
+    expect(declaredKernelApps(APPS, withAudit, { environment: "local" }).machineGrants[0]).toEqual({ app: "notes", scopes: ["kernel:audit.write", "kernel:spend.write", "kernel:model_credential.report"] });
     const reader = (app: KernelDeclaredApp) => ({ ...parts(app), machineScopes: ["kernel:audit.read"] });
     expect(declaredKernelApps(APPS, reader, { environment: "local", kernelMachineScopes: ["kernel:audit.read"] }).machineGrants).toHaveLength(2);
     expect(() => declaredKernelApps(APPS, withAudit, { environment: "local", kernelMachineScopes: [] })).toThrow(/"kernel:audit.write"/);
+  });
+
+  // The bug: an app's spend reached the kernel only if its parts listed kernel:spend.write, its model credential reads only if they listed kernel:model_credential.report, and an enrolled app's policy only if they listed its two scopes; an app that left one out lost it silently.
+  it("folds kernel:spend.write and kernel:model_credential.report into every app's grant, and the spend policy's scopes into an enrolled app's, listed or not (CAP-18d)", () => {
+    const auditOnly = (app: KernelDeclaredApp) => ({ ...parts(app), machineScopes: ["kernel:audit.write"], ...(app.name === "notes" ? { spendPolicy: true } : {}) });
+    const { apps, machineGrants } = declaredKernelApps(APPS, auditOnly, { environment: "local" });
+    expect(machineGrants).toEqual([
+      { app: "notes", scopes: ["kernel:audit.write", "kernel:spend.write", "kernel:model_credential.report", "kernel:spend_policy.read", "kernel:spend_policy.receipt"] },
+      { app: "ledger", scopes: ["kernel:audit.write", "kernel:spend.write", "kernel:model_credential.report"] },
+    ]);
+    // Listed as well, each is held once.
+    const listed = (app: KernelDeclaredApp) => ({ ...parts(app), machineScopes: ["kernel:spend.write", "kernel:audit.write"] });
+    expect(declaredKernelApps(APPS, listed, { environment: "local" }).machineGrants[0]).toEqual({ app: "notes", scopes: ["kernel:spend.write", "kernel:audit.write", "kernel:model_credential.report"] });
+    // The kernel's identity accepts the folded grants as machine scopes.
+    configureKernelIdentity({ issuer: () => "https://kernel.acme.example", manifest: () => ({}) as never, apps, machineGrants });
+    expect(kernelIdentity().machineGrants).toHaveLength(2);
   });
 });
 
@@ -133,7 +150,7 @@ describe("declaredColdStart", () => {
     expect([input.app, input.redirectUris(), input.serviceScopes(), input.outputDir()]).toEqual([
       "ledger",
       ["https://ledger.acme.example/auth/callback"],
-      ["ledger:read", "kernel:audit.write"],
+      ["ledger:read", "kernel:audit.write", "kernel:spend.write", "kernel:model_credential.report"],
       "/secrets/ledger",
     ]);
   });
@@ -190,9 +207,9 @@ describe("an app's agent surface and approved agent connector", () => {
 
     const kernel = declaredKernelApps(AGENTS, withConnector, { environment: "local" });
     expect(kernel.machineGrants).toEqual([
-      { app: "notes", scopes: ["notes:read"] },
+      { app: "notes", scopes: ["notes:read", "kernel:spend.write", "kernel:model_credential.report"] },
       { connector: "notes-connector", scopes: ["notes:read", "notes:write"] },
-      { app: "ledger", scopes: ["ledger:read"] },
+      { app: "ledger", scopes: ["ledger:read", "kernel:spend.write", "kernel:model_credential.report"] },
     ]);
     configureKernelIdentity({ issuer: () => manifest.issuer, manifest: () => manifest, ...kernel });
     expect(kernelIdentity().connectors()).toEqual([{ name: "notes-connector", resource: "notes", audience: "https://notes.acme.localhost:3002/mcp" }]);

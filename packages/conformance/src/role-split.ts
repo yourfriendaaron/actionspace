@@ -30,7 +30,13 @@
  * but the migration owner. A role granted `budget_spend`
  * in a schema no domain holds is a finding unless it holds the same grants on
  * `budget_spend_micro` there, as `controlTableGrants` renders them: the
- * ledger's statements for that role run on both. No role but the owner holds
+ * ledger's statements for that role run on both. Likewise a role granted
+ * `UPDATE (amount)` on `budget_spend_micro` (the ledger's writer) holds the
+ * owner columns and `SELECT` on `spend_policy_cap`, and one granted
+ * `UPDATE (delivered_at)` on `audit_outbox` (the drain) holds the spend
+ * feed's grants on the ledger and the policy tables, in the same schema; a
+ * ledger the migrations here create (the kernel's) owes only the tables they
+ * also create. No role but the owner holds
  * `UPDATE` on the whole of `budget_spend`, `budget_spend_micro`,
  * `idempotency_key` or `audit_outbox`, in any schema, nor `UPDATE` on the
  * whole of `kernel.notifications` or `kernel.preferences` or `INSERT` on the
@@ -151,12 +157,17 @@ export type { SqlModel } from "./sql-model.js";
 
 const DML = ["SELECT", "INSERT", "UPDATE", "DELETE"];
 /** runtime-pg's control tables, by their default names. */
-const CONTROL_TABLES = ["rate_limit_admit", "budget_spend", "budget_spend_micro", "idempotency_key", "audit_outbox", "job_subject_lease", "effect_intent"];
+const CONTROL_TABLES = [
+  "rate_limit_admit", "budget_spend", "budget_spend_micro", "spend_policy_cap", "spend_policy_revision",
+  "idempotency_key", "audit_outbox", "job_subject_lease", "effect_intent",
+];
 /** A control table, and the one a role granted it also needs the same grants on, as `controlTableGrants` renders them. */
 /** The columns `controlTableGrants` and `effectIntentGrants` grant UPDATE on, every role's together: no role is granted UPDATE on a control table whole. */
 export const CONTROL_UPDATE_COLUMNS: Readonly<Record<string, readonly string[]>> = {
   budget_spend: ["amount"],
-  budget_spend_micro: ["amount"],
+  budget_spend_micro: ["amount", "budget_subject", "chat_amount", "background_amount", "reported_amount"],
+  spend_policy_cap: ["currency", "amount"],
+  spend_policy_revision: ["revision", "confirmed_revision", "synced_at"],
   idempotency_key: ["intent_hash", "claim_token", "status", "output", "unobserved", "claimed_at", "lease_expires_at", "completed_at"],
   audit_outbox: ["delivered_at", "quarantined_at", "quarantine_status", "quarantine_count", "redriven_at", "settled_at", "settle_reason", "settle_correlation_id"],
   effect_intent: ["outcome", "result", "refusal", "recorded_at", "capability", "correlation_id", "kept_at", "reconcile_until", "next_ask_at"],
@@ -170,6 +181,29 @@ const KERNEL_BY_COLUMN: Readonly<Record<string, Readonly<Record<string, readonly
   "kernel.preferences": { UPDATE: ["opted_out", "updated_at"] },
 };
 const CONTROL_COMPANIONS: readonly (readonly [string, string])[] = [["budget_spend", "budget_spend_micro"]];
+/** A grant that marks a role's part in runtime-pg, and what `controlTableGrants` renders with it for that part, in the marking table's schema. */
+const CONTROL_OWED: readonly { table: string; privilege: string; column: string; owes: readonly { table: string; privilege: string; columns?: readonly string[] }[] }[] = [
+  // The ledger's writer books a spend's owner and reads the stored caps (`CAP-18d`).
+  {
+    table: "budget_spend_micro", privilege: "UPDATE", column: "amount",
+    owes: [
+      { table: "budget_spend_micro", privilege: "UPDATE", columns: ["budget_subject", "chat_amount", "background_amount"] },
+      { table: "spend_policy_cap", privilege: "SELECT" },
+    ],
+  },
+  // The audit drain also runs the spend feed: it reads the ledger, marks what the kernel recorded and stores the policy.
+  {
+    table: "audit_outbox", privilege: "UPDATE", column: "delivered_at",
+    owes: [
+      { table: "budget_spend_micro", privilege: "SELECT" },
+      { table: "budget_spend_micro", privilege: "UPDATE", columns: ["reported_amount"] },
+      ...["SELECT", "INSERT", "DELETE"].map((privilege) => ({ table: "spend_policy_cap", privilege })),
+      { table: "spend_policy_cap", privilege: "UPDATE", columns: ["currency", "amount"] },
+      ...["SELECT", "INSERT"].map((privilege) => ({ table: "spend_policy_revision", privilege })),
+      { table: "spend_policy_revision", privilege: "UPDATE", columns: ["revision", "confirmed_revision", "synced_at"] },
+    ],
+  },
+];
 const AUDIT_TABLES = ["audit", "audit_log", "audit_logs", "audit_entry", "audit_entries", "audit_event", "audit_events"];
 /** A role as a finding names it. */
 const shown = (role: string): string => (role === PUBLIC ? "PUBLIC" : role);
@@ -334,6 +368,25 @@ export function checkRoleSplit(input: RoleSplitInput): RoleSplitVerdict {
       ];
       if (missing.length > 0) {
         add("control_companion_missing", "DATA-05a", file, `the role ${role} is granted ${key} and not ${missing.join(", ")} on ${to}, which runtime-pg's statements for that role also run; add the grants controlTableGrants renders for ${to}`);
+      }
+    }
+    for (const key of keys) {
+      if (domainSchemas.has(schemaOf(key))) continue;
+      const held = ownGrants(role, key);
+      for (const part of CONTROL_OWED.filter((entry) => entry.table === nameOf(key))) {
+        if (!held.whole.has(part.privilege) && !(held.columns.get(part.privilege)?.has(part.column) ?? false)) continue;
+        const marked = `${part.privilege} (${part.column}) on ${key}`;
+        for (const owed of part.owes) {
+          const to = `${schemaOf(key)}.${owed.table}`;
+          // A ledger these migrations create themselves (the kernel's) owes only what they also create; runtime-pg's tables, created by its own migrations, owe it all.
+          if (model.tables.get(key)?.file !== undefined && model.tables.get(to)?.file === undefined) continue;
+          const has = ownGrants(role, to);
+          if (has.whole.has(owed.privilege)) continue;
+          const lacking = owed.columns === undefined ? [] : owed.columns.filter((column) => !(has.columns.get(owed.privilege)?.has(column) ?? false));
+          if (owed.columns !== undefined && lacking.length === 0) continue;
+          const what = owed.columns === undefined ? owed.privilege : `${owed.privilege} (${lacking.join(", ")})`;
+          add("control_companion_missing", "DATA-05a", file, `the role ${role} holds ${marked} and not ${what} on ${to}, which runtime-pg's statements for that role also run; add the grants controlTableGrants renders for ${to}`);
+        }
       }
     }
   }
