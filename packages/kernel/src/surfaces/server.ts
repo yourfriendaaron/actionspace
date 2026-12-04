@@ -27,6 +27,7 @@ import type { AdminReturnPath } from "./admin-shell.js";
 import { mountAuthorizationAdmin } from "./authorization-admin.js";
 import { mountDisplaysAdmin } from "./displays-admin.js";
 import { mountFreezeAdmin } from "./freeze-admin.js";
+import { mountModelCredentialsAdmin } from "./model-credentials-admin.js";
 import { mountAgentRegistry } from "./agent-registry.js";
 import { mountAdminAudit } from "./admin-audit.js";
 import { mountAdminHome } from "./admin-home.js";
@@ -103,6 +104,7 @@ export function createKernelApp(runtime: KernelSurfaceRuntime): Hono {
   mountSpendAdmin(app, adminPages);
   if (!unserved.has("agents")) mountAgentRegistry(app, adminPages);
   mountFreezeAdmin(app, adminPages);
+  if (!unserved.has("modelCredentials")) mountModelCredentialsAdmin(app, adminPages);
   mountSettingsAdmin(app, adminPages);
   const formRoute = {
     protocol: runtime.protocol,

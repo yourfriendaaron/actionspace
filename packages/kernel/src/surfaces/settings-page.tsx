@@ -6,16 +6,20 @@
  * to `PAGE_THEME_PATH` that returns here, so it
  * needs no script; the current choice is pressed. The choices share one
  * width, one under another on a phone and side by side from `md` up
- * (`admin-equal-buttons`). The kernel has no
- * settings that apply to everyone, so the page has no app section.
+ * (`admin-equal-buttons`). Its app section, under the product's name, links
+ * to the model credentials page, the kernel's one setting that applies to
+ * everyone; it is left out when that area is not served or the person's token
+ * holds none of its scopes. That page has no top tab: the header holds seven
+ * tabs at 1280 px wide, and an eighth clips.
  *
  * SECURITY (`SEC-07`): every value is a React child or attribute, so React
  * escapes it; no `dangerouslySetInnerHTML`, inline `<style>` or `<script>`.
  */
 
-import { Button, FormGroup, Stack } from "@carbon/react";
+import { Button, FormGroup, Link, Stack } from "@carbon/react";
 import { SettingsPage, THEME_CHOICE_LABELS } from "@yourfriendaaron/design-system";
-import { ADMIN_SETTINGS_PATH, adminDocument } from "./admin-shell.js";
+import { ADMIN_MODEL_CREDENTIALS_PATH, ADMIN_SETTINGS_PATH, adminDocument } from "./admin-shell.js";
+import { kernelSurfaces } from "./config.js";
 import type { AdminNavItem } from "./admin-shell.js";
 import { AdminColumn, AdminPageRefusal } from "./home-page.js";
 import type { HomePageRefusal } from "./home-page.js";
@@ -51,13 +55,28 @@ function ThemeChoice() {
   );
 }
 
-/** The settings page as one HTML document. */
-export function settingsPage(nav?: readonly AdminNavItem[]): string {
+function KernelSettings() {
+  return (
+    <Stack gap={3}>
+      <Link href={ADMIN_MODEL_CREDENTIALS_PATH}>Model credentials</Link>
+      <p className="cds--type-body-01">Rotate the keys your apps call their model providers with, and see which apps use the current one.</p>
+    </Stack>
+  );
+}
+
+/** The settings page as one HTML document; `modelCredentials` shows the app section's link to that page. */
+export function settingsPage(nav?: readonly AdminNavItem[], modelCredentials = false): string {
   return adminDocument({
     nav,
     title: "Settings",
     active: "settings",
-    children: <SettingsPage title="Settings" you={<ThemeChoice />} />,
+    children: (
+      <SettingsPage
+        title="Settings"
+        you={<ThemeChoice />}
+        {...(modelCredentials ? { app: { name: kernelSurfaces().productName, content: <KernelSettings /> } } : {})}
+      />
+    ),
   });
 }
 

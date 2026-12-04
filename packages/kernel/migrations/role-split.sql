@@ -82,6 +82,8 @@ ALTER TABLE kernel.access_mark OWNER TO kernel_owner;
 ALTER TABLE kernel.automatic_grant_spent OWNER TO kernel_owner;
 ALTER TABLE kernel.identity_assertion_jti OWNER TO kernel_owner;
 ALTER TABLE kernel.identity_assertion_link OWNER TO kernel_owner;
+ALTER TABLE kernel.model_credential OWNER TO kernel_owner;
+ALTER TABLE kernel.model_credential_read OWNER TO kernel_owner;
 GRANT USAGE, CREATE ON SCHEMA kernel TO kernel_owner;
 GRANT SELECT, INSERT, UPDATE ON kernel.app TO kernel_owner;
 GRANT SELECT, INSERT, UPDATE ON kernel.role TO kernel_owner;
@@ -189,6 +191,10 @@ GRANT SELECT, INSERT, UPDATE ON kernel.inbox_item TO kernel_runtime;
 GRANT SELECT, INSERT, UPDATE ON kernel.confirmation_challenge TO kernel_runtime;
 GRANT SELECT, DELETE, INSERT (recipient_sub, kind, staging_capability, origin_sub, principal_sub, correlation_id, record_type, record_id, parameters, idempotency_key, staged_at, expires_at, envelope_id, agent_sub), UPDATE (status, attempt_count, next_attempt_at, retry_from, outcome_at, refusal_status) ON kernel.notifications TO kernel_runtime;
 GRANT SELECT, INSERT, DELETE, UPDATE (opted_out, updated_at) ON kernel.preferences TO kernel_runtime;
+-- The model credential area (`0032_model_credentials.sql`): a rotation and an
+-- app's read each replace their one row in place; nothing is deleted.
+GRANT SELECT, INSERT, UPDATE ON kernel.model_credential TO kernel_runtime;
+GRANT SELECT, INSERT, UPDATE ON kernel.model_credential_read TO kernel_runtime;
 
 -- The operator role runs the audit jobs: it reads and appends the log (the
 -- prune row retention writes, AUD-15a), advances the head, writes anchors and
@@ -253,6 +259,9 @@ GRANT SELECT ON kernel.agent_ledger_reservation TO kernel_readonly;
 GRANT SELECT ON kernel.agent_ledger_reservation_bucket TO kernel_readonly;
 GRANT SELECT ON kernel.agent_ledger_settlement TO kernel_readonly;
 GRANT SELECT ON kernel.inbox_item TO kernel_readonly;
+-- Names, instants and versions only: the kernel holds no credential value.
+GRANT SELECT ON kernel.model_credential TO kernel_readonly;
+GRANT SELECT ON kernel.model_credential_read TO kernel_readonly;
 
 -- The three registered-client writes the serving process owns live in
 -- `0005_client_functions.sql` as SECURITY DEFINER functions, so the runtime

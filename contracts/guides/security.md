@@ -678,6 +678,7 @@ environment is used again (`DATA-17`).
 | Scheduled-job secrets | Annually |
 | Database credentials | Annually, and whenever someone with access leaves |
 | Third-party keys | Per the vendor, or annually |
+| Model provider keys | Per the vendor, or annually, and on suspected exposure: mint the new key at the vendor, paste it on the kernel's model credentials page, see each app on the current key, then revoke the old one at the vendor |
 | Client secrets | With overlap, before the vendor's expiry: store the new, roll every process onto it, verify sign-in, expire the old |
 
 ### Backups

@@ -238,12 +238,13 @@ describe("an admin page's GET", () => {
 });
 
 describe("the settings page (as-lvpq.2)", () => {
-  it("puts You first, holding the theme choice, which returns to the page", async () => {
+  it("puts You first, holding the theme choice, which returns to the page, then the product's section linking to model credentials", async () => {
     const response = await get(apps(async () => adminContext(), invokeOk()).settings as Hono, "/admin/settings");
     expect(response.status).toBe(200);
     const html = await response.text();
     const headings = [...html.matchAll(/<h\d[^>]*>([^<]+)<\/h\d>/g)].map(([, text]) => text);
-    expect(headings).toEqual(["Settings", "You"]);
+    expect(headings).toEqual(["Settings", "You", "Fixture OS"]);
+    expect(html).toMatch(/<a[^>]*href="\/admin\/model-credentials"[^>]*>Model credentials<\/a>/);
     const main = html.slice(html.indexOf("<main"));
     const form = /<form[^>]*action="\/admin\/theme"[^>]*>(<input[^>]*>)/.exec(main);
     expect(form?.[0]).toContain('method="post"');
@@ -256,6 +257,16 @@ describe("the settings page (as-lvpq.2)", () => {
     expect(html).not.toContain('aria-current="page"');
     // A completed sign-in may return here.
     expect(ADMIN_RETURN_PATHS).toContain("/admin/settings");
+  });
+
+  it("leaves the product's section out for a person whose token holds neither model credential scope", async () => {
+    const reader = async () => {
+      const ctx = adminContext();
+      return { ...ctx, scopes: ctx.scopes.filter((scope) => !scope.startsWith("kernel:model_credential.")) } as AuthzContext;
+    };
+    const html = await (await get(apps(reader, invokeOk()).settings as Hono, "/admin/settings")).text();
+    expect([...html.matchAll(/<h\d[^>]*>([^<]+)<\/h\d>/g)].map(([, text]) => text)).toEqual(["Settings", "You"]);
+    expect(html).not.toContain('href="/admin/model-credentials"');
   });
 
   it("refuses a person without the admin grant exactly as admin home refuses them", async () => {

@@ -205,7 +205,8 @@ describe("adopting a schema an earlier history built", () => {
       "0029_identity_assertion_jti.sql",
       "0030_kernel_user_email_index.sql",
       "0031_identity_assertion_link.sql",
-      "0032_budget_spend_owner.sql",
+      "0032_model_credentials.sql",
+      "0033_budget_spend_owner.sql",
     ]);
     const ddl = await seen();
     // Nothing the baseline creates was created again: the expand's table, then the display migration's.
@@ -237,6 +238,8 @@ describe("adopting a schema an earlier history built", () => {
       "kernel.automatic_grant_spent",
       "kernel.identity_assertion_jti",
       "kernel.identity_assertion_link",
+      "kernel.model_credential",
+      "kernel.model_credential_read",
     ]);
     // The one sequence created is the inbox's notifications identity column (`0009_inbox.sql`), never the baseline's.
     expect(
@@ -282,7 +285,8 @@ describe("adopting a schema an earlier history built", () => {
       "0029_identity_assertion_jti.sql",
       "0030_kernel_user_email_index.sql",
       "0031_identity_assertion_link.sql",
-      "0032_budget_spend_owner.sql",
+      "0032_model_credentials.sql",
+      "0033_budget_spend_owner.sql",
     ]);
   });
 
@@ -342,7 +346,8 @@ describe("adopting a schema an earlier history built", () => {
       "0029_identity_assertion_jti.sql",
       "0030_kernel_user_email_index.sql",
       "0031_identity_assertion_link.sql",
-      "0032_budget_spend_owner.sql",
+      "0032_model_credentials.sql",
+      "0033_budget_spend_owner.sql",
     ]);
     // Nothing the adopted baseline creates was created again, the two checks included.
     const ddl = await seen();
@@ -374,6 +379,8 @@ describe("adopting a schema an earlier history built", () => {
       "kernel.automatic_grant_spent",
       "kernel.identity_assertion_jti",
       "kernel.identity_assertion_link",
+      "kernel.model_credential",
+      "kernel.model_credential_read",
     ]);
     const { rows } = await db.raw(
       `SELECT k.conname FROM pg_constraint k

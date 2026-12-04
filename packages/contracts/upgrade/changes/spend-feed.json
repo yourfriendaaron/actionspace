@@ -10,7 +10,7 @@
     {
       "package": "@yourfriendaaron/kernel",
       "files": [
-        "0032_budget_spend_owner.sql"
+        "0033_budget_spend_owner.sql"
       ],
       "grants": "the kernel runtime role's UPDATE on kernel.budget_spend_micro gains budget_subject, chat_amount and background_amount, in packages/kernel/migrations/role-split.sql"
     }
