@@ -103,10 +103,10 @@ GRANT SELECT, INSERT, DELETE ON TABLE runtime.idempotency_key TO metrics_app_inv
 GRANT UPDATE (intent_hash, claim_token, status, output, unobserved, claimed_at, lease_expires_at, completed_at) ON TABLE runtime.idempotency_key TO metrics_app_invocation;
 GRANT INSERT ON TABLE runtime.audit_outbox TO metrics_app_invocation;
 GRANT SELECT (capability, principal_sub, key, claim_token, status) ON TABLE runtime.idempotency_key TO metrics_runtime;
-GRANT SELECT (capability, principal_sub, key, claim_token, status) ON TABLE runtime.idempotency_key TO metrics_notifications;
 GRANT UPDATE (status, output, unobserved, completed_at, lease_expires_at) ON TABLE runtime.idempotency_key TO metrics_runtime;
-GRANT UPDATE (status, output, unobserved, completed_at, lease_expires_at) ON TABLE runtime.idempotency_key TO metrics_notifications;
 GRANT INSERT ON TABLE runtime.audit_outbox TO metrics_runtime;
+GRANT SELECT (capability, principal_sub, key, claim_token, status) ON TABLE runtime.idempotency_key TO metrics_notifications;
+GRANT UPDATE (status, output, unobserved, completed_at, lease_expires_at) ON TABLE runtime.idempotency_key TO metrics_notifications;
 GRANT INSERT ON TABLE runtime.audit_outbox TO metrics_notifications;
 GRANT SELECT, DELETE ON TABLE runtime.audit_outbox TO metrics_outbox_drain;
 GRANT UPDATE (delivered_at, quarantined_at, quarantine_status, quarantine_count, redriven_at, settled_at, settle_reason, settle_correlation_id) ON TABLE runtime.audit_outbox TO metrics_outbox_drain;
