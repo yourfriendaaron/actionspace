@@ -1,0 +1,15 @@
+{
+  "exports": [
+    { "package": "@yourfriendaaron/design-system", "name": "endSession (./live)", "change": "added" }
+  ],
+  "steps": [
+    {
+      "when": "an app that draws its own Sign out form instead of, or beside, AppHeader's",
+      "do": "Import endSession from @yourfriendaaron/design-system/live and pass it as the form's onSubmit, keeping the form's POST to SIGN_OUT_PATH. Submitting it then drops this tab's kept useResource answers, tells every other tab of the origin to drop theirs at once and tells them again as the page leaves, as AppHeader's Sign out does."
+    },
+    {
+      "when": "an app that posts a session-ended notice to the design system's BroadcastChannel by hand",
+      "do": "Call endSession() in its place: the channel's name is internal and may change in any release."
+    }
+  ]
+}
