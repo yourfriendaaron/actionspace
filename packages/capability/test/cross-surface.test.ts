@@ -17,7 +17,7 @@ import { z } from "zod";
 import { Registry, createInvoker, runCli, runJob } from "../src/index.js";
 import { mountRest } from "../src/surfaces/rest.js";
 import { mcpHttpHandler, mountMcp, toolName } from "../src/surfaces/mcp.js";
-import { RateLimited, ServiceUnavailable, SpendCapReached } from "../src/errors.js";
+import { Conflict, RateLimited, ServiceUnavailable, SpendCapReached } from "../src/errors.js";
 import { createTestTokens } from "../src/testing.js";
 import { descriptor, silentLogger, testContext, testPorts } from "./helpers.js";
 
@@ -384,6 +384,7 @@ describe("every surface carries the retry hint", () => {
     ["a rate limit", new RateLimited("Over the limit.", 42), 42],
     ["a reached spend cap", new SpendCapReached("The daily spend cap is reached.", 3600), 3600],
     ["an unreadable control plane", new ServiceUnavailable(), 5],
+    ["an idempotency key in flight", new Conflict("idempotency_in_flight", "Still running."), 1],
   ])("%s: rest, mcp, mcp over HTTP and cli all carry it", async (_name, err, seconds) => {
     expect(await restRetry(err)).toEqual({ header: String(seconds), body: seconds });
     expect(await mcpRetry(err)).toBe(seconds);
