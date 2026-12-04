@@ -626,6 +626,7 @@ it.each([true, false])("renews a session's scopes as the person's grants carry t
       expect(raced.jar.has(SESSION)).toBe(late === "restored");
       expect(raced.jar.get(SESSION)).not.toBe(renewed);
       expect([...raced.jar].reduce((total, [name, value]) => total + name.length + value.length + 3, 0)).toBeLessThan(8192);
+      for (const [name, value] of raced.jar) expect(name.length + value.length).toBeLessThanOrEqual(4000);
       expect(await raced.visit()).toEqual({ status: 200, scopes: WIDER, asked: 0, consentPages: 0 });
       raced.nextDay();
       expect(await raced.visit()).toEqual({ status: 200, scopes: WIDER, asked: 0, consentPages: 0 });
@@ -648,6 +649,20 @@ it.each([true, false])("renews a session's scopes as the person's grants carry t
     expect([signedOut.status, signedOut.headers.get("location")]).toEqual([302, "/auth/login?return_to=%2Fpage"]);
     expect(leaves.jar.has(SESSION)).toBe(false);
     expect(await endings(leaves.subject)).toEqual({ actions: ["kernel.renew_session", "kernel.end_session"], reasons: ["logout", "renewed"] });
+
+    // A renewal approved after its person signed out signs nobody back in.
+    const late = await someone("invoices.user");
+    await late.visit();
+    late.declare(WIDER);
+    const asked = await late.send((await late.send("/page")).headers.get("location") ?? "");
+    const approved = new URL(await late.person.approve(asked.headers.get("location") ?? ""));
+    expect((await late.send("/auth/logout", "POST")).status).toBe(200);
+    late.declare(WIDER);
+    const refusedBack = await late.send(`${approved.pathname}${approved.search}`);
+    expect([refusedBack.status, late.jar.has(SESSION)]).toEqual([200, false]);
+    const then = await late.send("/page");
+    expect([then.status, then.headers.get("location")]).toEqual([302, "/auth/login?return_to=%2Fpage"]);
+    expect(await endings(late.subject)).toEqual({ actions: ["kernel.end_session"], reasons: ["logout"] });
 
     // An administrator ends the sessions while a handoff is held: its access token is served, its refresh refused.
     const ousted = await someone("invoices.user");

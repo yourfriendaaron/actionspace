@@ -52,13 +52,13 @@ function world(overrides: { fetch?: typeof globalThis.fetch; renews?: { retryAft
     if (sub === "") throw new InvalidToken(undefined, "signature_invalid");
     return sub === undefined ? ctx : { ...ctx, principal: { ...ctx.principal, sub } };
   };
-  const hostCopy = (scopes: readonly string[] = ["demo.read"]): Hono => {
+  const hostCopy = (scopes: readonly string[] = ["demo.read"], renews = overrides.renews !== undefined): Hono => {
     const kit = createWebSession({
       app: "demo",
       origin: ORIGIN,
       redirectUri: `${ORIGIN}/auth/callback`,
       kernel: { dialUrl: fake.dialUrl, clientId: fake.clientId, clientSecret: fake.clientSecret, resource: fake.resource, scopes },
-      ...(overrides.renews === undefined ? {} : { scopeRenewal: { verify, ...overrides.renews } }),
+      ...(!renews ? {} : { scopeRenewal: { verify, ...overrides.renews } }),
       key,
       tokenDeadlineMs: DEADLINE_MS,
       logger: log,
@@ -1327,16 +1327,220 @@ describe("scope renewal", () => {
     });
   });
 
-  it("a renewal that returns after the browser signed in afresh keeps that session and revokes the new family", async () => {
+  describe("a renewal that returns after its person signed out", () => {
+    const callback = (back: URL) => `${back.pathname}${back.search}`;
+    /** Signed out now and at every copy, through two days of hourly page loads and API calls. */
+    async function expectSignedOut(w: World, browser: Person) {
+      for (let hour = 0; hour < 48; hour += 1) {
+        browser.host = w.hostCopy(BOTH);
+        expect((await browser.request("/api/me", { headers: API })).status).toBe(401);
+        const page = await load(browser);
+        expect([page.status, page.location?.startsWith("/auth/login?return_to=")]).toEqual([302, true]);
+        w.advance(60 * 60 * 1000);
+      }
+    }
+
+    it.each(["at once", "nine minutes later", "with the old cookie put back", "at the copy that signed out"])("%s creates no session and spends no code", async (when) => {
+      const { w, browser } = await renewing();
+      const back = await leave(w, browser, GAIN);
+      const old = browser.jar.get(SESSION) ?? "";
+      await signOut(browser);
+      if (when === "nine minutes later") w.advance(9 * 60 * 1000);
+      if (when === "with the old cookie put back") browser.jar.set(SESSION, old);
+      if (when !== "at the copy that signed out") browser.host = w.hostCopy(BOTH);
+      const spent = w.fake.calls().authorizationCode;
+      const answer = await land(browser, back);
+      expect([answer.status, answer.location]).toEqual([200, null]);
+      expect(answer.body).toContain("/auth/login");
+      expect(w.fake.calls().authorizationCode).toBe(spent);
+      expect(answer.setCookies.filter((line) => line.startsWith(`${SESSION}=v1`))).toEqual([]);
+      expect(cookieNamed(answer.setCookies, HANDOFF)).toBeUndefined();
+      expect(clears(answer.setCookies, FLOW)).toBe(true);
+      await expectSignedOut(w, browser);
+    });
+
+    it("creates no session with the marker lost either, nor for a flow naming another root", async () => {
+      const { w, browser } = await renewing();
+      const back = await leave(w, browser, GAIN);
+      const before = browser.copy();
+      await signOut(browser);
+      browser.jar.delete("__Host-demo_ended");
+      browser.host = w.hostCopy(BOTH);
+      await land(browser, back);
+      await expectSignedOut(w, browser);
+
+      const other = await renewing();
+      const next = await leave(other.w, other.browser, GAIN);
+      const flow = openEnvelope(other.w.key, "flow", other.browser.jar.get(FLOW), other.w.now(), ["state", "verifier", "return_to", "sid", "sub", "had"] as const);
+      other.browser.jar.set(FLOW, sealEnvelope(other.w.key, "flow", { ...flow, root: "another" }, other.w.now(), 600));
+      const kept = other.browser.jar.get(SESSION);
+      const spent = other.w.fake.calls().authorizationCode;
+      expect((await land(other.browser, next)).location).toBe("/deep/path?q=1");
+      expect(other.browser.jar.get(SESSION)).toBe(kept);
+      expect(other.w.fake.calls().authorizationCode).toBe(spent);
+      expect(before.jar.has(SESSION)).toBe(true);
+    });
+
+    it.each(["exchange", "revoke of the old family"])("signed out at the same copy during its %s: the new family ends and no session is set", async (stage) => {
+      let fetchFrom: typeof globalThis.fetch | undefined;
+      let hold = false;
+      let entered: () => void = () => undefined;
+      let release: () => void = () => undefined;
+      const at = new Promise<void>((resolve) => { entered = resolve; });
+      const gate = new Promise<void>((resolve) => { release = resolve; });
+      const w = world({
+        renews: {},
+        fetch: async (input, init) => {
+          const path = new URL(new Request(input, init).url).pathname;
+          if (fetchFrom === undefined) throw new Error("no kernel");
+          const answer = await fetchFrom(input, init);
+          if (hold && path === (stage === "exchange" ? "/token" : "/revoke")) {
+            hold = false;
+            entered();
+            await gate;
+          }
+          return answer;
+        },
+      });
+      fetchFrom = w.fake.fetch;
+      const browser = w.browser();
+      await browser.signIn("/");
+      browser.host = w.hostCopy(BOTH);
+      const back = await leave(w, browser, GAIN);
+      const sent = browser.copy();
+      hold = true;
+      const pending = sent.request(callback(back));
+      await at;
+      await signOut(browser);
+      release();
+      const answer = await pending;
+      expect(answer.setCookies.filter((line) => line.startsWith(`${SESSION}=v1`))).toEqual([]);
+      expect(answer.setCookies.filter((line) => line.startsWith(`${HANDOFF}=v1`))).toEqual([]);
+      expect(w.fake.revokedFamilies()).toBe(2);
+      browser.keep(answer);
+      await expectSignedOut(w, browser);
+    });
+
+    it("signed out while its sign-out is still revoking at the same copy: the renewal creates no session", async () => {
+      let fetchFrom: typeof globalThis.fetch | undefined;
+      let hold = false;
+      let entered: () => void = () => undefined;
+      let release: () => void = () => undefined;
+      const at = new Promise<void>((resolve) => { entered = resolve; });
+      const gate = new Promise<void>((resolve) => { release = resolve; });
+      const w = world({
+        renews: {},
+        fetch: async (input, init) => {
+          if (fetchFrom === undefined) throw new Error("no kernel");
+          if (hold && new URL(new Request(input, init).url).pathname === "/revoke") {
+            hold = false;
+            entered();
+            await gate;
+          }
+          return fetchFrom(input, init);
+        },
+      });
+      fetchFrom = w.fake.fetch;
+      const browser = w.browser();
+      await browser.signIn("/");
+      browser.host = w.hostCopy(BOTH);
+      const back = await leave(w, browser, GAIN);
+      const sent = browser.copy();
+      hold = true;
+      const leaving = signOut(browser);
+      await at;
+      const answer = await sent.request(callback(back));
+      release();
+      await leaving;
+      expect(answer.setCookies.filter((line) => line.startsWith(`${SESSION}=v1`))).toEqual([]);
+      browser.keep(answer);
+      await expectSignedOut(w, browser);
+    });
+
+    it.each([false, true])("with renewal switched off before it returns, it signs nobody in (signed out first: %s)", async (out) => {
+      const { w, browser } = await renewing();
+      const back = await leave(w, browser, GAIN);
+      if (out) await signOut(browser);
+      const kept = browser.jar.get(SESSION);
+      browser.host = w.hostCopy(BOTH, false);
+      const spent = w.fake.calls().authorizationCode;
+      const answer = await land(browser, back);
+      expect(w.fake.calls().authorizationCode).toBe(spent);
+      expect(browser.jar.get(SESSION)).toBe(kept);
+      expect([answer.status, answer.location]).toEqual(out ? [200, null] : [302, "/deep/path?q=1"]);
+      expect(answer.setCookies.filter((line) => !line.startsWith(`${FLOW}=`))).toEqual([]);
+      expect((await browser.request("/api/me", { headers: API })).status).toBe(out ? 401 : 200);
+    });
+
+    it("a second tab's renewal, returning once the first has renewed, spends no code and keeps the renewed session", async () => {
+      const { w, browser } = await renewing();
+      const first = await leave(w, browser, GAIN);
+      const flow = browser.jar.get(FLOW) ?? "";
+      const start = await browser.request(LOGIN);
+      const second = new URL(w.fake.approve(start.location ?? ""));
+      const secondFlow = browser.jar.get(FLOW) ?? "";
+      browser.jar.set(FLOW, flow);
+      await land(browser, first);
+      const renewed = browser.jar.get(SESSION);
+      browser.jar.set(FLOW, secondFlow);
+      const spent = w.fake.calls().authorizationCode;
+      expect((await land(browser, second)).location).toBe("/deep/path?q=1");
+      expect(w.fake.calls().authorizationCode).toBe(spent);
+      expect(browser.jar.get(SESSION)).toBe(renewed);
+    });
+
+    it.each(["access_denied", "server_error"])("answered %s, it signs nobody in", async (error) => {
+      const { w, browser } = await renewing();
+      const back = await leave(w, browser, GAIN);
+      await signOut(browser);
+      await land(browser, asError(back, error));
+      await expectSignedOut(w, browser);
+    });
+
+    it("an answer sent before sign-out and arriving after it is refused at every copy", async () => {
+      const { w, browser } = await renewing();
+      const back = await leave(w, browser, GAIN);
+      const late = await land(browser.copy(w.hostCopy(BOTH)), back);
+      await signOut(browser);
+      browser.keep(late);
+      await expectSignedOut(w, browser);
+      expect(w.fake.revokedFamilies()).toBe(2);
+    });
+
+    it("an ordinary sign-in straight after sign-out, its marker present, works and renews as any other", async () => {
+      const { w, browser } = await renewing();
+      await signOut(browser);
+      browser.host = w.hostCopy(["demo.read"]);
+      expect((await browser.signIn("/deep/path?q=1", OLD)).location).toBe("/deep/path?q=1");
+      browser.host = w.hostCopy(BOTH);
+      expect((await land(browser, await leave(w, browser, GAIN))).location).toBe("/deep/path?q=1");
+      browser.host = w.hostCopy(BOTH);
+      await expectServed(browser);
+    });
+
+    it("deletes each cookie under the name, path and flags it was set with", async () => {
+      const { w, browser } = await renewing();
+      await land(browser, await leave(w, browser, GAIN));
+      const out = await signOut(browser);
+      for (const name of [SESSION, HANDOFF]) {
+        expect((cookieNamed(out.setCookies, name) ?? "").split("; ").sort()).toEqual(
+          [`${name}=`, "HttpOnly", "Max-Age=0", "Path=/", "SameSite=Lax", "Secure"].sort(),
+        );
+      }
+    });
+  });
+
+  it("a renewal that returns after the browser signed in afresh keeps that session and spends no code", async () => {
     const { w, browser } = await renewing();
     const back = await leave(w, browser, "demo.read demo.export");
     const flow = browser.jar.get(FLOW) ?? "";
     await browser.signIn("/", OLD);
     const current = browser.jar.get(SESSION);
     browser.jar.set(FLOW, flow);
+    const spent = w.fake.calls().authorizationCode;
     expect((await land(browser, back)).location).toBe("/deep/path?q=1");
     expect(browser.jar.get(SESSION)).toBe(current);
-    expect(w.fake.revokedFamilies()).toBe(1);
+    expect(w.fake.calls().authorizationCode).toBe(spent);
   });
 
   it("a decline still holds in a session kept alive past a cookie's longest life", async () => {
