@@ -46,6 +46,11 @@ export interface ModelCredentialValue {
  * only the names in `credentials`, and it never returns a value.
  */
 export interface SecretStoreWriter {
+  /**
+   * At most 64 entries. The kernel's model credential area refuses a longer
+   * list when it is declared, before any request: its listing answers every
+   * entry, and one past the bound could be rotated but never shown.
+   */
   readonly credentials: readonly ModelCredentialEntry[];
   /** Replace the named secret's value; the store's new version when it keeps one. */
   write(name: string, value: string): Promise<{ version?: string }>;
@@ -81,8 +86,10 @@ export interface ModelCredentialReaderOptions {
   now?: () => number;
   /**
    * Called after each read from the store, never with the value. Best effort:
-   * a report that fails never fails the model call, and the report client
-   * logs its own failure (`createKernelModelCredentialReport`).
+   * a report that fails never fails the model call, and its rejection is
+   * dropped here. `createKernelModelCredentialReport` writes one
+   * `outbound_call_failed` line for each of its own failures, so wire a logger
+   * to it; an `onRead` of your own logs its own.
    */
   onRead?: (read: ModelCredentialRead) => Promise<unknown>;
 }
@@ -111,7 +118,7 @@ export function createModelCredentialReader(options: ModelCredentialReaderOption
   function report(read: ModelCredentialRead): void {
     if (options.onRead === undefined) return;
     const onRead = options.onRead;
-    // The report client logs its own failure (outbound_call_failed); a report never fails the model call.
+    // A report never fails the model call: the rejection is dropped here. The kernel report client logs its own failures; another `onRead` logs its own.
     void Promise.resolve().then(() => onRead(read)).catch(() => undefined);
   }
 
@@ -200,7 +207,11 @@ export interface KernelModelCredentialReportConfig {
   serviceToken: () => Promise<string>;
   /** The call's budget in milliseconds, its retry included. Default 10 s. */
   timeoutMs?: number;
-  /** Writes `outbound_call_failed` per failed attempt, target `kernel_model_credential` (`ARCH-21b`). */
+  /**
+   * Writes `outbound_call_failed` per failed attempt and for a token mint that
+   * threw (`reason: "token"`), target `kernel_model_credential` (`ARCH-21b`);
+   * identifiers only, never the token, a header or a body (`SEC-05`).
+   */
   logger: Logger;
   fetch?: typeof globalThis.fetch;
 }
@@ -221,7 +232,11 @@ export class ModelCredentialReportRefused extends Error {
  * `onRead`: a `POST` of the name and version under the app's service token.
  * The kernel takes the app from the token's service binding. It throws
  * `KernelUnreachable` when the kernel cannot be reached or answers `429` or
- * `5xx`, and `ModelCredentialReportRefused` on a refusal.
+ * `5xx`, and `ModelCredentialReportRefused` on a refusal. Every failure writes
+ * one `outbound_call_failed` line to `logger`: the fetch's own per failed
+ * attempt (network, `429`, `5xx`), one for a token mint that threw, and one for
+ * a `4xx` refusal. So a caller that drops the rejection, as the reader does,
+ * still leaves a line.
  */
 export function createKernelModelCredentialReport(
   config: KernelModelCredentialReportConfig,
@@ -233,6 +248,12 @@ export function createKernelModelCredentialReport(
     try {
       token = await config.serviceToken();
     } catch (cause) {
+      // `SEC-05`: the cause (its message may hold a token) is never written; the fixed reason alone.
+      config.logger.internal("outbound_call_failed", {
+        method: "POST",
+        target: "kernel_model_credential",
+        reason: "token",
+      });
       throw new KernelUnreachable("model_credential", cause);
     }
     let response: Response;
@@ -260,7 +281,16 @@ export function createKernelModelCredentialReport(
     if (!response.ok) {
       // `SEC-05`: the code only, never the detail.
       const code = typeof body === "object" && body !== null ? (body as { code?: unknown }).code : undefined;
-      throw new ModelCredentialReportRefused(response.status, typeof code === "string" ? code : "unknown");
+      const refused = typeof code === "string" ? code : "unknown";
+      // `SEC-05`: the status and the code alone, never the detail or the body. One line: the fetch logged none for a `4xx` it does not retry.
+      config.logger.internal("outbound_call_failed", {
+        method: "POST",
+        target: "kernel_model_credential",
+        reason: "refused",
+        status: response.status,
+        error_code: refused,
+      });
+      throw new ModelCredentialReportRefused(response.status, refused);
     }
   };
 }

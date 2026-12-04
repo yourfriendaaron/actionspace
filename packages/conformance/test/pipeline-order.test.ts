@@ -95,6 +95,10 @@ function recordingPorts(): Recording {
         at("3", "principal_wide" in key ? "budget.hasRoom (principal)" : "budget.hasRoom");
         return true;
       },
+      ownerRoom: async () => {
+        at("3", "budget.ownerRoom");
+        return true;
+      },
       record: async () => {
         // Unlabelled: not a pipeline step.
       },
@@ -400,6 +404,7 @@ describe("the invoker runs the contract's steps in the contract's order", () => 
     // The whole sequence, so a failure prints what actually happened.
     expect(verdict.sequence).toEqual([
       "2",
+      "3",
       "3",
       "3",
       "3",

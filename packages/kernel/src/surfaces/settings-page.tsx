@@ -8,8 +8,9 @@
  * width, one under another on a phone and side by side from `md` up
  * (`admin-equal-buttons`). Its app section, under the product's name, links
  * to the model credentials page, the kernel's one setting that applies to
- * everyone; it is left out when that area is not served or the person's token
- * holds none of its scopes. That page has no top tab: the header holds seven
+ * everyone; it is left out when that area is not served or the person may not
+ * open the page, which is to hold the read scope its GET requires (the write
+ * scope alone shows no link). That page has no top tab: the header holds seven
  * tabs at 1280 px wide, and an eighth clips.
  *
  * SECURITY (`SEC-07`): every value is a React child or attribute, so React
@@ -64,7 +65,7 @@ function KernelSettings() {
   );
 }
 
-/** The settings page as one HTML document; `modelCredentials` shows the app section's link to that page. */
+/** The settings page as one HTML document; `modelCredentials` shows the app section's link to that page, for a person who may open it (holds the read scope). */
 export function settingsPage(nav?: readonly AdminNavItem[], modelCredentials = false): string {
   return adminDocument({
     nav,

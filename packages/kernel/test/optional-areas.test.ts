@@ -8,8 +8,8 @@
  */
 
 import { afterEach, describe, expect, it } from "vitest";
-import { Registry, canonicalize, sha256Hex } from "@yourfriendaaron/capability";
-import type { AuthzContext, RegisteredCapability } from "@yourfriendaaron/capability";
+import { Registry, canonicalize, createMemorySecretStore, sha256Hex } from "@yourfriendaaron/capability";
+import type { AuthzContext, RegisteredCapability, SecretStoreWriter } from "@yourfriendaaron/capability";
 import { buildAuthzContext, captureLogger } from "@yourfriendaaron/capability/testing";
 import { createStaticCredential } from "../src/adapters/static-credential/credential.js";
 import { declareAuditCapabilities } from "../src/capabilities/audit/audit.js";
@@ -87,7 +87,7 @@ const stores = (): KernelCapabilityStores => ({ freeze: { isFrozen: async () => 
 const declareAll: Declare = (stores, registry) => declareKernelCapabilities(stores, registry);
 
 /** `provider` false builds a kernel with no sign-in leg, whose pages answer a signed-out person with their own frame. */
-async function runtimeDeclaring(declare: Declare, provider = true) {
+async function runtimeDeclaring(declare: Declare, provider = true, secretStore?: () => SecretStoreWriter) {
   configureFixtureIdentity();
   configureKernelSurfaces(fixtureSurfacesConfig(ISSUER));
   const scratch = new Registry();
@@ -101,6 +101,7 @@ async function runtimeDeclaring(declare: Declare, provider = true) {
     trustedProxyHops: 0,
     database: () => ({ url: "postgresql://fixture:fixture@127.0.0.1:9/kernel", credential: createStaticCredential() }),
     capabilities: { registry: new Registry(), declare },
+    ...(secretStore === undefined ? {} : { secretStore }),
   });
   return createKernelRuntime({
     db: NO_DATABASE,
@@ -276,5 +277,17 @@ describe("an optional kernel area (contracts/scope.md)", () => {
       resetKernelSurfaces();
       resetKernelIdentity();
     }
+  });
+
+  // The bug it catches: the runtime dropping the composition's secret store, so a kernel that composed one lists nothing and refuses every rotation.
+  it("hands the composition's secret store to the model credentials area when it builds the runtime", async () => {
+    const store = createMemorySecretStore([{ name: "model-provider", label: "Model provider key" }]);
+    let handed: KernelCapabilityStores["secretStore"];
+    const declare: Declare = (given, registry) => {
+      handed = given.secretStore;
+      declareKernelCapabilities(given, registry);
+    };
+    await runtimeDeclaring(declare, true, () => store);
+    expect(handed).toBe(store);
   });
 });

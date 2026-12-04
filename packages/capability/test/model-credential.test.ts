@@ -8,6 +8,7 @@
 import { describe, expect, it } from "vitest";
 import {
   KERNEL_MODEL_CREDENTIAL_READ_PATH,
+  KernelUnreachable,
   ModelCredentialReportRefused,
   SecretNotHeld,
   createKernelModelCredentialReport,
@@ -146,5 +147,43 @@ describe("the kernel read report", () => {
     ]);
     status = 404;
     await expect(report({ name: ENTRY.name })).rejects.toEqual(new ModelCredentialReportRefused(404, "not_found"));
+  });
+
+  it("logs one line when the token mint throws, and one for a 4xx refusal, with no secret in either", async () => {
+    const tokenSecret = "service-token-secret-7c3d";
+    const logger = captureLogger();
+    const minting = createKernelModelCredentialReport({
+      endpoint: `https://kernel.example.test${KERNEL_MODEL_CREDENTIAL_READ_PATH}`,
+      serviceToken: async () => {
+        throw new Error(`the mint failed for ${tokenSecret}`);
+      },
+      logger,
+      fetch: async () => {
+        throw new Error("unreachable: the token mint failed first");
+      },
+    });
+    await expect(minting({ name: ENTRY.name, version: "3" })).rejects.toBeInstanceOf(KernelUnreachable);
+    expect(logger.events("outbound_call_failed")).toHaveLength(1);
+    logger.expectEvent("outbound_call_failed", { method: "POST", target: "kernel_model_credential", reason: "token" });
+
+    const refused = createKernelModelCredentialReport({
+      endpoint: `https://kernel.example.test${KERNEL_MODEL_CREDENTIAL_READ_PATH}`,
+      serviceToken: async () => tokenSecret,
+      logger,
+      fetch: async () =>
+        new Response(JSON.stringify({ code: "not_found", detail: "body-detail-4e5f" }), {
+          status: 404,
+          headers: { "content-type": "application/json" },
+        }),
+    });
+    await expect(refused({ name: ENTRY.name })).rejects.toEqual(new ModelCredentialReportRefused(404, "not_found"));
+    const lines = logger.events("outbound_call_failed");
+    expect(lines).toHaveLength(2);
+    logger.expectEvent("outbound_call_failed", { method: "POST", target: "kernel_model_credential", reason: "refused", status: 404 });
+    // `SEC-05`: the token, the mint's message and the kernel's detail reach no line.
+    const written = JSON.stringify(logger.lines);
+    expect(written).not.toContain(tokenSecret);
+    expect(written).not.toContain("body-detail-4e5f");
+    expect(written).not.toContain("the mint failed");
   });
 });

@@ -62,10 +62,9 @@ export function mountSettingsAdmin(app: Hono, deps: AdminHomeDeps): void {
       logFailure(err, correlationId);
       return refusedPage(c, { kind: "error", correlationId }, statusFor(err), correlationId);
     }
-    // The link only where the page is served and the person may open it; the page itself still checks.
+    // The link only where the page is served and the person may open it: they hold the read scope the page's own GET requires. The write scope alone rotates over REST but opens no page, so it shows no link.
     const modelCredentials =
-      deps.unservedPages?.has("modelCredentials") !== true &&
-      [KERNEL_SCOPES.MODEL_CREDENTIAL_READ, KERNEL_SCOPES.MODEL_CREDENTIAL_WRITE].some((scope) => auth.ctx.scopes.includes(scope));
+      deps.unservedPages?.has("modelCredentials") !== true && auth.ctx.scopes.includes(KERNEL_SCOPES.MODEL_CREDENTIAL_READ);
     return htmlResponse(c, settingsPage(nav, modelCredentials), 200, correlationId);
   });
 }

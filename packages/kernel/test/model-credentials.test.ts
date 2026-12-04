@@ -13,6 +13,7 @@ import type { AuthzContext, AuthzFields, InvocationMeta } from "@yourfriendaaron
 import { buildAuthzContext, memoryRuntimePorts } from "@yourfriendaaron/capability/testing";
 import { afterEach, describe, expect, it } from "vitest";
 import { declareKernelCapabilities } from "../src/capabilities/declare.js";
+import { MODEL_CREDENTIAL_LIST_LIMIT } from "../src/capabilities/model-credentials/model-credentials.js";
 import type { SqlClient } from "../src/db-client.js";
 import { resetKernelIdentity } from "../src/identity/policy.js";
 import { ADMIN_PAGE_SCOPES, KERNEL_SCOPES } from "../src/identity/scopes.js";
@@ -219,5 +220,22 @@ describe("list_model_credentials and record_model_credential_read", () => {
     });
     expect(await invoke(registry.get("list_model_credentials")!, {}, context(), META)).toEqual({ credentials: [], store_configured: false });
     await expect(invoke(registry.get("rotate_model_credential")!, { name: NAME, value: SENTINEL }, context(), META)).rejects.toBeInstanceOf(NotFound);
+  });
+
+  it("refuses a secret store listing more credentials than the area lists, at declaration and before any request", () => {
+    configureFixtureIdentity();
+    const entries = Array.from({ length: MODEL_CREDENTIAL_LIST_LIMIT + 1 }, (_, index) => ({ name: `key-${String(index)}`, label: `Key ${String(index)}` }));
+    const declared = (count: number) =>
+      declareKernelCapabilities(
+        {
+          freeze: { isFrozen: async () => false },
+          clientSecretMac: createClientSecretMac({ current: Buffer.alloc(32, 7) }),
+          secretStore: createMemorySecretStore(entries.slice(0, count)),
+        },
+        new Registry(),
+      );
+    // The bound itself is declared, and lists every entry: none is cut off.
+    expect(declared(MODEL_CREDENTIAL_LIST_LIMIT)).toBeUndefined();
+    expect(() => declared(MODEL_CREDENTIAL_LIST_LIMIT + 1)).toThrow(/65 credentials.*64/);
   });
 });
