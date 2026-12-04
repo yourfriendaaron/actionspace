@@ -7,7 +7,7 @@
  */
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
-import { DomainError, PayeeRefused, Registry, SpendCapReached } from "@yourfriendaaron/capability";
+import { Conflict, DomainError, PayeeRefused, Registry, SpendCapReached } from "@yourfriendaaron/capability";
 import { buildAuthzContext } from "@yourfriendaaron/capability/testing";
 import type { Invoke, Logger } from "@yourfriendaaron/capability";
 import { AGENT_ACT_SURFACE, createAgentTaskActivities } from "../src/index.js";
@@ -107,6 +107,19 @@ describe("a mandated act's recorded outcome (AUTHZ-15b)", () => {
     const { answer, acts } = await actOnce(within);
     expect(answer).toMatchObject({ kind: "result", result: { outcome, operation_id: "bop:tsk_outcome:3:0" } });
     expect(acts).toMatchObject([{ operation_id: "bop:tsk_outcome:3:0", outcome }]);
+  });
+});
+
+describe("an act refused with a conflict (API-13, ERR-13)", () => {
+  it("is thrown for a retry while its key is in flight, and recorded as nothing", async () => {
+    const inFlight = new Conflict("idempotency_in_flight", "A request with this idempotency key is still running.");
+    await expect(actOnce(undefined, inFlight)).rejects.toBe(inFlight);
+  });
+
+  it("is recorded refused for a business conflict, even one whose code starts the same", async () => {
+    // Catches a match on the detail's prefix, which retries a settled refusal until the task's limit.
+    const { answer } = await actOnce(undefined, new Conflict("idempotency_in_flight_report", "The report is closed."));
+    expect(answer).toMatchObject({ kind: "result", result: { outcome: "refused", error_code: "conflict" } });
   });
 });
 

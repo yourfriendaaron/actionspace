@@ -235,9 +235,27 @@ export class NotFound extends DomainError {
   }
 }
 
+/** The `Conflict` code of a request whose idempotency key another run still holds (`API-13`), and its `extensions.reason` (`ERR-13`). */
+const IDEMPOTENCY_IN_FLIGHT = "idempotency_in_flight";
+
+/** One second, the shortest wait `Retry-After` can state: the claim does not say when its holder ends. */
+const IN_FLIGHT_RETRY_AFTER_SECONDS = 1;
+
+/**
+ * `idempotency_in_flight` alone is cured by a retry, so it alone carries a
+ * reason and a wait, whoever throws it (`ERR-01`, `ERR-13`). Every other
+ * conflict carries neither.
+ */
 export class Conflict extends DomainError {
+  readonly retry_after_seconds: number | undefined;
   constructor(code: string, detail: string) {
-    super({ code: "conflict", detail: `${code}: ${detail}` });
+    const inFlight = code === IDEMPOTENCY_IN_FLIGHT;
+    super({
+      code: "conflict",
+      detail: `${code}: ${detail}`,
+      ...(inFlight ? { extensions: { reason: IDEMPOTENCY_IN_FLIGHT } } : {}),
+    });
+    this.retry_after_seconds = inFlight ? IN_FLIGHT_RETRY_AFTER_SECONDS : undefined;
   }
 }
 
@@ -383,7 +401,7 @@ export const SERVICE_UNAVAILABLE_RETRY_AFTER_SECONDS = 5;
 
 /** `API-17`. The seconds after which a retry can succeed, for the failures that say so. */
 export function retryAfterSecondsOf(err: unknown): number | undefined {
-  if (err instanceof RateLimited || err instanceof SpendCapReached) return err.retry_after_seconds;
+  if (err instanceof RateLimited || err instanceof SpendCapReached || err instanceof Conflict) return err.retry_after_seconds;
   if (err instanceof ServiceUnavailable) return SERVICE_UNAVAILABLE_RETRY_AFTER_SECONDS;
   return undefined;
 }

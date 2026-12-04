@@ -18,11 +18,11 @@
  *   each call, so a caller that repeats a call after a lost answer passes the
  *   first call's `idempotencyKey`.
  * - **Failures** arrive as RFC 9457 problem JSON (`ERR-03`) and become an
- *   `ApiError` carrying the code and the `x-correlation-id` the error state
- *   shows (`DSN-09`). The problem's `detail` is written for a developer or a
- *   model and is not kept: a screen shows a sentence for the code
- *   (`ErrorState`, with the app's own codes through `AppStatesProvider`;
- *   `DSN-15`). A request that never got an answer is
+ *   `ApiError` carrying the code, the problem's `extensions` (`ERR-13`) and
+ *   the `x-correlation-id` the error state shows (`DSN-09`). The problem's
+ *   `detail` is written for a developer or a model and is not kept: a screen
+ *   shows a sentence for the code (`ErrorState`, with the app's own codes
+ *   through `AppStatesProvider`; `DSN-15`). A request that never got an answer is
  *   `ApiError` with status 0 and no correlation id.
  * - **Deadline.** Each call runs under the live client's deadline
  *   (`live/deadline.ts`), joined to the caller's signal: every wait (the
@@ -85,7 +85,9 @@ export class ApiError extends Error {
   /** The request's `x-correlation-id`; `null` when no server answered. */
   readonly correlationId: string | null;
   readonly errors: readonly ProblemFieldError[] | undefined;
-  /** Seconds from `Retry-After`, on a `429`. */
+  /** `ERR-13`: the problem's named identifiers, such as the `reason` of a `conflict` on a key in flight; `undefined` when it has none. */
+  readonly extensions: Readonly<Record<string, string>> | undefined;
+  /** Seconds from `Retry-After`, on any failure that carries it. */
   readonly retryAfterSeconds: number | undefined;
 
   constructor(init: {
@@ -94,6 +96,7 @@ export class ApiError extends Error {
     title: string;
     correlationId: string | null;
     errors?: readonly ProblemFieldError[] | undefined;
+    extensions?: Readonly<Record<string, string>> | undefined;
     retryAfterSeconds?: number | undefined;
   }) {
     super(init.title);
@@ -102,6 +105,7 @@ export class ApiError extends Error {
     this.title = init.title;
     this.correlationId = init.correlationId;
     this.errors = init.errors;
+    this.extensions = init.extensions;
     this.retryAfterSeconds = init.retryAfterSeconds;
   }
 }
@@ -193,6 +197,10 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+function isStringRecord(value: unknown): value is Record<string, string> {
+  return isRecord(value) && Object.values(value).every((each) => typeof each === "string");
+}
+
 function optionalString(value: unknown): string | undefined {
   return typeof value === "string" && value !== "" ? value : undefined;
 }
@@ -222,6 +230,7 @@ async function problemFrom(response: Response, now: number): Promise<ApiError> {
     title: optionalString(problem["title"]) ?? (response.statusText || "Request failed"),
     correlationId,
     errors,
+    extensions: isStringRecord(problem["extensions"]) ? problem["extensions"] : undefined,
     retryAfterSeconds: retryAfter(response.headers.get("retry-after"), now),
   });
 }

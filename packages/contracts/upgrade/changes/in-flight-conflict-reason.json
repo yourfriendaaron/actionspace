@@ -1,0 +1,26 @@
+{
+  "steps": [
+    {
+      "when": "an app whose capabilities declare idempotency: \"key\", or a client that calls one",
+      "do": "Nothing to change. The 409 conflict for an idempotency key still in flight now carries extensions.reason \"idempotency_in_flight\" and retry_after_seconds, and REST sends Retry-After. Its code and detail are unchanged, and no other conflict carries either. A client that told it apart by its detail or by tracking its keys can read extensions.reason instead; the design system's ApiError keeps it as error.extensions."
+    }
+  ],
+  "exports": [
+    {
+      "package": "@yourfriendaaron/capability",
+      "name": "Conflict.retry_after_seconds",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/design-system",
+      "name": "ApiError.extensions (./app)",
+      "change": "added"
+    }
+  ],
+  "fixtures": [
+    {
+      "what": "A test that pins the whole body or headers of the 409 for an idempotency key in flight now sees extensions, retry_after_seconds and Retry-After.",
+      "grep": "idempotency_in_flight"
+    }
+  ]
+}

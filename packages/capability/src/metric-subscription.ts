@@ -958,7 +958,7 @@ export function defineMetricSubscriptions(options: DefineMetricSubscriptionsOpti
       {
         code: "conflict",
         status: 409,
-        when: "another run changed the subscription between this call's read and its write, or the fire time is not the subscription's next one",
+        when: "another run changed the subscription between this call's read and its write, or the fire time is not the subscription's next one; extensions.reason is idempotency_in_flight",
       },
       {
         code: code("metric_evaluation_unkeyed"),
