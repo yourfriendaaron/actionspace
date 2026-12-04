@@ -40,6 +40,7 @@ export type {
   BaseRegistryDeltaArgs,
   BaseRegistryDeltaVerdict,
   BaseSnapshot,
+  BaseSnapshotAbsence,
   BaseSnapshotArgs,
 } from "./base-snapshot.js";
 

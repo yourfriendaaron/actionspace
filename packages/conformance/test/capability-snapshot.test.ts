@@ -46,9 +46,13 @@ const gate = auditBaseRegistryDelta({
   root: ROOT,
   path: relative(ROOT, fileURLToPath(SNAPSHOT)),
   markers: relative(ROOT, fileURLToPath(APPROVALS)),
+  base: process.env["SNAPSHOT_BASE"],
+  ci: process.env["CI"],
 });
 /** The merge base's copy, the previous side of both base comparisons. */
 const base = gate.base;
+/** Nothing to compare and nothing owed: the gate passed without a base. */
+const skipBase = base === undefined && gate.ok;
 /** The same bytes, parsed: `classifyRegistryDelta` reads values, not JSON text. */
 const committedEntries = JSON.parse(committed) as Record<string, unknown>[];
 
@@ -274,13 +278,14 @@ describe("the classifier is wired to the committed snapshot", () => {
   });
 });
 
-const BASE = base === undefined ? "no base snapshot on the base branch yet" : "the base snapshot";
-if (base === undefined) {
+const BASE = base === undefined ? "no base snapshot" : "the base snapshot";
+if (skipBase) {
   console.warn(`capability-snapshot: skipping both base comparisons. ${gate.report}`);
 }
 
 describe("the compatibility level is wired to the merge base (API-15a)", () => {
-  it.skipIf(base === undefined)(`passes the live registry against ${BASE}`, () => {
+  it.skipIf(skipBase)(`passes the live registry against ${BASE}`, () => {
+    expect(base, gate.report).toBeDefined();
     const verdict = checkCompatibilityLevel({ previous: base?.entries ?? [], current: live() });
     expect(verdict.ok, verdict.report).toBe(true);
     expect(verdict.currentLevel).toBe(1);
@@ -316,7 +321,7 @@ describe("the compatibility level is wired to the merge base (API-15a)", () => {
 
 describe("the delta gate is wired to the merge base (CAP-14)", () => {
   // A regenerated snapshot moves with the registry; only the base shows what loosened.
-  it.skipIf(base === undefined)(`holds every loosening since ${BASE} to a marker this change adds`, () => {
+  it.skipIf(skipBase)(`holds every loosening since ${BASE} to a marker this change adds`, () => {
     expect(gate.ok, gate.report).toBe(true);
   });
 

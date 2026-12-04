@@ -25,11 +25,16 @@
  * a marker the base already carried approves nothing, and the gate's report
  * prints the marker each unapproved delta needs. `checkCompatibilityLevel`
  * reads the same merge base, so a field removed and the snapshot regenerated
- * is still compared with what callers were built against. With no merge base
- * (a first commit, a shallow clone without the base branch) or no snapshot on
- * the base, both comparisons are skipped with the reason logged, so CI's
- * checkout fetches the base branch's history (`fetch-depth: 0`). The worked
- * version is `packages/conformance/test/capability-snapshot.test.ts`.
+ * is still compared with what callers were built against.
+ *
+ * The base is `main`, or the branch or commit sha in `SNAPSHOT_BASE`. CI sets
+ * it to the merge proposal's base and fetches the history down to it
+ * (`contracts/guides/platform-adapters.md` "CI"), since a checkout of only the
+ * pipeline commit has no `main`. When the base predates the snapshot (the
+ * first commit to carry one), both comparisons skip with the reason logged.
+ * With no merge base, they skip with the reason logged outside CI and fail in
+ * CI (`CI` set, and not `false`), naming the base tried. The worked version is
+ * `packages/conformance/test/capability-snapshot.test.ts`.
  *
  * `checkAttestations` reports `missing` for any `{ none: true, reason }`
  * opt-out, since no descriptor carries `reattest_by` (a `CAP-17`/`CAP-19`
@@ -63,9 +68,13 @@ const gate = auditBaseRegistryDelta({
   root: ROOT,
   path: relative(ROOT, fileURLToPath(SNAPSHOT)),
   markers: relative(ROOT, fileURLToPath(APPROVALS)),
+  base: process.env["SNAPSHOT_BASE"],
+  ci: process.env["CI"],
 });
 /** The merge base's copy, the previous side of both base comparisons. */
 const base = gate.base;
+/** Nothing to compare and nothing owed: the gate passed without a base. */
+const skipBase = base === undefined && gate.ok;
 
 const MATRIX = new URL("../surface-matrix.json", import.meta.url);
 const committedMatrix = readFileSync(MATRIX, "utf8");
@@ -132,21 +141,22 @@ describe("the committed surface matrix is the live registry's", () => {
   });
 });
 
-const BASE = base === undefined ? "no base snapshot on the base branch yet" : "the base snapshot";
-if (base === undefined) {
+const BASE = base === undefined ? "no base snapshot" : "the base snapshot";
+if (skipBase) {
   console.warn(`capability-snapshot: skipping both base comparisons. ${gate.report}`);
 }
 
 describe("the delta gate is wired to the merge base (CAP-14)", () => {
   // A regenerated snapshot moves with the registry; only the base shows what loosened.
-  it.skipIf(base === undefined)(`holds every loosening since ${BASE} to a marker this change adds`, () => {
+  it.skipIf(skipBase)(`holds every loosening since ${BASE} to a marker this change adds`, () => {
     expect(gate.ok, gate.report).toBe(true);
   });
 });
 
 describe("the compatibility level is wired to the merge base (API-15a)", () => {
   // A regenerated snapshot in this tree is not the previous shape: the base is.
-  it.skipIf(base === undefined)(`passes the live registry against ${BASE}`, () => {
+  it.skipIf(skipBase)(`passes the live registry against ${BASE}`, () => {
+    expect(base, gate.report).toBeDefined();
     const verdict = checkCompatibilityLevel({ previous: base?.entries ?? [], current: live() });
     expect(verdict.ok, verdict.report).toBe(true);
   });

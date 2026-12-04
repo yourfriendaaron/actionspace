@@ -28,10 +28,11 @@ afterAll(() => {
   for (const root of roots) rmSync(root, { recursive: true, force: true });
 });
 
-function repository(): string {
+/** A repository whose first branch is `branch`: `main`, or another name when the test wants no `main` at all. */
+function repository(branch = "main"): string {
   const root = mkdtempSync(join(tmpdir(), "base-snapshot-"));
   roots.push(root);
-  git(root, "init", "-q", "-b", "main");
+  git(root, "init", "-q", "-b", branch);
   git(root, "config", "user.email", "test@example.com");
   git(root, "config", "user.name", "Test");
   mkdirSync(join(root, "apps/example"), { recursive: true });
@@ -99,6 +100,15 @@ describe("readBaseSnapshot", () => {
     git(root, "checkout", "-q", "-b", "feature");
 
     expect(readBaseSnapshot({ root, path: PATH })?.entries[0]?.["compat_level"]).toBe(1);
+  });
+
+  it("reads main when the base is given empty, as a CI variable with no value passes it", () => {
+    const root = repository();
+    writeFileSync(join(root, PATH), ROWS);
+    commit(root, "base");
+    git(root, "checkout", "-q", "-b", "feature");
+
+    expect(readBaseSnapshot({ root, path: PATH, base: "" })?.ref).toBe("main");
   });
 
   it("reads the base's approval marker file beside the snapshot, and none when the base has none", () => {
@@ -193,20 +203,56 @@ describe("auditBaseRegistryDelta", () => {
     ]);
   });
 
-  it("passes with no merge base and says so, comparing nothing", () => {
-    const root = mkdtempSync(join(tmpdir(), "base-snapshot-"));
-    roots.push(root);
-    git(root, "init", "-q", "-b", "feature");
-    git(root, "config", "user.email", "test@example.com");
-    git(root, "config", "user.name", "Test");
-    mkdirSync(join(root, "apps/example"), { recursive: true });
+  /** A first commit on a branch other than main: there is no merge base to find. */
+  function firstCommit(): string {
+    const root = repository("feature");
     writeFileSync(join(root, PATH), stableStringify([capability(WIDENED)]));
     commit(root, "first");
+    return root;
+  }
 
-    const verdict = auditBaseRegistryDelta({ root, path: PATH, markers: MARKERS });
+  it("outside CI, passes with no merge base and says so, comparing nothing", () => {
+    const verdict = auditBaseRegistryDelta({ root: firstCommit(), path: PATH, markers: MARKERS, ci: "" });
     expect(verdict.ok, verdict.report).toBe(true);
+    expect(verdict.reason).toBe("no_merge_base");
     expect(verdict.base).toBeUndefined();
     expect(verdict.findings).toEqual([]);
     expect(verdict.report).toContain("no merge base");
+  });
+
+  it("in CI, fails with no merge base, naming the base it tried and how to give one", () => {
+    const verdict = auditBaseRegistryDelta({ root: firstCommit(), path: PATH, markers: MARKERS, ci: "true" });
+    expect(verdict.ok).toBe(false);
+    expect(verdict.reason).toBe("no_merge_base");
+    expect(verdict.report).toContain("origin/main or main");
+    expect(verdict.report).toContain("commit sha");
+  });
+
+  it("in CI, passes when the base predates the snapshot, saying it is the first to carry one", () => {
+    const root = repository();
+    writeFileSync(join(root, "README.md"), "ledger\n");
+    commit(root, "base");
+    git(root, "checkout", "-q", "-b", "feature");
+    writeFileSync(join(root, PATH), stableStringify([capability(WIDENED)]));
+    commit(root, "add the snapshot");
+
+    const verdict = auditBaseRegistryDelta({ root, path: PATH, markers: MARKERS, ci: "true" });
+    expect(verdict.ok, verdict.report).toBe(true);
+    expect(verdict.reason).toBe("no_base_snapshot");
+    expect(verdict.report).toContain("first commit to carry the snapshot");
+  });
+
+  it("compares against a base given as a commit sha in a repository with no main branch", () => {
+    const root = repository("trunk");
+    writeFileSync(join(root, PATH), stableStringify([capability()]));
+    commit(root, "base");
+    const sha = execFileSync("git", ["-C", root, "rev-parse", "HEAD"], { encoding: "utf8" }).trim();
+    writeFileSync(join(root, PATH), stableStringify([capability(WIDENED)]));
+    commit(root, "regenerate");
+
+    const verdict = auditBaseRegistryDelta({ root, path: PATH, markers: MARKERS, base: sha, ci: "true" });
+    expect(verdict.base?.commit).toBe(sha);
+    expect(verdict.ok).toBe(false);
+    expect(verdict.unapproved.map((finding) => finding.kind)).toEqual(["scope_widened"]);
   });
 });
