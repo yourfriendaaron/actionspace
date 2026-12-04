@@ -52,9 +52,9 @@
  *   passed, `npm install -g` of corepack or pnpm at an exact version, holds
  *   only with `npm` the command's first word — no assignment, `env` or other
  *   prefix before it — and is read by its words alone: whether it runs in a
- *   container is not read. npm's or corepack's registry set by a variable
- *   (`npm_config_registry`, `COREPACK_NPM_REGISTRY`) is refused where a shell
- *   script states it. A CI file, a Dockerfile and a committed `.npmrc` are
+ *   container is not read. A registry set by a variable
+ *   (`npm_config_registry`, `pnpm_config_registry`, `COREPACK_NPM_REGISTRY`) is
+ *   refused where a shell script states it. A CI file, a Dockerfile and a committed `.npmrc` are
  *   not read, so their installs, `RUN`, `ENV` and `registry=` lines are not
  *   seen.
  * - A migration is a `.sql` file directly inside a directory named
@@ -709,12 +709,12 @@ const FROZEN: Readonly<Record<string, readonly string[]>> = {
   yarn: ["--immutable", "--frozen-lockfile"],
   bun: ["--frozen-lockfile"],
 };
-const UNFROZEN_VARIABLE = /\b(?:PNPM_FROZEN_LOCKFILE|npm_config_frozen_lockfile)\s*[:=]\s*["']?(?:false|0)\b/i;
+const UNFROZEN_VARIABLE = /\b(?:PNPM_FROZEN_LOCKFILE|p?npm_config_frozen_lockfile)["']?\s*[:=]\s*["']?(?:false|0)\b/i;
 /**
- * npm's registry, or the one corepack fetches pnpm from, set by a variable in
- * any case: a shell assignment, quoted or not.
+ * npm's or pnpm's registry, or the one corepack fetches pnpm from, set by a
+ * variable in any case: a shell assignment, quoted or not.
  */
-const REGISTRY_VARIABLE = /\b(?:npm_config_registry|COREPACK_NPM_REGISTRY)["']?\s*[:=]/i;
+const REGISTRY_VARIABLE = /\b(?:p?npm_config_registry|COREPACK_NPM_REGISTRY)["']?\s*[:=]/i;
 
 const BOOTSTRAP_FLAGS = new Set(["-g", "--global", "--no-audit", "--no-fund", "--silent"]);
 const BOOTSTRAP_PACKAGE = /^(?:corepack|pnpm)@\d+\.\d+\.\d+$/;
@@ -888,7 +888,7 @@ export function checkAgentBaseline(files: readonly TreeFile[], options: AgentBas
       const why = UNFROZEN_VARIABLE.test(uncomment(line))
         ? "the frozen lockfile is switched off by a variable"
         : REGISTRY_VARIABLE.test(uncomment(line))
-          ? "npm's registry is set by a variable, so an install fetches from a host the lockfile does not pin"
+          ? "the registry is set by a variable, so an install fetches from a host the lockfile does not pin"
           : undefined;
       if (why !== undefined) {
         push(`${file.path}:${index + 1}`, "SEC-28d", `${why}. Every install runs from the lockfile, frozen.`);

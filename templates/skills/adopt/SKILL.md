@@ -38,7 +38,7 @@ director has held waits for them.
    environment, from an empty one that prints nothing, with a scratch home
    so `~/.npmrc` and the other files there stay out of reach and the pnpm
    store shared: `h=$(mktemp -d) s=$(pnpm store path)`, then
-   `env -i PATH="$PATH" HOME="$h" npm_config_store_dir="$s" pnpm install --trust-lockfile`.
+   `env -i PATH="$PATH" HOME="$h" pnpm_config_store_dir="$s" pnpm install --trust-lockfile`.
    `--trust-lockfile` takes the committed lockfile's entries as already
    checked: without it pnpm verifies every entry against its supply-chain
    policy first, fetching the old core entries' registry metadata, which
