@@ -6,19 +6,22 @@
  * in-memory stand-ins for its ports, which serialization never calls; adopters
  * use `templates/capability-snapshot.test.ts`. The runtime is imported by
  * relative path: the pack must not depend on `@yourfriendaaron/capability`.
- * This file proves the wiring; `registry-delta.test.ts` covers each kind.
+ * The delta gate and the compatibility level read the merge base's snapshot
+ * as their previous side. This file proves the wiring;
+ * `registry-delta.test.ts` covers each kind, and `base-snapshot.test.ts` the
+ * gate over a branch whose snapshot was regenerated.
  */
 import { readFileSync } from "node:fs";
 import { relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import {
+  auditBaseRegistryDelta,
   auditRegistryDelta,
   checkAttestations,
   checkCompatibilityLevel,
   classifyRegistryDelta,
   compareSnapshot,
-  readBaseSnapshot,
   stableStringify,
 } from "../src/index.js";
 import { createInvoiceApproval } from "../../capability/src/examples/invoice-approval/app.js";
@@ -26,6 +29,8 @@ import type { InvoiceFileRows } from "../../capability/src/examples/invoice-appr
 import { createFakeObjectStore } from "../../capability/src/testing.js";
 import { Registry } from "../../capability/src/registry.js";
 import { OVERDUE, defineMetricsCapabilities } from "../../capability/src/examples/metrics/capability.js";
+import { createInboxAssistant } from "../../capability/src/examples/inbox-assistant/capability.js";
+import type { AssistantModelPort } from "../../capability/src/examples/inbox-assistant/model.js";
 
 const { registry: approvalRegistry } = createInvoiceApproval({
   store: createFakeObjectStore(),
@@ -35,9 +40,21 @@ const { registry: approvalRegistry } = createInvoiceApproval({
 
 const ROOT = fileURLToPath(new URL("../../../", import.meta.url));
 const SNAPSHOT = new URL("./capability-snapshot.json", import.meta.url);
+/** The approval markers beside the snapshot; absent while nothing has needed one. */
+const APPROVALS = new URL("./capability-approvals.json", import.meta.url);
 const committed = readFileSync(SNAPSHOT, "utf8");
-/** The merge base's copy, the previous side of the compatibility check. */
-const base = readBaseSnapshot({ root: ROOT, path: relative(ROOT, fileURLToPath(SNAPSHOT)) });
+/** The merge base's snapshot against the committed one: the delta gate's verdict, and the base it read. */
+const gate = auditBaseRegistryDelta({
+  root: ROOT,
+  path: relative(ROOT, fileURLToPath(SNAPSHOT)),
+  markers: relative(ROOT, fileURLToPath(APPROVALS)),
+  base: process.env["SNAPSHOT_BASE"],
+  ci: process.env["CI"],
+});
+/** The merge base's copy, the previous side of both base comparisons. */
+const base = gate.base;
+/** Nothing to compare and nothing owed: the gate passed without a base. */
+const skipBase = base === undefined && gate.ok;
 /** The same bytes, parsed: `classifyRegistryDelta` reads values, not JSON text. */
 const committedEntries = JSON.parse(committed) as Record<string, unknown>[];
 
@@ -263,13 +280,14 @@ describe("the classifier is wired to the committed snapshot", () => {
   });
 });
 
-const BASE = base === undefined ? "no base snapshot on the base branch yet" : "the base snapshot";
-if (base === undefined) {
-  console.warn(`capability-snapshot: ${BASE}; skipping the base comparison (the first commit to carry one).`);
+const BASE = base === undefined ? "no base snapshot" : "the base snapshot";
+if (skipBase) {
+  console.warn(`capability-snapshot: skipping both base comparisons. ${gate.report}`);
 }
 
 describe("the compatibility level is wired to the merge base (API-15a)", () => {
-  it.skipIf(base === undefined)(`passes the live registry against ${BASE}`, () => {
+  it.skipIf(skipBase)(`passes the live registry against ${BASE}`, () => {
+    expect(base, gate.report).toBeDefined();
     const verdict = checkCompatibilityLevel({ previous: base?.entries ?? [], current: live() });
     expect(verdict.ok, verdict.report).toBe(true);
     expect(verdict.currentLevel).toBe(1);
@@ -292,6 +310,20 @@ describe("the compatibility level is wired to the merge base (API-15a)", () => {
     expect(verdict.report).toContain("input.invoice_id");
   });
 
+  it("reads a live registry's union schemas as its committed copy does, so an unchanged registry passes", () => {
+    // The inbox assistant's inputs hold `anyOf` unions; the snapshot's rows are key-sorted and the live ones are not.
+    const { registry: inbox } = createInboxAssistant({ model: {} as AssistantModelPort });
+    const rows = inbox.serialize();
+    const unions = rows.filter((row) => JSON.stringify(row.input).includes('"anyOf"'));
+    expect(unions.length).toBeGreaterThan(0);
+    const snapshot = JSON.parse(stableStringify(rows)) as unknown;
+    for (const [previous, current] of [[snapshot, rows], [rows, snapshot], [rows, rows]] as const) {
+      const verdict = checkCompatibilityLevel({ previous, current });
+      expect(verdict.ok, verdict.report).toBe(true);
+    }
+    expect(classifyRegistryDelta(snapshot, rows)).toEqual([]);
+  });
+
   it("refuses a breaking delta at the unchanged level, and passes once the level rises", () => {
     const removed = committedEntries.filter((entry) => entry["name"] !== "approve_invoice");
     const refused = checkCompatibilityLevel({ previous: committedEntries, current: removed });
@@ -303,10 +335,10 @@ describe("the compatibility level is wired to the merge base (API-15a)", () => {
   });
 });
 
-describe("the delta gate is wired to the committed snapshot", () => {
-  it("passes against an unchanged snapshot", () => {
-    const verdict = auditRegistryDelta({ previous: committed, current: stableStringify(live()) });
-    expect(verdict.ok, verdict.report).toBe(true);
+describe("the delta gate is wired to the merge base (CAP-14)", () => {
+  // A regenerated snapshot moves with the registry; only the base shows what loosened.
+  it.skipIf(skipBase)(`holds every loosening since ${BASE} to a marker this change adds`, () => {
+    expect(gate.ok, gate.report).toBe(true);
   });
 
   it("refuses a widened scope that carries no approval marker", () => {

@@ -35,8 +35,14 @@ export type {
   RestAnswer,
 } from "./build-headers.js";
 
-export { readBaseSnapshot } from "./base-snapshot.js";
-export type { BaseSnapshot, BaseSnapshotArgs } from "./base-snapshot.js";
+export { auditBaseRegistryDelta, readBaseSnapshot } from "./base-snapshot.js";
+export type {
+  BaseRegistryDeltaArgs,
+  BaseRegistryDeltaVerdict,
+  BaseSnapshot,
+  BaseSnapshotAbsence,
+  BaseSnapshotArgs,
+} from "./base-snapshot.js";
 
 export { compareSnapshot, stableStringify } from "./snapshot.js";
 export type { SnapshotDiff } from "./snapshot.js";

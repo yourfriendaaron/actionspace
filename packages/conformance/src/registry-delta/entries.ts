@@ -39,8 +39,9 @@ export function stringsIn(value: unknown): string[] {
   return Array.isArray(value) ? value.filter((entry): entry is string => typeof entry === "string") : [];
 }
 
+/** Equal as JSON whatever the key order: a live row keeps declaration order, a committed snapshot sorts its keys. */
 export function sameJson(a: unknown, b: unknown): boolean {
-  return JSON.stringify(a) === JSON.stringify(b);
+  return stableStringify(a) === stableStringify(b);
 }
 
 /** A value on one line, as a finding prints it. */

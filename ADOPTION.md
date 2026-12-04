@@ -370,11 +370,21 @@ pnpm exec vitest run apps/<app>/test/capability-snapshot.test.ts
 
 Regenerate both files after a merge; never hand-merge them.
 
-Wire all of `compareSnapshot`, `classifyRegistryDelta`, `auditRegistryDelta`
+Wire all of `compareSnapshot`, `classifyRegistryDelta`, `auditBaseRegistryDelta`
 and `checkAttestations`: the snapshot says the surface moved, the classifier
-says whether the move loosened it and demands an approval marker.
-`packages/conformance/test/capability-snapshot.test.ts` in this repository is
-the reference wiring.
+says whether the move loosened it, and the delta gate compares the merge base's
+snapshot with the committed one and demands an approval marker for each
+loosening. A regenerated snapshot moves with the registry, so only the base
+shows what loosened. In CI, set `SNAPSHOT_BASE` to the merge proposal's base
+sha and fetch the history down to it (`fetch-depth: 0`); your CI's variables
+are in `contracts/guides/platform-adapters.md` "CI". With no merge base the
+test fails in CI and skips with the reason elsewhere; a base that predates the
+snapshot skips with its reason. A marker is appended to
+`apps/<app>/capability-approvals.json`, beside
+the snapshot, with the director's word in its note; the gate's report prints
+the marker each unapproved delta needs, and a marker the base already carried
+approves nothing. `packages/conformance/test/capability-snapshot.test.ts` in
+this repository is the reference wiring.
 
 ---
 
