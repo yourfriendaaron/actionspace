@@ -20,5 +20,11 @@
       "name": "ProtocolSurfaceDeps (./surfaces/protocol-shared): onSessionEnded takes an optional kind",
       "change": "changed"
     }
+  ],
+  "rule_meanings": [
+    {
+      "rule": "IDN-09",
+      "what": "The refresh token may also be held, for at most 60 seconds after a scope renewal, in the kit's encrypted httpOnly handoff cookie; before, only in the session cookie."
+    }
   ]
 }
