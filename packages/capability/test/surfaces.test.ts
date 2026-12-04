@@ -758,7 +758,47 @@ describe("rest: the Idempotency-Key header (API-13)", () => {
       body: JSON.stringify({ name: "A Different Firm" }),
     });
     expect(res.status).toBe(409);
-    expect(await res.json()).toMatchObject({ code: "conflict" });
+    expect(res.headers.get("retry-after")).toBeNull();
+    const body = (await res.json()) as Record<string, unknown>;
+    expect(body).toMatchObject({ code: "conflict" });
+    expect(body).not.toHaveProperty("extensions");
+    expect(body).not.toHaveProperty("retry_after_seconds");
+  });
+
+  it("answers a second call on a key in flight with its reason and wait, then replays once the first ends (ERR-01, ERR-13)", async () => {
+    // Catches an in-flight key a client cannot tell from a business conflict, or that gives no wait.
+    let markStarted = () => {};
+    let finish = () => {};
+    const started = new Promise<void>((resolve) => (markStarted = resolve));
+    const finished = new Promise<void>((resolve) => (finish = resolve));
+    const { app } = restApp([
+      {
+        handler: async () => {
+          markStarted();
+          await finished;
+          return { firm: { id: "frm_1", name: "Northwind" } };
+        },
+      },
+    ]);
+    const key = { "idempotency-key": "idem_running" };
+    const first = send(app, key);
+    await started;
+    const refused = await send(app, key);
+    finish();
+    expect((await first).status).toBe(201);
+
+    expect(refused.status).toBe(409);
+    const body = (await refused.json()) as Record<string, unknown>;
+    expect(body).toMatchObject({
+      code: "conflict",
+      detail: "idempotency_in_flight: A request with this idempotency key is still running.",
+      extensions: { reason: "idempotency_in_flight" },
+    });
+    const wait = body["retry_after_seconds"];
+    expect(Number.isInteger(wait)).toBe(true);
+    expect(wait).toBeGreaterThanOrEqual(1);
+    expect(refused.headers.get("retry-after")).toBe(String(wait));
+    expect((await send(app, key)).status).toBe(201);
   });
 });
 

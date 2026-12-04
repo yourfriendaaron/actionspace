@@ -5,6 +5,7 @@
  */
 import { describe, expect, it } from "vitest";
 import {
+  Conflict,
   InvalidToken,
   NotFound,
   RateLimited,
@@ -18,7 +19,7 @@ import { captureLogger } from "../src/testing.js";
 const typeBaseUri = "https://acme.com/errors";
 
 describe("failureAnswer, one table for every surface", () => {
-  it.each<[string, unknown, { code: string; status: number; retry: number | undefined; logged: string | undefined }]>([
+  it.each<[string, unknown, { code: string; status: number; retry: number | undefined; logged: string | undefined; extensions?: Record<string, string> }]>([
     ["a rate limit", new RateLimited("Over the limit of 5/minute.", 42), { code: "rate_limited", status: 429, retry: 42, logged: undefined }],
     ["a reached spend cap", new SpendCapReached("The daily spend cap is reached.", 3600), { code: "spend_cap_reached", status: 429, retry: 3600, logged: undefined }],
     [
@@ -26,6 +27,12 @@ describe("failureAnswer, one table for every surface", () => {
       new ServiceUnavailable(),
       { code: "service_unavailable", status: 503, retry: SERVICE_UNAVAILABLE_RETRY_AFTER_SECONDS, logged: "surface_error" },
     ],
+    [
+      "a key in flight, whoever throws it",
+      new Conflict("idempotency_in_flight", "Another run is recording this fire time."),
+      { code: "conflict", status: 409, retry: 1, logged: undefined, extensions: { reason: "idempotency_in_flight" } },
+    ],
+    ["a business conflict", new Conflict("version_mismatch", "The firm changed."), { code: "conflict", status: 409, retry: undefined, logged: undefined }],
     ["a plain error", new Error("pool failed"), { code: "internal_error", status: 500, retry: undefined, logged: "surface_error" }],
     ["a refused token", new InvalidToken(undefined, "expired"), { code: "invalid_token", status: 401, retry: undefined, logged: "auth_failed" }],
     ["an expected refusal", new NotFound("firm"), { code: "not_found", status: 404, retry: undefined, logged: undefined }],
@@ -36,6 +43,7 @@ describe("failureAnswer, one table for every surface", () => {
       expect(answer.status).toBe(want.status);
       expect(answer.retryAfter).toBe(want.retry);
       expect(answer.envelope).toMatchObject({ code: want.code, status: want.status, correlation_id: "cor_1" });
+      expect(answer.envelope.extensions).toEqual(want.extensions);
       if (want.retry === undefined) expect(answer.envelope).not.toHaveProperty("retry_after_seconds");
       else expect(answer.envelope.retry_after_seconds).toBe(want.retry);
       expect(logger.lines.map((line) => [line.event, line.fields["surface"]])).toEqual(

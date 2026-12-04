@@ -338,7 +338,7 @@ function actRefusalOf(err: unknown): ActRefusalHit | undefined {
 function retryable(err: unknown): boolean {
   if (!(err instanceof DomainError)) return true;
   if (err instanceof ServiceUnavailable || err instanceof RateLimited) return true;
-  return err instanceof Conflict && err.detail.startsWith("idempotency_in_flight");
+  return err instanceof Conflict && err.extensions?.["reason"] === "idempotency_in_flight";
 }
 
 /** The kernel's caps on a posted handoff's fields, and on its rendered text. */

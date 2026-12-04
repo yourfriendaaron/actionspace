@@ -158,6 +158,33 @@ describe("a call to the API", () => {
     await expect(h.client.get("/v1/invoices")).rejects.toMatchObject({ code: "rate_limited", retryAfterSeconds: 30 });
   });
 
+  it("keeps a problem's extensions, so a key in flight is told from a business conflict, and reads its wait", async () => {
+    // Catches a client that drops the reason and has to infer it from reusing a key.
+    const conflict = { title: "Conflict", status: 409, code: "conflict" };
+    const running = harness(() =>
+      json(409, { ...conflict, extensions: { reason: "idempotency_in_flight" }, retry_after_seconds: 1 }, { "retry-after": "1" }),
+    );
+    await expect(running.client.post("/v1/invoices", {})).rejects.toMatchObject({
+      code: "conflict",
+      extensions: { reason: "idempotency_in_flight" },
+      retryAfterSeconds: 1,
+    });
+    const business = harness(() => json(409, conflict));
+    await expect(business.client.post("/v1/invoices", {})).rejects.toMatchObject({
+      code: "conflict",
+      extensions: undefined,
+      retryAfterSeconds: undefined,
+    });
+  });
+
+  it.each([["a list", ["idempotency_in_flight"]], ["a value that is no string", { reason: "x", count: 1 }], ["a nested object", { reason: { a: "b" } }], ["null", null], ["a string", "reason"]])(
+    "keeps no extensions when they are %s",
+    async (_name, extensions) => {
+      const h = harness(() => json(409, { title: "Conflict", status: 409, code: "conflict", extensions }));
+      await expect(h.client.get("/v1/invoices")).rejects.toMatchObject({ code: "conflict", extensions: undefined });
+    },
+  );
+
   it("keeps the session on a 503 and reports it as an ApiError", async () => {
     const h = harness(() => json(503, { title: "Unavailable", status: 503, code: "service_unavailable" }, { "content-type": "application/problem+json" }));
     await expect(h.client.get("/v1/invoices")).rejects.toMatchObject({ status: 503, code: "service_unavailable" });
