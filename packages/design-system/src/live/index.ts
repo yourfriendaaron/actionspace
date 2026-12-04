@@ -40,6 +40,15 @@ export type { ReloadClock, ReloadReason } from "./reload.js";
 export { withDeadline } from "./deadline.js";
 export type { DeadlineClock, DeadlineOptions } from "./deadline.js";
 
+/**
+ * Ends the session's reads in the page: drops every kept answer in this tab,
+ * tells every other tab of the origin to drop theirs at once, and tells them
+ * again as this document leaves, once the server has ended the session. An
+ * app's own Sign out form passes it as its `onSubmit`, as `AppHeader`'s does,
+ * and still posts to `SIGN_OUT_PATH`, which revokes the session (`SEC-22`).
+ */
+export { endSession } from "./resources.js";
+
 /** Keeps the user's focus where they put it across a view transition's commit (`DSN-29`). */
 export { guardFocusAcrossViewTransitions } from "./focus-guard.js";
 export type { GuardedDocument, GuardedElement, ViewTransitionArgument } from "./focus-guard.js";

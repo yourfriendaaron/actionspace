@@ -22,6 +22,8 @@ import { renderShellHtml } from "@yourfriendaaron/capability/ui-shell";
 import { browserApiClient } from "../src/app/api.js";
 import { mountApp, readShellRoot, type MountAppOptions, type ShellRoot } from "../src/app/mount.js";
 import { createLiveClient } from "../src/live/client.js";
+import * as live from "../src/live/index.js";
+import * as thisTab from "../src/live/resources.js";
 import { prefetchResource, useResource } from "../src/app/states.js";
 import { MAIN_CONTENT_ID, ROUTE_TRANSITION_TYPE, RouteTransitions, Router, interceptLinks, navigate, useLocation, type RouteDefinition } from "../src/app/router.js";
 import { AppHeader } from "../src/app-header.js";
@@ -249,11 +251,28 @@ describe("mountApp", () => {
     return import("../src/live/resources.js");
   }
 
-  // Catches another open tab keeping the answers read under the session the header's Sign out ended, for the next person to see.
-  it("tells every other tab of the origin to drop its answers when Sign out is submitted, and again as the page leaves", async () => {
+  /** A Sign out form an app draws itself, where the header leaves its own out: it calls `endSession` from `./live` on submit. */
+  function OwnSignOut(): ReactNode {
+    return (
+      <form id="own-sign-out" method="post" action="/auth/logout" onSubmit={live.endSession}>
+        <button type="submit">Sign out</button>
+      </form>
+    );
+  }
+  const signOutForms = [
+    { form: "the header's Sign out", render: () => <AppHeader brand={{ name: "Invoices", href: "/" }} signOutAction="/auth/logout" />, selector: "form.as-ds-app-header__sign-out" },
+    { form: "an app's own Sign out form calling endSession from ./live", render: () => <OwnSignOut />, selector: "#own-sign-out" },
+  ];
+
+  // Catches another open tab, or this one, keeping the answers read under the session a Sign out ended, for the next person to see.
+  it.each(signOutForms)("drops this tab's answers and tells every other tab of the origin to drop theirs when $form is submitted, and again as the page leaves", async ({ render, selector }) => {
     document.body.appendChild(rootWith({}));
     act(() => {
-      mountApp({ productName: "Invoices", timeZone: "UTC", render: () => <AppHeader brand={{ name: "Invoices", href: "/" }} signOutAction="/auth/logout" /> });
+      mountApp({ productName: "Invoices", timeZone: "UTC", render });
+    });
+    thisTab.prefetchKey(["billing.payees", "pay_7"], async () => "payee 7");
+    await vi.waitFor(() => {
+      expect(thisTab.peekResource(thisTab.resourceHash(["billing.payees", "pay_7"]))).toBeDefined();
     });
     const other = await anotherTab();
     const kept = async (): Promise<void> => {
@@ -264,8 +283,9 @@ describe("mountApp", () => {
     };
     await kept();
     act(() => {
-      document.querySelector("form.as-ds-app-header__sign-out")?.dispatchEvent(new page.Event("submit", { bubbles: true, cancelable: true }));
+      document.querySelector(selector)?.dispatchEvent(new page.Event("submit", { bubbles: true, cancelable: true }));
     });
+    expect(thisTab.peekResource(thisTab.resourceHash(["billing.payees", "pay_7"]))).toBeUndefined();
     await vi.waitFor(() => {
       expect(other.peekResource(other.resourceHash(["billing.invoices", "inv_1"]))).toBeUndefined();
     });

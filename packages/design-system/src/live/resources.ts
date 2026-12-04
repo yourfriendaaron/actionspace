@@ -27,8 +27,9 @@
  * - **Lifetime.** Memory only, and never past the session it was read
  *   under. Everything is dropped, and every load in flight aborted with its
  *   readers told nothing, on `pagehide` and when the session ends: a 401 to
- *   the API client or to the live change read, or the header's Sign out
- *   submitted. A session's end is told to every other tab of the origin
+ *   the API client or to the live change read, or a Sign out form submitted
+ *   (the header's, or an app's own that calls `endSession` from `./live`).
+ *   A session's end is told to every other tab of the origin
  *   (`BroadcastChannel`), which drops everything the same way and has its
  *   mounted keyed readers read again; a document whose sign-out was
  *   submitted tells them again as it leaves, once the server has ended the
@@ -167,7 +168,7 @@ export function onSessionEnd(listener: () => void): () => void {
 }
 
 /**
- * The session this page reads under has ended (a 401, the Sign out form
+ * The session this page reads under has ended (a 401, a Sign out form
  * submitted): drops everything here and tells every other tab of the origin
  * to drop theirs, now and again as this document leaves.
  */
