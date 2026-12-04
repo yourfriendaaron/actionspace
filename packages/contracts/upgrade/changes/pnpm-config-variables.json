@@ -1,0 +1,8 @@
+{
+  "steps": [
+    {
+      "when": "every adopter",
+      "do": "pnpm 12 reads pnpm_config_*, not npm_config_*. The adopt skill sets pnpm_config_store_dir: re-copy templates/skills/adopt/SKILL.md where it is copied. The SEC-28d check also refuses a shell script that sets pnpm_config_registry, or pnpm_config_frozen_lockfile to false or 0: remove the line. Find them: rg -i 'pnpm_config_(registry|frozen_lockfile)'"
+    }
+  ]
+}

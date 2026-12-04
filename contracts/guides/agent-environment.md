@@ -162,8 +162,8 @@ differs from the one a `packageManager` pin carries. The
 guard accepts that form alone: `npm` the command's first word — an assignment
 or `env` before it can set the registry the install fetches from — one
 package, corepack or pnpm, an exact version. A registry set by a variable
-(`npm_config_registry`, or `COREPACK_NPM_REGISTRY` for the pnpm corepack
-fetches) is refused with the unfrozen install.
+(`npm_config_registry`, `pnpm_config_registry`, or `COREPACK_NPM_REGISTRY` for
+the pnpm corepack fetches) is refused with the unfrozen install.
 
 ### A new runtime dependency needs the director's word
 
