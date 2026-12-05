@@ -83,7 +83,7 @@
     },
     {
       "package": "@yourfriendaaron/kernel",
-      "name": "configureKernelIdentity machineGrants: every app grant is committed with kernel:spend.write and kernel:model_credential.report, and an app whose definition sets spendPolicy with kernel:spend_policy.read and kernel:spend_policy.receipt, whether declaredKernelApps or the composition built the list (foldedMachineScopes, KERNEL_EVERY_APP_MACHINE_SCOPES, KERNEL_SPEND_POLICY_MACHINE_SCOPES from @yourfriendaaron/kernel/identity/policy)",
+      "name": "declaredKernelApps machineGrants: every app's grant gains kernel:spend.write and kernel:model_credential.report, and an app whose parts set spendPolicy gains kernel:spend_policy.read and kernel:spend_policy.receipt",
       "change": "changed"
     },
     {
