@@ -25,6 +25,7 @@ import type { IsolatedDatabase } from "@yourfriendaaron/runtime-pg/test-support"
 import type { ColdStartManifest } from "@yourfriendaaron/kernel/commands/cold-start";
 import { reconcile } from "@yourfriendaaron/kernel/commands/reconcile";
 import { verifyFromLastAnchor } from "@yourfriendaaron/kernel/db/audit/jobs";
+import { foldedMachineScopes } from "@yourfriendaaron/kernel/identity/policy";
 import { KERNEL_SCOPES } from "@yourfriendaaron/kernel/identity/scopes";
 import { createKernelLogger } from "@yourfriendaaron/kernel/log-events";
 import { OAuthError } from "@yourfriendaaron/kernel/protocol/oauth";
@@ -40,6 +41,8 @@ import type { FixtureKernel } from "../start-kernel.js";
 import { liveDbConfig } from "./env.js";
 
 const WIDER = [KERNEL_SCOPES.AUDIT_WRITE, KERNEL_SCOPES.REGISTRY_READ];
+/** A list as the kernel commits it for the notes app, which the spend policy enrolls (`CAP-18d`). */
+const committed = (scopes: readonly string[]): string[] => foldedMachineScopes(scopes, true);
 
 let kernel: FixtureKernel | undefined;
 let db: IsolatedDatabase;
@@ -147,7 +150,7 @@ afterAll(async () => {
 
 describe("the deploy's reconcile of a committed grant", () => {
   it("leaves a principal already holding its list alone, with no audit row", async () => {
-    expect(await scopesOf(coldStart.service_principal.id)).toEqual([...NOTES_SERVICE_SCOPES]);
+    expect(await scopesOf(coldStart.service_principal.id)).toEqual(committed(NOTES_SERVICE_SCOPES));
     await deployWith(NOTES_SERVICE_SCOPES);
     expect(lastSummary()).toMatchObject({ applied: 0, unchanged: 1 });
     expect(await auditRows("kernel.reconcile_machine_grant")).toEqual([]);
@@ -157,11 +160,11 @@ describe("the deploy's reconcile of a committed grant", () => {
     const { rows: before } = await db.raw("SELECT id, client_secret_hash FROM kernel.service_principal");
     await deployWith(WIDER);
     expect(lastSummary()).toMatchObject({ applied: 1, unchanged: 0 });
-    expect(await scopesOf(coldStart.service_principal.id)).toEqual(WIDER);
+    expect(await scopesOf(coldStart.service_principal.id)).toEqual(committed(WIDER));
     expect(await mint(WIDER.join(" "))).toBe(WIDER.join(" "));
 
     await deployWith(NOTES_SERVICE_SCOPES);
-    expect(await scopesOf(coldStart.service_principal.id)).toEqual([...NOTES_SERVICE_SCOPES]);
+    expect(await scopesOf(coldStart.service_principal.id)).toEqual(committed(NOTES_SERVICE_SCOPES));
     expect(await mint(WIDER.join(" "))).toBe(KERNEL_SCOPES.AUDIT_WRITE);
 
     // Neither replaced: the same principal, the same secret.
@@ -176,10 +179,10 @@ describe("the deploy's reconcile of a committed grant", () => {
       surface: "cli",
       principal: { sub: "operator:reconcile", type: "service", jti: null },
       resource: { type: "kernel.service_principal", id: coldStart.service_principal.id },
-      extra: { "kernel.scopes_before": KERNEL_SCOPES.AUDIT_WRITE, "kernel.scopes_after": WIDER.join(" ") },
+      extra: { "kernel.scopes_before": committed(NOTES_SERVICE_SCOPES).join(" "), "kernel.scopes_after": committed(WIDER).join(" ") },
     });
     expect(rows[1]).toMatchObject({
-      extra: { "kernel.scopes_before": WIDER.join(" "), "kernel.scopes_after": KERNEL_SCOPES.AUDIT_WRITE },
+      extra: { "kernel.scopes_before": committed(WIDER).join(" "), "kernel.scopes_after": committed(NOTES_SERVICE_SCOPES).join(" ") },
     });
     expect(String(rows[0]?.["build_stamp"])).toMatch(/^[0-9a-f]+\.[0-9a-f]{12}\.[0-9a-f]{12}$/);
 
@@ -315,7 +318,7 @@ describe("suspend and resume through the pipeline", () => {
     const written = (await auditRows("kernel.reconcile_machine_grant")).length;
     await deployWith(WIDER);
     expect(lastSummary()).toMatchObject({ applied: 0, revoked: 1 });
-    expect(await scopesOf(id)).toEqual([...NOTES_SERVICE_SCOPES]);
+    expect(await scopesOf(id)).toEqual(committed(NOTES_SERVICE_SCOPES));
     expect(await auditRows("kernel.reconcile_machine_grant")).toHaveLength(written);
   });
 });

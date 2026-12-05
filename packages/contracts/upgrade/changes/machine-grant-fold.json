@@ -1,0 +1,15 @@
+{
+  "exports": [
+    {
+      "package": "@yourfriendaaron/kernel",
+      "name": "foldedMachineScopes, KERNEL_EVERY_APP_MACHINE_SCOPES and KERNEL_SPEND_POLICY_MACHINE_SCOPES (@yourfriendaaron/kernel/identity/policy)",
+      "change": "added"
+    }
+  ],
+  "steps": [
+    {
+      "when": "a composition that builds its own machine grants or cold start input instead of declaredKernelApps and declaredColdStart",
+      "do": "Nothing to wire: configureKernelIdentity commits every app grant with kernel:spend.write and kernel:model_credential.report, plus kernel:spend_policy.read and kernel:spend_policy.receipt for an app whose definition sets spendPolicy, and the cold start creates the first service principal with the same list. Drop any local copy of that fold. configureKernelIdentity refuses an app grant that lists either spend policy scope for an app the policy does not enroll, and one whose list plus the kernel's additions passes 64 scopes or 4096 characters."
+    }
+  ]
+}

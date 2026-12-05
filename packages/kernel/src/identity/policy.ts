@@ -28,6 +28,7 @@ import {
   KERNEL_HUMAN_ONLY_SCOPES,
   KERNEL_MACHINE_FORBIDDEN_SCOPES,
   KERNEL_ORDINARY_CEILING,
+  KERNEL_SCOPES,
   appReadScopes,
   displayReadScopes,
   registryCapabilityFindings,
@@ -379,9 +380,31 @@ export const MACHINE_GRANT_LIST_MAX_NAMES = 64;
 export const MACHINE_GRANT_LIST_MAX_CHARS = 4096;
 
 /**
+ * What the kernel adds to every app's service principal grant, whatever list
+ * the composition gives it: its spend reaches the kernel's spend record through
+ * the drain (`CAP-18d`), and its model credential reader reports each read,
+ * with no line in the app. Each is bound to the caller's own app.
+ */
+export const KERNEL_EVERY_APP_MACHINE_SCOPES: readonly string[] = [KERNEL_SCOPES.SPEND_WRITE, KERNEL_SCOPES.MODEL_CREDENTIAL_REPORT];
+/** What the kernel adds to the grant of an app the spend policy enrolls (`spendPolicy`): reading that policy and confirming the revision it stores. */
+export const KERNEL_SPEND_POLICY_MACHINE_SCOPES: readonly string[] = [KERNEL_SCOPES.SPEND_POLICY_READ, KERNEL_SCOPES.SPEND_POLICY_RECEIPT];
+
+/**
+ * An app's committed machine scopes: the composition's list, then what the
+ * kernel adds, once each. `configureKernelIdentity` applies it to every `app`
+ * grant, and the cold start to the service scopes it is handed, so the first
+ * principal holds what the reconcile keeps.
+ */
+export function foldedMachineScopes(listed: readonly string[], enrolled: boolean): string[] {
+  return [...new Set([...listed, ...KERNEL_EVERY_APP_MACHINE_SCOPES, ...(enrolled ? KERNEL_SPEND_POLICY_MACHINE_SCOPES : [])])];
+}
+
+/**
  * Each entry names one target, once, with a non-empty list of distinct
  * vocabulary scopes, none a person's alone (`IDN-11`, `JWT-17`). An `app`
- * entry names an app the composition defines; a `connector` entry is checked
+ * entry names an app the composition defines, lists the spend policy's scopes
+ * only when the policy enrolls it, and is committed with what the kernel adds
+ * (`foldedMachineScopes`), the bound applying to the whole; a `connector` entry is checked
  * against the connectors when the reconcile reads them, since they are read
  * lazily.
  */
@@ -399,21 +422,29 @@ function checkMachineGrants(
       const app = typeof grant.app === "string" ? grant.app : undefined;
       if ((connector === undefined) === (app === undefined)) refuse(at, "must name exactly one of connector or app");
       if (connector === "" || app === "") refuse(at, "names an empty target");
-      if (app !== undefined && !apps.some((defined) => defined.name === app)) refuse(`${at}.app`, "must be one of the apps");
+      const defined = app === undefined ? undefined : apps.find((candidate) => candidate.name === app);
+      if (app !== undefined && defined === undefined) refuse(`${at}.app`, "must be one of the apps");
       const target = connector === undefined ? `app:${app ?? ""}` : `connector:${connector}`;
       if (targets.has(target)) refuse(at, "repeats an earlier entry's target");
       targets.add(target);
       if (!Array.isArray(grant.scopes as unknown) || grant.scopes.length === 0) refuse(`${at}.scopes`, "must list one scope at least");
-      // The bound a principal's list takes at creation and in the reconcile's audit row (`AUD-06e`).
-      if (grant.scopes.length > MACHINE_GRANT_LIST_MAX_NAMES) refuse(`${at}.scopes`, `must list ${MACHINE_GRANT_LIST_MAX_NAMES} scopes at most`);
       if (new Set(grant.scopes).size !== grant.scopes.length) refuse(`${at}.scopes`, "repeats a scope");
-      if (grant.scopes.join(" ").length > MACHINE_GRANT_LIST_MAX_CHARS) {
-        refuse(`${at}.scopes`, `is over ${MACHINE_GRANT_LIST_MAX_CHARS} characters joined (AUD-06e)`);
+      const enrolled = defined?.spendPolicy === true;
+      if (defined !== undefined && !enrolled) {
+        const policy = grant.scopes.find((scope) => KERNEL_SPEND_POLICY_MACHINE_SCOPES.includes(scope));
+        if (policy !== undefined) refuse(`${at}.scopes`, `lists "${policy}", but the spend policy does not enroll ${defined.name} (spendPolicy); an enrolled app's grant holds it without listing it`);
       }
-      if (grant.scopes.some((scope) => !machineMayHold(scope))) {
+      const committed = defined === undefined ? [...grant.scopes] : foldedMachineScopes(grant.scopes, enrolled);
+      const whole = defined === undefined ? "" : ` once the kernel adds what every app's grant holds (foldedMachineScopes: ${[...KERNEL_EVERY_APP_MACHINE_SCOPES, ...(enrolled ? KERNEL_SPEND_POLICY_MACHINE_SCOPES : [])].join(", ")})`;
+      // The bound a principal's list takes at creation and in the reconcile's audit row (`AUD-06e`), on the list the kernel commits.
+      if (committed.length > MACHINE_GRANT_LIST_MAX_NAMES) refuse(`${at}.scopes`, `must come to ${MACHINE_GRANT_LIST_MAX_NAMES} scopes at most${whole}; it comes to ${String(committed.length)}`);
+      if (committed.join(" ").length > MACHINE_GRANT_LIST_MAX_CHARS) {
+        refuse(`${at}.scopes`, `is over ${MACHINE_GRANT_LIST_MAX_CHARS} characters joined${whole} (AUD-06e)`);
+      }
+      if (committed.some((scope) => !machineMayHold(scope))) {
         refuse(`${at}.scopes`, "must each be a scope of the vocabulary a machine may hold: not human-only, not kernel admin-only");
       }
-      const scopes = Object.freeze([...grant.scopes]);
+      const scopes = Object.freeze(committed);
       return Object.freeze(connector === undefined ? { app: app ?? "", scopes } : { connector, scopes });
     }),
   );

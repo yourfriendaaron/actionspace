@@ -23,6 +23,7 @@ import { requireComposed } from "../composition.js";
 import { createAuditStore } from "../db/audit/store.js";
 import type { KernelDatabase } from "../db-client.js";
 import { assertManifestIssuer } from "../environment.js";
+import { foldedMachineScopes, kernelIdentity } from "../identity/policy.js";
 import { KERNEL_SCOPES } from "../identity/scopes.js";
 import { newCorrelationId, newRequestId } from "../ids.js";
 import { createPool } from "../main.js";
@@ -193,7 +194,8 @@ export async function runColdStart(deps: ColdStartDeps): Promise<ColdStartManife
   };
   const principal = (await runtime.invoke(
     capability(runtime, "create_service_principal"),
-    { name: appName, scopes: [...input.serviceScopes()] },
+    // What the reconcile keeps (`foldedMachineScopes`), so the first principal holds it before any reconcile runs (`CAP-18d`).
+    { name: appName, scopes: foldedMachineScopes(input.serviceScopes(), kernelIdentity().apps.find((app) => app.name === appName)?.spendPolicy === true) },
     ctx,
     principalMeta,
   )) as { id: string; name: string; scopes: string[]; client_secret: string };

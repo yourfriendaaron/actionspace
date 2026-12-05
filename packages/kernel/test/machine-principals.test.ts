@@ -433,9 +433,10 @@ describe("the committed machine grants at composition", () => {
         { app: "notes", scopes: ["kernel:audit.write"] },
       ],
     });
+    // The bug: a composition that built its own grants committed no kernel:spend.write, so every spend report its drain sent was refused (CAP-18d).
     expect(kernelIdentity().machineGrants).toEqual([
       { connector: "notes-connector", scopes: ["notes:read"] },
-      { app: "notes", scopes: ["kernel:audit.write"] },
+      { app: "notes", scopes: ["kernel:audit.write", "kernel:spend.write", "kernel:model_credential.report"] },
     ]);
     refused([{ connector: "notes-connector", scopes: ["notes:owner"] }]);
     refused([{ connector: "notes-connector", scopes: ["notes:delete"] }]);
@@ -453,6 +454,29 @@ describe("the committed machine grants at composition", () => {
     refused([{ app: "notes", scopes: ["kernel:principal.write"] }]);
   });
 
+  it("adds the spend policy's scopes to an enrolled app's grant, and refuses them listed for an app the policy does not enroll (CAP-18d)", () => {
+    configureFixtureIdentity({
+      apps: [{ ...NOTES_APP, spendPolicy: true }],
+      machineGrants: [{ app: "notes", scopes: ["kernel:audit.write"] }],
+    });
+    expect(kernelIdentity().machineGrants).toEqual([
+      { app: "notes", scopes: ["kernel:audit.write", "kernel:spend.write", "kernel:model_credential.report", "kernel:spend_policy.read", "kernel:spend_policy.receipt"] },
+    ]);
+    expect(() => configureFixtureIdentity({ machineGrants: [{ app: "notes", scopes: ["kernel:audit.write", "kernel:spend_policy.read"] }] })).toThrow(
+      /lists "kernel:spend_policy.read", but the spend policy does not enroll notes/,
+    );
+  });
+
+  it("refuses a list the kernel's additions push past AUD-06e's name bound, naming them", () => {
+    const scopes = Array.from({ length: 63 }, (_, index) => `notes:s${String(index)}`);
+    expect(() =>
+      configureFixtureIdentity({
+        apps: [{ name: "notes", label: "Notes", scopes, roles: NOTES_APP.roles }],
+        machineGrants: [{ app: "notes", scopes }],
+      }),
+    ).toThrow(/must come to 64 scopes at most once the kernel adds .*kernel:spend\.write.*; it comes to 65/);
+  });
+
   it("refuses a kernel admin-only scope at create_service_principal", () => {
     configureFixtureIdentity();
     const registry = new Registry();
@@ -468,8 +492,8 @@ describe("the committed machine grants at composition", () => {
 
   it("refuses a list within the name count whose joined characters pass AUD-06e's bound", () => {
     const scopes = Array.from(
-      { length: 64 },
-      (_, index) => `notes:${String(index).padStart(60, "a")}`,
+      { length: 62 },
+      (_, index) => `notes:${String(index).padStart(64, "a")}`,
     );
     expect(scopes.join(" ").length).toBeGreaterThan(4096);
     expect(() =>
@@ -530,7 +554,7 @@ describe("the machine grant reconcile", () => {
     });
     const store = memoryGrantStore({
       connector: { "notes-connector": { id: AGENT.id, name: "notes connector", scopes: ["notes:read"], revoked: false } },
-      bound: { notes: [{ id: SERVICE.id, name: "notes worker", scopes: ["kernel:audit.write"], revoked: false }] },
+      bound: { notes: [{ id: SERVICE.id, name: "notes worker", scopes: ["kernel:audit.write", "kernel:spend.write", "kernel:model_credential.report"], revoked: false }] },
     });
     const audit = memoryAudit();
     const report = await reconcileMachineGrants({ store, audit, now: NOW, buildStamp: () => STAMP, correlationId: "cor_reconcile" });
