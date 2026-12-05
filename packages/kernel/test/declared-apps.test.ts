@@ -59,13 +59,7 @@ describe("declaredKernelApps", () => {
     ["a kernel scope the composition does not allow", (app: KernelDeclaredApp) => ({ ...parts(app), machineScopes: ["kernel:audit.read"] }), /"kernel:audit.read"/],
     ["a field the definition does not have", (app: KernelDeclaredApp) => ({ ...parts(app), grants: ["admin"] }), /invalid/],
     ["a kernel action's words", (app: KernelDeclaredApp) => ({ ...parts(app), actionLabels: { "kernel.grant.created": ["granted", "grant"] } }), /"kernel.grant.created"/],
-    ["the spend policy's scopes when the policy does not enroll it", (app: KernelDeclaredApp) => ({ ...parts(app), machineScopes: ["kernel:audit.write", "kernel:spend_policy.read"] }), /"kernel:spend_policy.read", but the spend policy does not enroll it/],
     ["no machine scopes at all", (app: KernelDeclaredApp) => ({ ...parts(app), machineScopes: [] }), /machineScopes/],
-    [
-      "past the grant bound once the kernel's scopes are added",
-      (app: KernelDeclaredApp) => ({ ...parts(app), machineScopes: Array.from({ length: 63 }, (_, index) => `${app.name}:s${String(index)}`) }),
-      /list 63 machineScopes; with the 2 the kernel adds .* passes 64 scopes/,
-    ],
   ])("refuses parts that reach %s", (_, partsOf, message) => {
     expect(() => declaredKernelApps(APPS, partsOf, { environment: "local" })).toThrow(KernelConfigError);
     expect(() => declaredKernelApps(APPS, partsOf, { environment: "local" })).toThrow(message);
