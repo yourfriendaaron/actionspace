@@ -862,6 +862,11 @@ export function createWebSession(o: WebSessionOptions): WebSession {
           response.headers.append("set-cookie", cookieLine(flowCookie, "", 0));
           return response;
         };
+        // A callback with none of `code`, `state` or `error` presents no credential, as a link scanner sends (`OBS-11`).
+        if (!c.req.query("code") && !c.req.query("state") && c.req.query("error") === undefined) {
+          o.logger.internal("auth_failed", { reason: "credentials_missing", surface: "web_session", correlation_id: state.correlationId });
+          return flow === undefined && flowValue !== undefined ? clearFlow(stale(state)) : stale(state);
+        }
         if (flow === undefined) {
           refused(state, "callback_invalid", "login_envelope_invalid");
           return flowValue === undefined ? stale(state) : clearFlow(stale(state));
