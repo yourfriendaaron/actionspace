@@ -13,7 +13,7 @@
 
 import type { Context } from "hono";
 import { randomUUID } from "node:crypto";
-import { securityHeaders } from "@yourfriendaaron/capability";
+import { InvalidToken, logAuthFailure, securityHeaders } from "@yourfriendaaron/capability";
 import type { Logger, RateLimiter } from "@yourfriendaaron/capability";
 import { APP_NAME_PATTERN, kernelIdentity, KernelConfigError, KERNEL_CONFIG_ERROR } from "../identity/policy.js";
 import type { SignInResult } from "../identity/sign-in.js";
@@ -218,6 +218,42 @@ export type ProtocolRefusalReason =
   | SignInFailureReason;
 
 /**
+ * The protocol refusals that are authentication failures (`OBS-05b`), each as
+ * the refusal its `auth_failed` line carries: the sign-in callback's checks,
+ * the provider's code exchange, and the provider's id token failing
+ * verification. A reason absent here is no authentication failure: a
+ * configuration gap, a verified person the sign-in policy refuses, or a
+ * failure inside the kernel.
+ */
+const AUTH_FAILURES: Partial<Record<ProtocolRefusalReason, () => InvalidToken>> = {
+  missing_flow_cookie: () => InvalidToken.signIn("callback_invalid", "login_envelope_invalid"),
+  state_invalid: () => InvalidToken.signIn("callback_invalid", "login_envelope_invalid"),
+  state_wrong_kind: () => InvalidToken.signIn("callback_invalid", "login_envelope_invalid"),
+  missing_state: () => InvalidToken.signIn("callback_invalid", "missing_params"),
+  missing_code: () => InvalidToken.signIn("callback_invalid", "missing_params"),
+  nonce_mismatch: () => InvalidToken.signIn("callback_invalid", "state_mismatch"),
+  provider_exchange_failed: () => InvalidToken.signIn("code_exchange_failed", "non_ok"),
+  provider_exchange_transport_failed: () => InvalidToken.signIn("code_exchange_failed", "unreachable"),
+  signature_invalid: () => new InvalidToken(undefined, "signature_invalid"),
+  algorithm_rejected: () => new InvalidToken(undefined, "signature_invalid"),
+  token_expired: () => new InvalidToken(undefined, "expired"),
+  malformed_token: () => new InvalidToken(undefined, "malformed"),
+  jwks_unavailable: () => new InvalidToken(undefined, "key_set_unavailable"),
+  audience_mismatch: () => new InvalidToken(undefined, "claims_invalid"),
+  issuer_mismatch: () => new InvalidToken(undefined, "claims_invalid"),
+  token_not_yet_valid: () => new InvalidToken(undefined, "claims_invalid"),
+  missing_subject: () => new InvalidToken(undefined, "claims_invalid"),
+  missing_email: () => new InvalidToken(undefined, "claims_invalid"),
+  step_up_claim_missing: () => new InvalidToken(undefined, "claims_invalid"),
+  fresh_login_auth_time_missing: () => new InvalidToken(undefined, "claims_invalid"),
+  fresh_login_auth_time_stale: () => new InvalidToken(undefined, "claims_invalid"),
+};
+
+function authFailureOf(reason: ProtocolRefusalReason): InvalidToken | undefined {
+  return AUTH_FAILURES[reason]?.();
+}
+
+/**
  * Thirty minutes, for the signed session envelope and its cookie. Longer than
  * the flow's ten because a person reads the consent screen; the code and token
  * lifetimes are the security clock.
@@ -282,7 +318,11 @@ export function logRefusal(
   correlationId: string,
   log: Logger,
   refusal?: OAuthError,
+  cause?: unknown,
 ): void {
+  // `OBS-05b`: an authentication failure also writes its one `auth_failed`, which the alert counts (`OBS-11`).
+  const failure = cause instanceof InvalidToken ? cause : authFailureOf(reason);
+  if (failure !== undefined) logAuthFailure(log, { surface: "protocol", correlation_id: correlationId, err: failure });
   log.internal("kernel.protocol.refused", {
     stage,
     reason,
@@ -472,10 +512,28 @@ export async function readLiveSession(
   try {
     await requirePageAccount(deps.token, read.user, (deps.token.now ?? (() => new Date()))());
   } catch (error) {
-    if (error instanceof PageSessionUnknownUser) return undefined;
+    if (error instanceof PageSessionUnknownUser) {
+      logSessionRefused(c, log, correlationId, InvalidToken.signIn("session_invalid", "session_unknown"));
+      return undefined;
+    }
     throw error;
   }
   return read.session;
+}
+
+/** The requests whose refused session already wrote its `auth_failed`, so a route that reads the session twice writes one. */
+const sessionRefusals = new WeakSet<object>();
+
+/**
+ * `OBS-05b`: the one `auth_failed` a request writes when the kernel refuses
+ * its session cookie, the session's person, or the page token minted for it,
+ * under `web_session` as the app kit's session refusals are. A request with no
+ * session cookie writes none: it presented no credential.
+ */
+export function logSessionRefused(c: Context, log: Logger, correlationId: string, err: InvalidToken): void {
+  if (sessionRefusals.has(c)) return;
+  sessionRefusals.add(c);
+  logAuthFailure(log, { surface: "web_session", correlation_id: correlationId, err });
 }
 
 /** A kernel session: its subject and when it was issued, in whole seconds. */
@@ -511,6 +569,7 @@ async function readSessionAndUser(
   const user = await deps.token.users.findBySubject(session.subject);
   if (user !== undefined && sessionEndedFor(user, session.issuedAt)) {
     log.internal("session_read_failed", { reason: "session_ended", correlation_id: correlationId });
+    logSessionRefused(c, log, correlationId, InvalidToken.signIn("session_invalid", "session_unknown"));
     return undefined;
   }
   return { session, user };
@@ -532,6 +591,7 @@ function readSessionCookie(
   if (raw === undefined) return undefined;
   const failed = (reason: SessionReadFailure): undefined => {
     log.internal("session_read_failed", { reason, correlation_id: correlationId });
+    logSessionRefused(c, log, correlationId, InvalidToken.signIn("session_invalid", "session_envelope_invalid"));
     return undefined;
   };
   let payload: Record<string, unknown>;

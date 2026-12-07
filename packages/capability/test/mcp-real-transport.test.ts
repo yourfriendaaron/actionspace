@@ -438,7 +438,10 @@ describe("mcp over HTTP: every request is authenticated at the edge (MCP-06, JWT
       expect(answer.text).not.toContain(token);
       expect(answer.text).not.toContain(reason);
       const lines = e.logger.lines.slice(before);
-      expect(lines.find((line) => line.event === "auth_failed")?.fields).toMatchObject({ surface: "mcp", reason });
+      // One auth_failed per refused request: the alert counts it alone (`OBS-05b`, `OBS-11`).
+      const counted = lines.filter((line) => line.event === "auth_failed");
+      expect(counted).toHaveLength(1);
+      expect(counted[0]?.fields).toMatchObject({ surface: "mcp", reason });
       expect(lines.find((line) => line.event === "token_verification_failed")?.fields).toMatchObject({ reason: verifierReason });
       expect(JSON.stringify(lines)).not.toContain(token);
     }

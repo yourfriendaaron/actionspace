@@ -81,6 +81,7 @@ describe("the inbox list's caller for a person the identity provider no longer h
   afterEach(() => resetKernelSurfaces());
   const authenticate = (verdict: AccountVerdict) => {
     const { value, revoked } = deps(verdict);
+    const lines: Record<string, unknown>[] = [];
     const protocol = { token: value, stateSecret: STATE_SECRET } as unknown as ProtocolSurfaceDeps;
     const call = createInboxAuthenticate({
       protocol,
@@ -88,16 +89,20 @@ describe("the inbox list's caller for a person the identity provider no longer h
       verifyToken: async () => {
         throw new Error("a refused person's token is never minted");
       },
-      logger: createKernelLogger({ write: () => undefined }),
+      logger: createKernelLogger({ write: (line) => void lines.push(JSON.parse(line) as Record<string, unknown>) }),
     });
     const c = { req: { header: (name: string) => (name.toLowerCase() === "cookie" ? fixtureSessionCookie(STATE_SECRET, USER.subject) : undefined) } };
-    return { run: () => call(c as never, "cor_test"), revoked };
+    return { run: () => call(c as never, "cor_test"), revoked, lines };
   };
 
   it("is an unknown session, so the list sends the person to sign in, and revokes their refresh families", async () => {
-    const { run, revoked } = authenticate("refused");
+    const { run, revoked, lines } = authenticate("refused");
     await expect(run()).rejects.toBeInstanceOf(PageSessionUnknownUser);
     expect(revoked).toEqual([{ subject: USER.subject, reason: "account_disabled" }]);
+    // One auth_failed for the refused session (`OBS-05b`).
+    expect(lines.filter((line) => line["event"] === "auth_failed")).toEqual([
+      expect.objectContaining({ surface: "web_session", reason: "session_invalid", detail: "session_unknown", correlation_id: "cor_test" }),
+    ]);
   });
 
   it("is a 503 when the provider gives no answer past the grace", async () => {

@@ -320,6 +320,10 @@ startup where possible and listed in the README per environment.
    run multi-step jobs through `runSteps` (`OBS-05g`).
 4. A test per must-log path the app adds, with `captureLogger` and a canary
    (`OBS-10`): its sign-in callback, session refresh and code exchange first.
+   The surfaces write one `auth_failed` per refused request; a route of the
+   app's own that catches an `InvalidToken` itself writes that one line with
+   `logAuthFailure(logger, { surface, correlation_id, err })` from
+   `@yourfriendaaron/capability`, never its own `auth_failed` call (`OBS-05b`).
 5. Set up the `OBS-11` alerts (`guides/security.md` "Alerting").
 
 ## First deploy
@@ -348,9 +352,9 @@ manifest and the deploy plan; then:
 9. On the system's first deployed app, the adopter's half of
    `guides/security.md` "Dependencies" is in place (`SEC-19`).
 10. Sign in with a token the app must refuse (expired, or for another
-    audience): the host's log search shows `auth_failed` with its `reason` by
-    `correlation_id`, and the authentication-failure alert reaches its human
-    once its threshold is crossed.
+    audience): the host's log search shows one `auth_failed` with its `reason`
+    for that `correlation_id`, and the authentication-failure alert reaches its
+    human once its threshold is crossed.
 
 ## Deploy
 

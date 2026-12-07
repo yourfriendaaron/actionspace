@@ -2,13 +2,14 @@
  * The kernel's admin page routes and the session authenticate they share: an
  * unauthenticated GET answers 401, an authenticated one renders the page
  * without caching it, an incomplete form answers 400, a session the pipeline
- * may not use is refused 403, and `createSessionAuthenticate` refuses a
- * missing, malformed or expired session cookie.
+ * may not use is refused 403, `createSessionAuthenticate` refuses a
+ * missing, malformed or expired session cookie, and a refused session writes
+ * one `auth_failed` while a missing one writes none (`OBS-05b`).
  */
 
 import { Forbidden, InvalidInput, InvalidToken, Registry } from "@yourfriendaaron/capability";
 import type { AuthzContext, Logger, RegisteredCapability } from "@yourfriendaaron/capability";
-import { buildAuthzContext } from "@yourfriendaaron/capability/testing";
+import { buildAuthzContext, captureLogger } from "@yourfriendaaron/capability/testing";
 import { Hono } from "hono";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { declareKernelCapabilities } from "../src/capabilities/declare.js";
@@ -16,7 +17,7 @@ import type { KernelAppDefinition } from "../src/identity/app-definition.js";
 import { createClientSecretMac } from "../src/protocol/client-secret-mac.js";
 import { resetKernelIdentity } from "../src/identity/policy.js";
 import { ADMIN_PAGE_SCOPES, KERNEL_AGENT_SPONSOR_SCOPES, KERNEL_SCOPES } from "../src/identity/scopes.js";
-import { createKernelLogger } from "../src/log-events.js";
+import { KERNEL_LOG_EVENTS, createKernelLogger } from "../src/log-events.js";
 import { signState } from "../src/protocol/oauth.js";
 import { configureKernelSurfaces, resetKernelSurfaces } from "../src/surfaces/config.js";
 import { ADMIN_AUDIT_PATH, ADMIN_HOME_PATH, ADMIN_RETURN_PATHS } from "../src/surfaces/admin-shell.js";
@@ -583,6 +584,66 @@ describe("createSessionAuthenticate", () => {
       now: new Date(NOW.getTime() - 3_600_000),
     });
     expect(await answer(`${sessionCookieName()}=${expired}`)).toBe("invalid_token");
+  });
+});
+
+describe("an admin page refusing a session that fails verification (OBS-05b)", () => {
+  /** Every admin page behind the real session authenticate, logging to one capture. */
+  function pages(findBySubject: (subject: string) => Promise<unknown> = async () => undefined) {
+    const log = captureLogger({ events: KERNEL_LOG_EVENTS });
+    const authenticate = createSessionAuthenticate({
+      protocol: { stateSecret: STATE_SECRET, now: () => NOW, token: { users: { findBySubject }, now: () => NOW } } as unknown as ProtocolSurfaceDeps,
+      audience: ISSUER,
+      verifyToken: async () => {
+        throw new Error("a refused session mints no token");
+      },
+      logger: log,
+    });
+    const base = { ...dependencies(authenticate as Authenticate, invokeOk()), logger: log };
+    const all: Record<string, Hono> = {
+      authorization: authorizationAdminApp({ ...base, inviteEmailDomain: () => "fixture.test" }),
+      displays: displaysAdminApp(base),
+      spend: spendAdminApp(base),
+      freeze: freezeAdminApp(base),
+      agents: agentRegistryApp(base),
+      home: adminHomeApp(base),
+      audit: adminAuditApp(base),
+      settings: settingsAdminApp(base),
+    };
+    return { all, log };
+  }
+
+  const visit = (app: Hono, path: string, cookie?: string) =>
+    app.request(new URL(path, ISSUER).toString(), { headers: cookie === undefined ? {} : { cookie } });
+
+  it("writes exactly one auth_failed with the session's reason beside admin_page_refused, on every page", async () => {
+    for (const [name, path] of Object.entries(GET_PATHS)) {
+      const { all, log } = pages();
+      const response = await visit(all[name] as Hono, path, `${sessionCookieName()}=not-a-signed-session`);
+      expect(response.status, name).toBe(401);
+      expect(log.events("auth_failed").map((line) => line.fields), name).toEqual([
+        { surface: "web_session", correlation_id: "cor_admin", reason: "session_invalid", detail: "session_envelope_invalid" },
+      ]);
+      expect(log.events("admin_page_refused"), name).toHaveLength(1);
+    }
+  });
+
+  it("writes one auth_failed session_unknown for a session whose person the kernel no longer holds", async () => {
+    const { all, log } = pages();
+    const cookie = `${sessionCookieName()}=${signState(STATE_SECRET, { kind: "session", sub: "usr_gone" }, { now: NOW })}`;
+    expect((await visit(all["home"] as Hono, ADMIN_HOME_PATH, cookie)).status).toBe(401);
+    expect(log.events("auth_failed").map((line) => line.fields)).toEqual([
+      { surface: "web_session", correlation_id: "cor_admin", reason: "session_invalid", detail: "session_unknown" },
+    ]);
+  });
+
+  it("writes no auth_failed for a visit with no session cookie at all", async () => {
+    for (const [name, path] of Object.entries(GET_PATHS)) {
+      const { all, log } = pages();
+      expect((await visit(all[name] as Hono, path)).status, name).toBe(401);
+      expect(log.events("auth_failed"), name).toEqual([]);
+      expect(log.events("admin_page_refused"), name).toHaveLength(1);
+    }
   });
 });
 

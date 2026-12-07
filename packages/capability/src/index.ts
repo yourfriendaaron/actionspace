@@ -199,6 +199,9 @@ export type {
   ProblemIssue,
 } from "./errors.js";
 
+export { logAuthFailure } from "./surfaces/edge.js";
+export type { AuthFailureSurface } from "./surfaces/edge.js";
+
 export { COMMON_LOG_FIELDS, LOG_LEVELS, PLATFORM_EVENTS, mergeLogEvents } from "./log-events.js";
 export type { LogEventCatalog, LogEventSpec, LogLevel, PlatformEvent } from "./log-events.js";
 export { readContextIndex, type ContextIndexArgs, type ContextIndexOutcome, type ContextIndexRead } from "./agent-context-index.js";

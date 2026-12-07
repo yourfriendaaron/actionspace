@@ -125,7 +125,10 @@ export const KERNEL_LOG_EVENTS = {
    * the route, which bound refused, and the request's correlation id.
    */
   device_route_throttled: { level: "warn", fields: ["route", "bound", "correlation_id"], bounded: true },
-  /** A session cookie was PRESENT and did not verify. A missing cookie logs nothing. */
+  /**
+   * A session cookie was PRESENT and did not verify, a diagnostic beside the
+   * request's one `auth_failed` (`OBS-05b`). A missing cookie logs nothing.
+   */
   session_read_failed: { level: "warn", fields: ["reason"], bounded: true },
 
   /**

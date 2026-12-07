@@ -1,7 +1,7 @@
 /**
  * The kernel's session read against a person's cut-off (`end_person_sessions`):
- * a session issued at or before it reads as none and logs the fixed reason
- * `session_ended`; a subject the kernel holds no person for has no cut-off and
+ * a session issued at or before it reads as none, logs the fixed reason
+ * `session_ended` and writes the request's one `auth_failed`; a subject the kernel holds no person for has no cut-off and
  * reads as its session.
  */
 
@@ -41,13 +41,13 @@ function reader(read: typeof readKernelSession, findBySubject: (subject: string)
     cookieNames: { session: "k_session", flow: "k_flow" },
   });
   configureFixtureIdentity();
-  const logged: { event: string; reason: unknown }[] = [];
+  const logged: Record<string, unknown>[] = [];
   const deps = {
     stateSecret: STATE_SECRET,
     token: { users: { findBySubject }, now: () => NOW },
     now: () => NOW,
   } as unknown as ProtocolSurfaceDeps;
-  const log = { internal: (event: string, fields: Record<string, unknown>) => void logged.push({ event, reason: fields["reason"] }) };
+  const log = { internal: (event: string, fields: Record<string, unknown>) => void logged.push({ event, ...fields }) };
   const app = new Hono();
   app.get("/", async (c) => {
     const session = await read(deps, c, log as never, "cor_read_01");
@@ -61,10 +61,19 @@ describe.each([
   ["readKernelSession", readKernelSession],
   ["readLiveSession", readLiveSession],
 ] as const)("%s", (_name, read) => {
-  it("reads a session issued at or before the person's cut-off as none, and logs session_ended", async () => {
+  it("reads a session issued at or before the person's cut-off as none, and logs session_ended and its one auth_failed", async () => {
     const { request, logged } = reader(read, async () => ({ subject: PERSON, sessionsEndedAt: NOW }));
     expect(await request()).toBeNull();
-    expect(logged).toEqual([{ event: "session_read_failed", reason: "session_ended" }]);
+    expect(logged).toEqual([
+      { event: "session_read_failed", reason: "session_ended", correlation_id: "cor_read_01" },
+      {
+        event: "auth_failed",
+        surface: "web_session",
+        reason: "session_invalid",
+        detail: "session_unknown",
+        correlation_id: "cor_read_01",
+      },
+    ]);
   });
 
   it("reads the session of a subject the kernel holds no person for, with its issue time", async () => {
