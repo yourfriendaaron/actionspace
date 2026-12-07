@@ -327,6 +327,25 @@ describe("a token exchange whose subject token the verifier refuses", () => {
     expect(JSON.stringify(logged)).not.toContain("canary");
   });
 
+  it("never answers invalid_grant when the key set is unreachable, and still writes its one auth_failed", async () => {
+    const unreachable = {
+      ...tokenDeps,
+      verifySubjectToken: async () => {
+        throw new InvalidToken(undefined, "key_set_unavailable");
+      },
+    } as TokenDeps;
+    const response = await post(
+      surface(unreachable),
+      "/token",
+      { grant_type: TOKEN_EXCHANGE_GRANT, subject_token: "canary-subject-token", resource: APP_AUDIENCE },
+      { authorization: basic(NOTES.id) },
+    );
+    expect(response.status).toBeGreaterThanOrEqual(500);
+    expect(((await response.json()) as Record<string, unknown>)["error"]).not.toBe("invalid_grant");
+    expect(events.filter((event) => event === "auth_failed")).toHaveLength(1);
+    expect(logged[0]).toMatchObject({ surface: "protocol", reason: "key_set_unavailable" });
+  });
+
   it("writes no auth_failed for a refusal that is not an authentication failure", async () => {
     const response = await post(surface(), "/revoke", {}, { authorization: basic(NOTES.id) });
     expect(response.status).toBe(400);

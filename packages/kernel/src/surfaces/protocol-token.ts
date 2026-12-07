@@ -106,9 +106,11 @@ function refusal(
   correlationId: string,
   log: Logger,
 ): Response {
-  // A token the verifier refused (a `subject_token`) is the grant's refusal, never a server error.
+  // A token the verifier refused (a `subject_token`) is the grant's refusal, never a server error. An
+  // unreachable key set is the kernel's failure, not the token's: never `invalid_grant`, which ends the
+  // app's session (`IDN-09b`).
   const oauth =
-    error instanceof InvalidToken
+    error instanceof InvalidToken && error.reason !== "key_set_unavailable"
       ? new OAuthError("invalid_grant", "The presented token could not be verified.")
       : asOAuthError(error);
   if (oauth instanceof DeviceRouteThrottled) {
