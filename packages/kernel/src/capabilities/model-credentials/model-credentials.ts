@@ -150,9 +150,9 @@ export function declareModelCredentialCapabilities(options: ModelCredentialCapab
     name: "rotate_model_credential",
     title: "Rotate a model provider credential",
     summary:
-      "Write a new value for one model provider credential into the host's secret store. Every app reads it within its cache window, and at once after the provider refuses the old one. The value is never kept, returned, logged or audited.",
+      "Write a new value for one model provider credential into the host's secret store. Each app that reads it takes the new value within its cache window, and at once after the provider refuses the old one. The value is never kept, returned, logged or audited.",
     required_scope: KERNEL_SCOPES.MODEL_CREDENTIAL_WRITE,
-    // Setting the key every app calls its model provider with: a person's act, never an agent's (`IDN-15d`).
+    // Setting the key apps call their model provider with: a person's act, never an agent's (`IDN-15d`).
     agent_reachable: false,
     audit_action: "kernel.rotate_model_credential",
     // `destructive`: the store keeps no copy of the value it replaced.
@@ -195,7 +195,7 @@ export function declareModelCredentialCapabilities(options: ModelCredentialCapab
     name: "record_model_credential_read",
     title: "Record an app's read of a model provider credential",
     summary:
-      "Record that the calling service's bound app read one model provider credential from the secret store, and which version, so the page shows whether every app took the latest rotation.",
+      "Record that the calling service's bound app read one model provider credential from the secret store, and which version, so the page shows whether each app that reads it took the latest rotation.",
     required_scope: KERNEL_SCOPES.MODEL_CREDENTIAL_REPORT,
     audit_action: "kernel.record_model_credential_read",
     side_effects: ["write", "idempotent"],
