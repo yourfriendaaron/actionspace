@@ -137,6 +137,40 @@ describe("a refused callback's auth_failed (OBS-05b)", () => {
     expect(log.events("kernel.protocol.refused")).toHaveLength(1);
   });
 
+  it("writes credentials_missing, which the alert leaves out, for a callback that presents no parameter, with the same refusal", async () => {
+    const log = captureLogger({ events: KERNEL_LOG_EVENTS });
+    const app = surface(notFresh, log);
+    const cookie = `${kernelSurfaces().cookieNames.flow}=${signState(STATE_SECRET, { kind: "provider", verifier: "v", stateNonce: "st-fresh" })}`;
+    const withFlow = await app.request("/authorize/callback", { headers: { cookie } });
+    const withoutFlow = await app.request("/authorize/callback");
+    for (const response of [withFlow, withoutFlow]) {
+      expect(response.status).toBe(400);
+      expect(await response.json()).toEqual({ error: "invalid_request", error_description: "The sign-in state did not verify." });
+    }
+    expect(fields(log)).toEqual([
+      { surface: "protocol", correlation_id: withFlow.headers.get("x-correlation-id"), reason: "credentials_missing" },
+      { surface: "protocol", correlation_id: withoutFlow.headers.get("x-correlation-id"), reason: "credentials_missing" },
+    ]);
+    expect(log.events("kernel.protocol.refused").map((line) => line.fields["reason"])).toEqual(["no_params", "no_params"]);
+  });
+
+  it("still counts a callback whose state fails its check, one carrying a provider error, and one whose code exchange fails", async () => {
+    const log = captureLogger({ events: KERNEL_LOG_EVENTS });
+    const app = surface(notFresh, log);
+    const cookie = `${kernelSurfaces().cookieNames.flow}=${signState(STATE_SECRET, { kind: "provider", verifier: "v", stateNonce: "st-fresh" })}`;
+    await app.request("/authorize/callback?state=st-other&code=provider-code", { headers: { cookie } });
+    await app.request("/authorize/callback?state=st-fresh");
+    await app.request("/authorize/callback?state=st-fresh&error=access_denied", { headers: { cookie } });
+    vi.stubGlobal("fetch", async () => new Response("{}", { status: 400 }));
+    await app.request("/authorize/callback?state=st-fresh&code=provider-code", { headers: { cookie } });
+    expect(fields(log).map((line) => [line["reason"], line["detail"]])).toEqual([
+      ["callback_invalid", "state_mismatch"],
+      ["callback_invalid", "login_envelope_invalid"],
+      ["callback_invalid", "missing_params"],
+      ["code_exchange_failed", "non_ok"],
+    ]);
+  });
+
   it("writes one with the verifier's reason for a provider id token that fails verification", async () => {
     const log = captureLogger({ events: KERNEL_LOG_EVENTS });
     const response = await callback(

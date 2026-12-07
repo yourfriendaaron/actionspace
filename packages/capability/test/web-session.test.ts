@@ -286,6 +286,29 @@ describe("web sign-in kit", () => {
     expect(replayed.location).toBe("/");
   });
 
+  it("5b. a callback that presents no parameter answers as a stale one and logs credentials_missing; a forged state and a provider error still count", async () => {
+    const w = world();
+    const signedOut = await w.browser().request("/auth/callback");
+    expect(signedOut.status).toBe(200);
+    expect(signedOut.body).toContain('href="/auth/login');
+
+    const browser = w.browser();
+    const start = await browser.request("/auth/login");
+    const back = new URL(w.fake.approve(start.location ?? ""));
+    const bare = await browser.request("/auth/callback");
+    expect(bare.status).toBe(200);
+    expect(bare.body).toContain('href="/auth/login');
+    await browser.request("/auth/callback?code=x&state=forged-state-value");
+    await browser.request(`/auth/callback?error=access_denied&state=${back.searchParams.get("state") ?? ""}`);
+    expect(w.log.events("auth_failed").map((line) => line.fields)).toEqual([
+      expect.objectContaining({ reason: "credentials_missing", surface: "web_session" }),
+      expect.objectContaining({ reason: "credentials_missing", surface: "web_session" }),
+      expect.objectContaining({ reason: "callback_invalid", detail: "state_mismatch" }),
+      expect.objectContaining({ reason: "callback_invalid", detail: "provider_error" }),
+    ]);
+    expect(w.log.events("auth_failed")[0]?.fields).not.toHaveProperty("detail");
+  });
+
   it("6. a refresh due on GET / and on an asset delivers Set-Cookie with private, and the next refresh succeeds", async () => {
     const w = world();
     const browser = w.browser();

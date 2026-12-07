@@ -195,6 +195,8 @@ type ProviderExchangeFailure =
 /** The callback's pre-exchange reasons, as literals the closed-schema test enumerates. */
 type CallbackPreExchangeReason =
   | "not_configured"
+  /** None of `code`, `state` or `error`: a request that presents nothing, such as a link scanner following the sign-in leg. */
+  | "no_params"
   | "missing_flow_cookie"
   | "missing_state"
   | "state_invalid"
@@ -221,11 +223,14 @@ export type ProtocolRefusalReason =
  * The protocol refusals that are authentication failures (`OBS-05b`), each as
  * the refusal its `auth_failed` line carries: the sign-in callback's checks,
  * the provider's code exchange, and the provider's id token failing
- * verification. A reason absent here is no authentication failure: a
+ * verification. A callback that presents none of its parameters carries no
+ * credential, so it is `credentials_missing`, which the alert leaves out
+ * (`OBS-11`). A reason absent here is no authentication failure: a
  * configuration gap, a verified person the sign-in policy refuses, or a
  * failure inside the kernel.
  */
 const AUTH_FAILURES: Partial<Record<ProtocolRefusalReason, () => InvalidToken>> = {
+  no_params: () => new InvalidToken(undefined, "credentials_missing"),
   missing_flow_cookie: () => InvalidToken.signIn("callback_invalid", "login_envelope_invalid"),
   state_invalid: () => InvalidToken.signIn("callback_invalid", "login_envelope_invalid"),
   state_wrong_kind: () => InvalidToken.signIn("callback_invalid", "login_envelope_invalid"),

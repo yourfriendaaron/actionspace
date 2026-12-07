@@ -521,12 +521,13 @@ export function mountAuthorizeSurface(app: Hono, deps: ProtocolSurfaceDeps): voi
     }
     const flow = readCookie(c, flowCookieName());
     const state = params["state"];
-    if (flow === undefined || state === undefined) {
+    const bare = !params["code"] && !state && params["error"] === undefined;
+    if (flow === undefined || state === undefined || bare) {
       return callbackRefusal(
         c,
         new OAuthError("invalid_request", "The sign-in state did not verify."),
         "flow_state",
-        flow === undefined ? "missing_flow_cookie" : "missing_state",
+        bare ? "no_params" : flow === undefined ? "missing_flow_cookie" : "missing_state",
         correlationId,
         log,
       );

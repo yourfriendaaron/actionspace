@@ -179,7 +179,7 @@ export type AuthFailureReason = (typeof AUTH_FAILURE_REASONS)[number];
  * diagnosable without logging the cookie, state, code or verifier it read.
  */
 export const SIGN_IN_REFUSAL_DETAILS = {
-  /** The sign-in callback: its parameters, the state against the login cookie, the login cookie itself, the provider's own error. */
+  /** The sign-in callback: its parameters, the state against the login cookie, the login cookie itself, the provider's own error. A callback with none of its parameters is `credentials_missing`. */
   callback_invalid: ["missing_params", "state_mismatch", "login_envelope_invalid", "provider_error"],
   /** The code exchange at the token endpoint: unreachable, a non-2xx answer, or a body that does not parse as a token response. */
   code_exchange_failed: ["unreachable", "non_ok", "unparseable"],
