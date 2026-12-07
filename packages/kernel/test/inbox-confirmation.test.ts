@@ -49,7 +49,7 @@ import { createKernelLogger } from "../src/log-events.js";
 import { configureKernelSurfaces, resetKernelSurfaces } from "../src/surfaces/config.js";
 import { createInboxConfirmation } from "../src/protocol/inbox-confirmation.js";
 import { createInboxSurface } from "../src/surfaces/inbox.js";
-import { createProtocolSurface, readLiveSession } from "../src/surfaces/protocol-surface.js";
+import { createProtocolSurface, readLiveSession, sessionCookieName } from "../src/surfaces/protocol-surface.js";
 import { PageSessionUnknownUser } from "../src/protocol/page-token.js";
 import type { ProtocolSurfaceDeps } from "../src/surfaces/protocol-surface.js";
 import { countingLimiter, fixtureSessionCookie, fixtureSigningKey, fixtureSurfacesConfig, memoryStores } from "./client-metadata-fixture.js";
@@ -501,6 +501,23 @@ afterEach(async () => {
   await Promise.all(running.map((provider) => provider.close().catch(() => undefined)));
   resetKernelSurfaces();
   resetKernelIdentity();
+});
+
+describe("the inbox refusing a session that fails verification (OBS-05b)", () => {
+  const authFailed = (h: Harness) =>
+    h.logs.map((line) => JSON.parse(line) as Record<string, unknown>).filter((line) => line["event"] === "auth_failed");
+
+  it("writes exactly one auth_failed with the session's reason, and none for a visit with no session", async () => {
+    const h = await harness();
+    const forged = await h.app.request("/inbox", { headers: { cookie: `${sessionCookieName()}=not-a-signed-session` } });
+    expect(forged.status).toBe(302);
+    expect(authFailed(h)).toEqual([
+      expect.objectContaining({ surface: "web_session", reason: "session_invalid", detail: "session_envelope_invalid", correlation_id: "cor_inbox_test" }),
+    ]);
+    const bare = await h.app.request("/inbox");
+    expect(bare.status).toBe(302);
+    expect(authFailed(h)).toHaveLength(1);
+  });
 });
 
 describe("the inbox holds a staged act as a pointer for its confirmer", () => {

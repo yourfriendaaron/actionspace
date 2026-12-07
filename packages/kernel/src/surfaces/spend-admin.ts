@@ -31,7 +31,7 @@ import type { AuthzContext, Invoke, Logger, Registry } from "@yourfriendaaron/ca
 import { SPEND_PAGE_ACTIONS, SPEND_PAGE_PATH, spendPage } from "./spend-page.js";
 import { adminNav } from "./admin-shell.js";
 import type { AdminNavItem, AdminPage } from "./admin-shell.js";
-import { readKernelSession } from "./protocol-surface.js";
+import { logSessionRefused, readKernelSession } from "./protocol-surface.js";
 import { formBodyLimit } from "./form-body.js";
 import { sameOriginRefusal } from "./same-origin.js";
 import type { ProtocolSurfaceDeps } from "./protocol-surface.js";
@@ -293,9 +293,18 @@ export function createSessionAuthenticate(deps: {
         requested: ADMIN_PAGE_SCOPES,
       });
     } catch (err) {
-      if (err instanceof PageSessionUnknownUser) throw new InvalidToken();
+      if (err instanceof PageSessionUnknownUser) {
+        const refused = InvalidToken.signIn("session_invalid", "session_unknown");
+        logSessionRefused(c, deps.logger, correlationId, refused);
+        throw refused;
+      }
       throw err;
     }
-    return deps.verifyToken(token);
+    try {
+      return await deps.verifyToken(token);
+    } catch (err) {
+      if (err instanceof InvalidToken) logSessionRefused(c, deps.logger, correlationId, err);
+      throw err;
+    }
   };
 }

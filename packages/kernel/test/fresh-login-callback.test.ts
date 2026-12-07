@@ -3,11 +3,15 @@
  * refuses as no fresh login (`fresh_login_auth_time_stale` or `_missing`) restarts the provider
  * leg once with `max_age=0` and `prompt=login`, to the same return target and
  * with no session set; a fresh leg that still brings no fresh login is
- * refused, never asked again.
+ * refused, never asked again. Each refused callback writes one `auth_failed`
+ * for an authentication failure and none for any other refusal (`OBS-05b`).
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { SignInSessionFailed } from "../src/identity/provider.js";
+import { captureLogger } from "@yourfriendaaron/capability/testing";
+import type { Logger } from "@yourfriendaaron/capability";
+import { SignInSessionFailed, SignInVerificationFailed } from "../src/identity/provider.js";
+import { KERNEL_LOG_EVENTS } from "../src/log-events.js";
 import type { SignInResult } from "../src/identity/sign-in.js";
 import { signState, verifyState } from "../src/protocol/oauth.js";
 import { configureKernelSurfaces, kernelSurfaces, resetKernelSurfaces } from "../src/surfaces/config.js";
@@ -25,8 +29,9 @@ const PROVIDER = {
   redirectUri: `${ISSUER}/authorize/callback`,
 };
 
-function surface(establish: () => Promise<SignInResult>) {
+function surface(establish: () => Promise<SignInResult>, logger?: Logger) {
   return createProtocolSurface({
+    ...(logger === undefined ? {} : { logger }),
     signingKeys: { jwks: async () => ({ keys: [] }) },
     authorize: {},
     token: { users: { findBySubject: async () => undefined } },
@@ -103,5 +108,63 @@ describe("the provider callback after the person's sessions ended", () => {
     expect(response.status).toBe(302);
     expect(response.headers.get("location")).toBe(`${ISSUER}/apps/notes`);
     expect(response.headers.getSetCookie().some((line) => line.startsWith(`${kernelSurfaces().cookieNames.session}=`))).toBe(true);
+  });
+});
+
+describe("a refused callback's auth_failed (OBS-05b)", () => {
+  beforeEach(() => {
+    configureFixtureIdentity();
+    configureKernelSurfaces(fixtureSurfacesConfig(ISSUER));
+    vi.stubGlobal("fetch", async () => new Response(JSON.stringify({ id_token: "provider-id-token" }), { status: 200 }));
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    resetKernelSurfaces();
+  });
+
+  const fields = (log: ReturnType<typeof captureLogger>) => log.events("auth_failed").map((line) => line.fields);
+
+  it("writes one for a flow cookie that fails its seal, beside the refusal line", async () => {
+    const log = captureLogger({ events: KERNEL_LOG_EVENTS });
+    const app = surface(notFresh, log);
+    const response = await app.request("/authorize/callback?state=st-fresh&code=provider-code", {
+      headers: { cookie: `${kernelSurfaces().cookieNames.flow}=forged` },
+    });
+    expect(response.status).toBe(400);
+    expect(fields(log)).toEqual([
+      { surface: "protocol", correlation_id: response.headers.get("x-correlation-id"), reason: "callback_invalid", detail: "login_envelope_invalid" },
+    ]);
+    expect(log.events("kernel.protocol.refused")).toHaveLength(1);
+  });
+
+  it("writes one with the verifier's reason for a provider id token that fails verification", async () => {
+    const log = captureLogger({ events: KERNEL_LOG_EVENTS });
+    const response = await callback(
+      surface(async () => {
+        throw new SignInVerificationFailed("token_expired");
+      }, log),
+      { returnTo: "/authorize", params: {} },
+    );
+    expect(response.status).toBe(400);
+    expect(fields(log)).toEqual([{ surface: "protocol", correlation_id: response.headers.get("x-correlation-id"), reason: "expired" }]);
+  });
+
+  it("writes one for a fresh leg that still brings no fresh login", async () => {
+    const log = captureLogger({ events: KERNEL_LOG_EVENTS });
+    await callback(surface(notFresh, log), { returnTo: "/authorize", params: {}, freshLogin: true });
+    expect(fields(log).map((line) => line["reason"])).toEqual(["claims_invalid"]);
+  });
+
+  it("writes none for a sign-in that failed inside the kernel rather than at a credential", async () => {
+    const log = captureLogger({ events: KERNEL_LOG_EVENTS });
+    const response = await callback(
+      surface(async () => {
+        throw new SignInSessionFailed("upsert_failed", undefined);
+      }, log),
+      { returnTo: "/authorize", params: {} },
+    );
+    expect(response.status).toBe(400);
+    expect(fields(log)).toEqual([]);
+    expect(log.events("kernel.protocol.refused")).toHaveLength(1);
   });
 });

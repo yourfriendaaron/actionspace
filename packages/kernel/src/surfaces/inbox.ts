@@ -26,7 +26,7 @@
  */
 
 import type { Context, Hono } from "hono";
-import { codeFor, errorLogFields, isErrorCode, securityHeaders } from "@yourfriendaaron/capability";
+import { InvalidToken, codeFor, errorLogFields, isErrorCode, securityHeaders } from "@yourfriendaaron/capability";
 import type { AuthzContext, Invoke, Logger, Registry } from "@yourfriendaaron/capability";
 import { mintToken } from "../identity/claims.js";
 import { KERNEL_SCOPES } from "../identity/scopes.js";
@@ -35,7 +35,7 @@ import { PAGE_TOKEN_LIFETIME_SECONDS, PageSessionUnknownUser, requirePageAccount
 import type { ConfirmationRefusal, InboxConfirmation } from "../protocol/inbox-confirmation.js";
 import { INBOX_PATH, inboxPage } from "./inbox-page.js";
 import type { InboxPageInput, InboxPageItem } from "./inbox-page.js";
-import { beginProviderSignIn, finishStepUpFlow, readLiveSession, readKernelSession, startStepUpFlow, stepUpRefusalCopy } from "./protocol-surface.js";
+import { beginProviderSignIn, finishStepUpFlow, logSessionRefused, readLiveSession, readKernelSession, startStepUpFlow, stepUpRefusalCopy } from "./protocol-surface.js";
 import type { ProtocolSurfaceDeps, StepUpFlowSurface, StepUpReturn } from "./protocol-surface.js";
 import { sameOriginRefusal } from "./same-origin.js";
 import { formBodyLimit } from "./form-body.js";
@@ -114,13 +114,23 @@ export function createInboxAuthenticate(deps: {
   return async (c, correlationId) => {
     const session = await readKernelSession(deps.protocol, c, deps.logger, correlationId);
     if (session === undefined) throw new PageSessionUnknownUser();
+    // `OBS-05b`: a session whose person the kernel no longer admits writes its one `auth_failed`.
+    const unknown = (): PageSessionUnknownUser => {
+      logSessionRefused(c, deps.logger, correlationId, InvalidToken.signIn("session_invalid", "session_unknown"));
+      return new PageSessionUnknownUser();
+    };
     const token = deps.protocol.token;
     const user = await token.users.findBySubject(session.subject);
-    if (user === undefined) throw new PageSessionUnknownUser();
+    if (user === undefined) throw unknown();
     const now = (token.now ?? (() => new Date()))();
     // A refused person is PageSessionUnknownUser, kept apart from the
     // verifier's own InvalidToken: only the person signs in again.
-    await requirePageAccount(token, user, now);
+    try {
+      await requirePageAccount(token, user, now);
+    } catch (error) {
+      if (error instanceof PageSessionUnknownUser) throw unknown();
+      throw error;
+    }
     const minted = await mintToken({
       signingKey: await token.activeSigningKey(now),
       audience: deps.audience,
@@ -133,7 +143,12 @@ export function createInboxAuthenticate(deps: {
       now,
       ...(token.issuer === undefined ? {} : { issuer: token.issuer }),
     });
-    return deps.verifyToken(minted.token);
+    try {
+      return await deps.verifyToken(minted.token);
+    } catch (error) {
+      if (error instanceof InvalidToken) logSessionRefused(c, deps.logger, correlationId, error);
+      throw error;
+    }
   };
 }
 

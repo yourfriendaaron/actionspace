@@ -69,13 +69,33 @@ function logSurfaceFailure(
     });
     return;
   }
-  if (status === 401) {
-    // The message is never read (`JWT-08`).
-    const reason = err instanceof InvalidToken && err.reason !== undefined ? err.reason : "unverified";
-    // `OBS-05b`: a sign-in refusal names the check that refused, from its reason's closed set.
-    const detail = err instanceof InvalidToken && err.sign_in_detail !== undefined ? { detail: err.sign_in_detail } : {};
-    logger.internal("auth_failed", { surface, correlation_id, reason, ...detail });
-  }
+  if (status === 401) logAuthFailure(logger, { surface, correlation_id, err });
+}
+
+/**
+ * Where an authentication failure was refused: a capability surface, the web
+ * session kit's cookie (`web_session`, the kernel's own session cookie too), or
+ * the kernel's protocol endpoints (`protocol`).
+ */
+export type AuthFailureSurface = Surface | "web_session" | "protocol";
+
+/**
+ * `OBS-05b`: the one `auth_failed` line for a request refused on an
+ * authentication failure, from `InvalidToken.reason` (`unverified` for any
+ * other error) and a sign-in refusal's `detail`; the message is never read
+ * (`JWT-08`). Every surface writes it through here, and a route that catches a
+ * refusal itself calls it once per refused request, so `auth_failed` alone
+ * counts refused requests (`OBS-11`).
+ */
+export function logAuthFailure(
+  logger: Logger,
+  args: { surface: AuthFailureSurface; correlation_id: string; err: unknown },
+): void {
+  const { surface, correlation_id, err } = args;
+  const reason = err instanceof InvalidToken && err.reason !== undefined ? err.reason : "unverified";
+  // `OBS-05b`: a sign-in refusal names the check that refused, from its reason's closed set.
+  const detail = err instanceof InvalidToken && err.sign_in_detail !== undefined ? { detail: err.sign_in_detail } : {};
+  logger.internal("auth_failed", { surface, correlation_id, reason, ...detail });
 }
 
 /** Streamed with a running count, so an oversized body is refused without buffering it. */

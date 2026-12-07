@@ -437,7 +437,11 @@ nothing broader.
   deployed kernel host (`guides/new-app-runsheet.md` "First deploy").
 - **Wire the logger and alerts** as `guides/new-app-runsheet.md` "Wire the
   logger and alerts" does, through the composition's `logger`; the
-  token endpoint's failures are authentication failures too (`OBS-05b`).
+  token endpoint's failures are authentication failures too (`OBS-05b`). A
+  refused session cookie (`web_session`), a refused `subject_token` and a
+  refused sign-in callback (`protocol`) each write one `auth_failed` beside
+  `admin_page_refused` or `kernel.protocol.refused`, so the authentication
+  failure alert counts the kernel's refused requests as it counts an app's.
   Beyond the `OBS-11` signals, alert on repeated authorization failures from
   one source, decryption failures, and any write attempt against audit.
 - Confirm the role split the migration rendered, including the audit-table

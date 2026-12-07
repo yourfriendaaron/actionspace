@@ -87,6 +87,7 @@ export {
   beginProviderSignIn,
   beginStepUp,
   clearCookie,
+  logSessionRefused,
   readLiveSession,
   readKernelSession,
   sessionCookieName,

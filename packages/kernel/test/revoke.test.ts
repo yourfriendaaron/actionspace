@@ -4,8 +4,10 @@
  * form's `refresh_token` and an empty one is none, a request with no token is
  * `400 invalid_request`, a token issued to another client answers `200`
  * without revoking, one family writes one sign-out row however often it is
- * revoked, refusals log under the endpoint's own stage, and a metadata client
- * with no fresh document is answered `503` with `Retry-After`.
+ * revoked, refusals log under the endpoint's own stage, a subject token the
+ * verifier refuses is `400 invalid_grant` with one `auth_failed` (`OBS-05b`),
+ * and a metadata client with no fresh document is answered `503` with
+ * `Retry-After`.
  */
 
 import { Hono } from "hono";
@@ -16,7 +18,8 @@ import type { AuthorizationRequest } from "../src/protocol/authorize.js";
 import { ClientMetadataThrottled } from "../src/protocol/client-metadata.js";
 import type { ClientMetadataResolver } from "../src/protocol/client-metadata.js";
 import { hashClientSecret, newPkcePair, sha256Hex } from "../src/protocol/oauth.js";
-import { authorizationCodeGrant } from "../src/protocol/token.js";
+import { InvalidToken } from "@yourfriendaaron/capability";
+import { TOKEN_EXCHANGE_GRANT, authorizationCodeGrant } from "../src/protocol/token.js";
 import { ACCOUNT_STANDING_RETRY_AFTER_SECONDS } from "../src/protocol/token-issue.js";
 import type { TokenDeps, TokenRequest } from "../src/protocol/token.js";
 import { mountTokenSurface } from "../src/surfaces/protocol-token.js";
@@ -46,6 +49,7 @@ let stores: ReturnType<typeof memoryStores>;
 let tokenDeps: TokenDeps;
 let ended: { subject: string; correlationId: string | undefined }[];
 let logged: Record<string, unknown>[];
+let events: string[];
 
 function surface(
   token: TokenDeps = tokenDeps,
@@ -59,7 +63,12 @@ function surface(
   const app = new Hono();
   mountTokenSurface(app, {
     token,
-    logger: { internal: (_event: string, fields: Record<string, unknown>) => void logged.push(fields) },
+    logger: {
+      internal: (event: string, fields: Record<string, unknown>) => {
+        logged.push(fields);
+        events.push(event);
+      },
+    },
     onSessionEnded,
   } as unknown as ProtocolSurfaceDeps);
   return app;
@@ -126,6 +135,7 @@ beforeEach(async () => {
   } as TokenDeps;
   ended = [];
   logged = [];
+  events = [];
 });
 
 describe("POST /revoke", () => {
@@ -290,6 +300,37 @@ describe("POST /revoke", () => {
     expect(response.status).toBe(401);
     expect(response.headers.get("www-authenticate")).toBe('Basic realm="kernel"');
     expect(logged).toEqual([expect.objectContaining({ stage: "revoke", reason: "invalid_client" })]);
+  });
+});
+
+describe("a token exchange whose subject token the verifier refuses", () => {
+  it("is 400 invalid_grant, with one auth_failed carrying the verifier's reason beside its refusal line (OBS-05b)", async () => {
+    const refusing = {
+      ...tokenDeps,
+      verifySubjectToken: async () => {
+        throw new InvalidToken("canary-subject-token", "expired");
+      },
+    } as TokenDeps;
+    const response = await post(
+      surface(refusing),
+      "/token",
+      { grant_type: TOKEN_EXCHANGE_GRANT, subject_token: "canary-subject-token", resource: APP_AUDIENCE },
+      { authorization: basic(NOTES.id) },
+    );
+    expect(response.status).toBe(400);
+    expect(((await response.json()) as Record<string, unknown>)["error"]).toBe("invalid_grant");
+    const correlationId = response.headers.get("x-correlation-id");
+    expect(events.filter((event) => event === "auth_failed")).toHaveLength(1);
+    expect(events).toEqual(["auth_failed", "kernel.protocol.refused"]);
+    expect(logged[0]).toEqual({ surface: "protocol", correlation_id: correlationId, reason: "expired" });
+    expect(logged[1]).toMatchObject({ stage: "token", reason: "invalid_grant", correlation_id: correlationId });
+    expect(JSON.stringify(logged)).not.toContain("canary");
+  });
+
+  it("writes no auth_failed for a refusal that is not an authentication failure", async () => {
+    const response = await post(surface(), "/revoke", {}, { authorization: basic(NOTES.id) });
+    expect(response.status).toBe(400);
+    expect(events).toEqual(["kernel.protocol.refused"]);
   });
 });
 

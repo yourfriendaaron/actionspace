@@ -7,7 +7,7 @@
 import { Hono } from "hono";
 import { describe, expect, it } from "vitest";
 import { InvalidToken, NotFound, RateLimited, problemDetails } from "../src/errors.js";
-import { JobStepsFailed, Registry, runCli, runJob, runSteps } from "../src/index.js";
+import { JobStepsFailed, Registry, logAuthFailure, runCli, runJob, runSteps } from "../src/index.js";
 import type { Invoke } from "../src/index.js";
 import { mountRest } from "../src/surfaces/rest.js";
 import { captureLogger } from "../src/testing.js";
@@ -124,6 +124,8 @@ describe("surfaces log every authentication failure (OBS-05b)", () => {
       reason: "expired",
     });
     expect(line.level).toBe("warn");
+    // One line per refused request: the alert counts auth_failed alone (`OBS-11`).
+    expect(out.log.events("auth_failed")).toHaveLength(1);
     // The line reads the reason, never the error's message.
     expect(JSON.stringify(out.log.lines)).not.toContain(CANARY);
     expect(JSON.parse(out.body)).not.toHaveProperty("reason");
@@ -136,6 +138,19 @@ describe("surfaces log every authentication failure (OBS-05b)", () => {
       },
     });
     out.log.expectEvent("auth_failed", { reason: "unverified" });
+  });
+
+  it("a route that catches a refusal itself writes the same one line through logAuthFailure", () => {
+    const log = captureLogger();
+    logAuthFailure(log, { surface: "job", correlation_id: "cor_9", err: new InvalidToken(`token ${CANARY} expired`, "expired") });
+    logAuthFailure(log, { surface: "rest", correlation_id: "cor_10", err: InvalidToken.signIn("session_invalid", "session_unknown") });
+    logAuthFailure(log, { surface: "rest", correlation_id: "cor_11", err: new Error(CANARY) });
+    expect(log.events("auth_failed").map((l) => [l.level, l.fields])).toEqual([
+      ["warn", { surface: "job", correlation_id: "cor_9", reason: "expired" }],
+      ["warn", { surface: "rest", correlation_id: "cor_10", reason: "session_invalid", detail: "session_unknown" }],
+      ["warn", { surface: "rest", correlation_id: "cor_11", reason: "unverified" }],
+    ]);
+    expect(JSON.stringify(log.lines)).not.toContain(CANARY);
   });
 
   it("CLI: a refused token is auth_failed too", async () => {

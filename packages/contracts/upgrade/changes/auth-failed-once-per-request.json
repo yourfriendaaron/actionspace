@@ -1,0 +1,38 @@
+{
+  "steps": [
+    {
+      "when": "an app with a route of its own that catches an InvalidToken (or another authentication refusal) itself and writes logger.internal(\"auth_failed\", ...) by hand",
+      "do": "Replace that call with logAuthFailure(logger, { surface, correlation_id, err }) from @yourfriendaaron/capability, once per refused request: it writes the reason from InvalidToken.reason (unverified for any other error) and a sign-in refusal's detail, exactly as the surfaces do (OBS-05b)."
+    },
+    {
+      "when": "an adopter whose authentication-failure alert or metric counts token_verification_failed or token_claims_invalid with auth_failed",
+      "do": "Key it on auth_failed whose reason is not credentials_missing, plus log_lines_suppressed whose suppressed_event is auth_failed, alone (guides/security.md \"Alerting\"). Each refused request writes one auth_failed on an app and on the kernel, so counting the verifier's lines too counts a refusal twice."
+    }
+  ],
+  "exports": [
+    {
+      "package": "@yourfriendaaron/capability",
+      "name": "logAuthFailure",
+      "change": "added"
+    },
+    {
+      "package": "@yourfriendaaron/capability",
+      "name": "AuthFailureSurface",
+      "change": "added"
+    }
+  ],
+  "traps": [
+    {
+      "what": "The kernel now writes auth_failed: surface web_session, reason session_invalid with detail session_envelope_invalid or session_unknown, once per request whose session cookie, session person or page token it refuses (admin pages, the inbox, sign-out, consent and every other page reading the session), beside session_read_failed and admin_page_refused; surface protocol for a refused subject_token at /token (with its verifier reason) and for a refused sign-in callback (callback_invalid, code_exchange_failed, or the provider id token's verifier reason), beside kernel.protocol.refused. A request with no session cookie writes none. A kernel alert that counted only the verifier lines now sees these lines too."
+    },
+    {
+      "what": "POST /token answers a subject_token the kernel verifier refuses 400 invalid_grant (\"The presented token could not be verified.\"), logged as kernel.protocol.refused reason invalid_grant, where it answered 500 server_error. A client that retried on that 500 stops retrying."
+    }
+  ],
+  "fixtures": [
+    {
+      "what": "A test that pins the kernel's exact log lines on a refused session cookie, a refused subject_token or a refused sign-in callback now sees one auth_failed line written before admin_page_refused or kernel.protocol.refused; one that expects 500 server_error from POST /token for a subject_token the verifier refuses now sees 400 invalid_grant. The log-events catalog entries and every capability's text are unchanged.",
+      "grep": "admin_page_refused|kernel.protocol.refused|session_read_failed|server_error"
+    }
+  ]
+}
