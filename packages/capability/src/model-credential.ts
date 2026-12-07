@@ -86,8 +86,11 @@ export interface ModelCredentialReaderOptions {
   /** Milliseconds since the epoch; `Date.now` when absent. */
   now?: () => number;
   /**
-   * Called after each read from the store, never with the value. Best effort:
-   * a report that fails never fails the model call, and its rejection is
+   * Called after each read from the store, never with the value. A fresh
+   * `get()` or `refresh()` resolves once the report settles, so a host frozen
+   * when its handler returns loses none (`ARCH-21a`); the wait is bounded by
+   * `DEFAULT_KERNEL_FETCH_TIMEOUT_MS` (`ARCH-21b`). A report that fails or
+   * outlasts the bound never fails the model call, and its rejection is
    * dropped here. `createKernelModelCredentialReport` writes one
    * `outbound_call_failed` line for each of its own failures, so wire a logger
    * to it; an `onRead` of your own logs its own.
@@ -105,9 +108,9 @@ export function createModelCredentialReader(options: ModelCredentialReaderOption
     // Concurrent callers share one store read.
     reading ??= options.store
       .read(options.name)
-      .then((read) => {
+      .then(async (read) => {
         cached = { value: read.value, readAt: now() };
-        report({ name: options.name, ...(read.version === undefined ? {} : { version: read.version }) });
+        await report({ name: options.name, ...(read.version === undefined ? {} : { version: read.version }) });
         return read.value;
       })
       .finally(() => {
@@ -116,11 +119,26 @@ export function createModelCredentialReader(options: ModelCredentialReaderOption
     return reading;
   }
 
-  function report(read: ModelCredentialRead): void {
+  /** Settles when the report does or at the bound, whichever is first, and never rejects. */
+  async function report(read: ModelCredentialRead): Promise<void> {
     if (options.onRead === undefined) return;
     const onRead = options.onRead;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const bound = new Promise<void>((resolve) => {
+      timer = setTimeout(resolve, DEFAULT_KERNEL_FETCH_TIMEOUT_MS);
+    });
     // A report never fails the model call: the rejection is dropped here. The kernel report client logs its own failures; another `onRead` logs its own.
-    void Promise.resolve().then(() => onRead(read)).catch(() => undefined);
+    const sent = Promise.resolve()
+      .then(() => onRead(read))
+      .then(
+        () => undefined,
+        () => undefined,
+      );
+    try {
+      await Promise.race([sent, bound]);
+    } finally {
+      clearTimeout(timer);
+    }
   }
 
   return {
@@ -206,7 +224,7 @@ export interface KernelModelCredentialReportConfig {
   endpoint: string;
   /** Called per report because the token is short-lived (`JWT-05`); the app's service token, which holds `kernel:model_credential.report`. */
   serviceToken: () => Promise<string>;
-  /** The call's budget in milliseconds, its retry included. Default 10 s. */
+  /** The call's budget in milliseconds, its retry included. Default 10 s; the reader waits on a report no longer than that. */
   timeoutMs?: number;
   /**
    * Writes `outbound_call_failed` per failed attempt and for a token mint that

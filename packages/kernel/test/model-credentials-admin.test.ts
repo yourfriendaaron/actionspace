@@ -121,6 +121,13 @@ describe("the model credentials page", () => {
     expect(html).not.toContain("mk-previous-0a1b2c3d");
   });
 
+  it("claims no app beyond those that read the key, and sends the confirmation to the reads table", async () => {
+    const html = await (await get()).text();
+    expect(html).toContain("Each app that reads this key switches to it.");
+    expect(html).toContain("once each app below shows it read the new one");
+    expect(html).not.toMatch(/every app/i);
+  });
+
   it("rotates through rotate_model_credential once confirmed, returns to the page, and puts the value in no answer or log line", async () => {
     const done = await post({ name: NAME, value: SENTINEL, confirm: "yes" });
     expect(done.status).toBe(303);

@@ -98,7 +98,7 @@ export interface ModelCredentialsPageInput {
 
 const DONE_COPY: Readonly<Record<ModelCredentialsPageOutcome, string>> = {
   rotate:
-    "Rotated. Each app uses the new key on its next call after its short cache ends, and at once if the provider refuses the old key. Retire the old key in the provider's console once every app below shows it read the new one.",
+    "Rotated. Each app uses the new key on its next call after its short cache ends, and at once if the provider refuses the old key. Retire the old key in the provider's console once each app below shows it read the new one.",
 };
 
 function noticeOf(notice: ModelCredentialsPageNotice, correlationId: string): ReactNode {
@@ -111,14 +111,14 @@ function noticeOf(notice: ModelCredentialsPageNotice, correlationId: string): Re
     case "unknownCredential":
       return error("Nothing was rotated. That credential is not one this kernel can rotate. Reload the page and choose again.");
     case "notConfirmed":
-      return error("Nothing was rotated. Tick the box to confirm that every app should switch to the new key, then paste it again.");
+      return error("Nothing was rotated. Tick the box to confirm that each app that reads this key should switch to the new one, then paste it again.");
     case "badValue":
       return error(
         "Nothing was rotated. That does not look like a key: paste the whole key, with no spaces or line breaks inside it, then try again.",
       );
     case "unwritten":
       return error(
-        "Nothing was rotated, and every app keeps the key it has. The secret store did not take the new key, or the kernel could not confirm your access just now. Try again in a minute.",
+        "Nothing was rotated, and each app keeps the key it has. The secret store did not take the new key, or the kernel could not confirm your access just now. Try again in a minute.",
       );
     case "frozen":
       return <ScreenState state={{ kind: "frozen" }} />;
@@ -220,7 +220,7 @@ function Credential({ credential }: { credential: ModelCredentialsView["credenti
               name={MODEL_CREDENTIAL_FIELDS.confirm}
               value={MODEL_CREDENTIAL_CONFIRMED}
               required
-              labelText="Every app switches to this key. I will retire the old key in the provider's console once each app reads the new one."
+              labelText="Each app that reads this key switches to it. I will retire the old key in the provider's console once each app below shows it read the new one."
             />
             <div>
               <Button kind="danger" size="md" type="submit">
@@ -273,7 +273,7 @@ export function modelCredentialsPage(input: ModelCredentialsPageInput, nav?: rea
             <Heading className="cds--type-heading-04">Model credentials</Heading>
             <p className="cds--type-body-01">
               The keys your apps call their model providers with. Create a new key in the provider&apos;s console, paste it
-              here, and retire the old key there once every app shows it read the new one. Times are UTC.
+              here, and retire the old key there once each app that reads it shows it read the new one. Times are UTC.
             </p>
             {input.notice === undefined ? null : noticeOf(input.notice, input.correlationId)}
           </Stack>

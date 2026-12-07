@@ -5,8 +5,9 @@
  * never reaches a read report.
  */
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
+  DEFAULT_KERNEL_FETCH_TIMEOUT_MS,
   KERNEL_MODEL_CREDENTIAL_READ_PATH,
   KernelUnreachable,
   ModelCredentialReportRefused,
@@ -107,6 +108,52 @@ describe("a model credential reader", () => {
     const store = createMemorySecretStore([ENTRY], { [ENTRY.name]: "value" });
     const reader = createModelCredentialReader({ name: ENTRY.name, store, onRead: async () => Promise.reject(new Error("kernel down")) });
     expect(await reader.get()).toBe("value");
+    expect(await reader.refresh()).toBe("value");
+  });
+
+  it("leaves no report pending once a fresh read resolves, so a host frozen after the call loses none", async () => {
+    const store = createMemorySecretStore([ENTRY], { [ENTRY.name]: "value" });
+    let pending = 0;
+    let started = 0;
+    const reader = createModelCredentialReader({
+      name: ENTRY.name,
+      store,
+      ttlMs: 60_000,
+      now: () => 0,
+      onRead: async () => {
+        started += 1;
+        pending += 1;
+        await new Promise((resolve) => setTimeout(resolve, 5));
+        pending -= 1;
+      },
+    });
+    const both = await Promise.all([reader.get(), reader.get()]);
+    expect(both).toEqual(["value", "value"]);
+    expect({ started, pending }).toEqual({ started: 1, pending: 0 });
+    await store.write(ENTRY.name, "rotated");
+    expect(await reader.refresh()).toBe("rotated");
+    expect({ started, pending }).toEqual({ started: 2, pending: 0 });
+    // Inside the TTL the cached value answers with no store read and no report.
+    expect(await reader.get()).toBe("rotated");
+    expect(started).toBe(2);
+  });
+
+  it("answers within its own bound when the read report never settles", async () => {
+    vi.useFakeTimers();
+    try {
+      const store = createMemorySecretStore([ENTRY], { [ENTRY.name]: "value" });
+      const reader = createModelCredentialReader({ name: ENTRY.name, store, onRead: () => new Promise(() => undefined) });
+      let answer: string | undefined;
+      const read = reader.get().then((value) => (answer = value));
+      await vi.advanceTimersByTimeAsync(DEFAULT_KERNEL_FETCH_TIMEOUT_MS - 1);
+      expect(answer).toBeUndefined();
+      await vi.advanceTimersByTimeAsync(1);
+      await read;
+      expect(answer).toBe("value");
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 
