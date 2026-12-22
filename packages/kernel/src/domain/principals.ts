@@ -209,9 +209,9 @@ async function liveOrRefused(store: ServicePrincipalStore, id: string, act: stri
 
 /**
  * Stamp `suspended_at`, after which every minting path refuses the principal
- * until `resumeServicePrincipal` (`IDN-11`), and end every refresh family
- * issued to the client it is: a resumed client starts again from a person's
- * sign-in. A repeat keeps the first instant and still ends any family a
+ * until `resumeServicePrincipal` (`IDN-11`), end every refresh family issued
+ * to the client it is and spend every authorization code it has yet to redeem:
+ * a resumed client starts again from a person's sign-in. A repeat keeps the first instant and still ends any family a
  * redemption racing the first suspend began, so a second press is never a
  * no-op that leaves one standing.
  */
@@ -246,7 +246,8 @@ export interface ResumeServicePrincipalOutcome {
  * Clear `suspended_at`, so the principal mints again (`IDN-11`). First, in the
  * same unit, every refresh family still live for the client ends: a code
  * redeemed in the instant a suspend committed may have founded one, and it
- * must not come back to life with the resume. So an agent client acts for a
+ * must not come back to life with the resume; a code approved in that instant
+ * is spent with them. So an agent client acts for a
  * person again only after that person signs in to it. A revoked principal is
  * refused, never revived; one that is not suspended is left as it is.
  */

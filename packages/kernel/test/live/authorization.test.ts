@@ -27,11 +27,12 @@ import { declareAuthorizationCapabilities } from "../../src/capabilities/authori
 import { declareGrantCapabilities } from "../../src/capabilities/grants/grants.js";
 import type { KernelDatabase } from "../../src/db-client.js";
 import { createAccessStore } from "../../src/db/identity/access.js";
-import { createRefreshTokenStore } from "../../src/db/identity/protocol.js";
+import { createAuthorizationCodeStore, createRefreshTokenStore, createServicePrincipalStore } from "../../src/db/identity/protocol.js";
 import { createKernelUserStore, fillMissingDisplayName } from "../../src/db/identity/users.js";
 import { createKernelHandles } from "../../src/db/runtime/units.js";
 import { SESSIONS_ENDED_REASON, endPersonSessions } from "../../src/domain/authorization.js";
 import type { AuthorizationListing, PersonAuthorization } from "../../src/domain/authorization.js";
+import { resumeServicePrincipal, suspendServicePrincipal } from "../../src/domain/principals.js";
 import { sessionEndedFor } from "../../src/identity/session-cutoff.js";
 import { prefixedId } from "../../src/id/ulid.js";
 import { resetKernelIdentity } from "../../src/identity/policy.js";
@@ -591,6 +592,40 @@ describe("end_person_sessions against a code redemption in flight", () => {
     }
     const family = (await db.raw(`SELECT revoked_at, revoked_reason FROM kernel.refresh_token WHERE family_id = 'fam_in_flight'`)).rows;
     expect(family).toEqual([{ revoked_at: expect.any(Date), revoked_reason: SESSIONS_ENDED_REASON }]);
+  });
+});
+
+describe("the suspension of an agent client, as the runtime role", () => {
+  it("spends the client's unredeemed codes, at the suspend and again at the resume, and no other client's", async () => {
+    const client = prefixedId("svc");
+    await db.raw(`INSERT INTO kernel.app (id, name, audience, is_agent_client) VALUES ($1, 'helper', 'https://helper.fixture.test', true)`, [client]);
+    await db.raw(`INSERT INTO kernel.service_principal (id, name) VALUES ($1, 'helper')`, [client]);
+    const codes = createAuthorizationCodeStore(kernelDb);
+    const approve = (codeHash: string, clientId: string) =>
+      codes.insert({
+        codeHash,
+        clientId,
+        subject: ADMIN,
+        redirectUri: "https://helper.fixture.test/callback",
+        codeChallenge: "challenge",
+        codeChallengeMethod: "S256",
+        resource: APP_AUDIENCE,
+        grantedScopes: [],
+        issuedAt: now,
+        expiresAt: new Date(now.getTime() + 60_000),
+      });
+    const held = { principals: createServicePrincipalStore(kernelDb), refreshTokens: createRefreshTokenStore(kernelDb) };
+
+    await approve("hash-helper-before", client);
+    await approve("hash-notes-before", APP_ID);
+    await suspendServicePrincipal(held, { id: client, now });
+    // An approval that passed its live check before the suspend committed lands after it.
+    await approve("hash-helper-raced", client);
+    await resumeServicePrincipal(held, { id: client, now });
+
+    expect(await codes.consume("hash-helper-before", now)).toBe(false);
+    expect(await codes.consume("hash-helper-raced", now)).toBe(false);
+    expect(await codes.consume("hash-notes-before", now)).toBe(true);
   });
 });
 
