@@ -29,6 +29,12 @@
       "kind": "lint-rule",
       "what": "A connector file whose provider calls go through fetchWithDeadline and that never logs connector_call_failed with provider and operation is refused, as one calling fetch is (OBS-05, CONN-07).",
       "silencer": "Log connector_call_failed with provider and operation where the call fails. If you added fetchWithDeadline to connector-failure-logged's callees, remove it there: this rule reads it."
+    },
+    {
+      "id": "checkSourceReachExportsAndBuilders",
+      "kind": "conformance",
+      "what": "A capability owes what it reaches through a file's export list (export { remove as removeFirm }, or a barrel that imports a name and then exports it) and through a query builder's delete of a declared table (tx.delete(firm) where firm is a pgTable or a schema's table), as it owes what checkSourceReach follows (CAP-08, MCP-10).",
+      "silencer": "Declare the side effect the finding names in the capability's side_effects and take the new snapshot. Where the path never runs, add a notOwed entry with its reason to the reach options checkSourceReach takes: both checks read it, and an entry either matches is not stale."
     }
   ]
 }

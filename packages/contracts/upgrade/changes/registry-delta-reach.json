@@ -1,0 +1,16 @@
+{
+  "goes_red": [
+    {
+      "id": "auditRegistryDeltaReach",
+      "kind": "conformance",
+      "what": "A capability loosened since the merge base in a way auditRegistryDelta passes is refused until it carries an approval marker (CAP-14): required_scope or agent_reachable: false gone, a visibility declaration given another resource, id or form, an owner form made a list, a search type's data_class lowered or its visibility repointed, a stored-file field moved in the change that loosened another, and an input or output union that admits more or is gone. checkRepository compares with the snapshot at the merge base of main, or of the snapshotBase option; a checkout without that history reports nothing.",
+      "silencer": "Undo the loosening, or add the marker the finding prints to the app's capability-approvals.json, with the approval in its note. auditRegistryDelta accepts these markers in the same file. A union respelled as a plain schema that means the same is reported too: the marker is the answer."
+    }
+  ],
+  "steps": [
+    {
+      "when": "CI sets SNAPSHOT_BASE, or the base branch is not main",
+      "do": "In the conformance test, add snapshotBase: process.env[\"SNAPSHOT_BASE\"] to the options handed to readRepository and checkRepository. Without it auditRegistryDeltaReach compares with main, and with nothing in a checkout that did not fetch main."
+    }
+  ]
+}

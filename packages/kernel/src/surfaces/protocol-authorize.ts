@@ -29,7 +29,7 @@
 import type { Context } from "hono";
 import type { Hono } from "hono";
 import { clientIp } from "@yourfriendaaron/capability/rest";
-import { OutboundResponseTooLarge, fetchWithDeadline } from "@yourfriendaaron/capability";
+import { InvalidToken, OutboundResponseTooLarge, codeFor, errorLogFields, fetchWithDeadline, isErrorCode } from "@yourfriendaaron/capability";
 import type { Logger } from "@yourfriendaaron/capability";
 import {
   SignInRefused,
@@ -76,11 +76,14 @@ import {
   PROVIDER_EXCHANGE_DEADLINE_MS,
   SESSION_TTL_SECONDS,
   asOAuthError,
+  logUnexpected,
   beginProtocolRequest,
   beginProviderSignIn,
   clearCookie,
   isSignInReturn,
+  flowCookieFor,
   flowCookieName,
+  heldFlowCookies,
   kernelIssuer,
   logRefusal,
   nowOf,
@@ -229,6 +232,25 @@ function sessionFailureReason(error: unknown): SignInFailureReason {
     }
   }
   return "unknown";
+}
+
+/**
+ * The operator's line for a sign-in the kernel itself failed, beside the
+ * refusal's fixed reason: the failure's class alone, because its message can
+ * quote the person's address (`OBS-09`). A sign-in the kernel refused writes none.
+ */
+function logSignInFailure(error: unknown, correlationId: string, log: Logger): void {
+  if (error instanceof SignInRefused || error instanceof InvalidToken) return;
+  const cause = error instanceof SignInSessionFailed ? error.cause : error;
+  if (cause === undefined) return;
+  const code = codeFor(cause);
+  log.internal("admin_page_failed", {
+    page: "sign_in",
+    stage: sessionFailureReason(error),
+    code: isErrorCode(code) ? code : "internal_error",
+    correlation_id: correlationId,
+    error_name: errorLogFields(cause).error_name,
+  });
 }
 
 function unreachableRefusalReason(value: never): SignInFailureReason {
@@ -420,6 +442,7 @@ export function mountAuthorizeSurface(app: Hono, deps: ProtocolSurfaceDeps): voi
     if (error instanceof AuthorizeThrottled || error instanceof ClientMetadataThrottled) {
       return authorizeThrottled(c, error, correlationId, refusalLog);
     }
+    logUnexpected(c, error, correlationId, refusalLog);
     return protocolError(
       c,
       asOAuthError(error),
@@ -519,15 +542,20 @@ export function mountAuthorizeSurface(app: Hono, deps: ProtocolSurfaceDeps): voi
         log,
       );
     }
-    const flow = readCookie(c, flowCookieName());
     const state = params["state"];
+    // The cookie of the sign-in `state` names, else the one under the bare name.
+    const named = state === undefined ? undefined : flowCookieFor(state);
+    const own = named !== undefined && readCookie(c, named) !== undefined ? named : undefined;
+    const flow = readCookie(c, own ?? flowCookieName());
+    // Only this sign-in's own callback can name its cookie, so it is spent here whatever the answer.
+    if (own !== undefined) clearCookie(c, own);
     const bare = !params["code"] && !state && params["error"] === undefined;
     if (flow === undefined || state === undefined || bare) {
       return callbackRefusal(
         c,
         new OAuthError("invalid_request", "The sign-in state did not verify."),
         "flow_state",
-        bare ? "no_params" : flow === undefined ? "missing_flow_cookie" : "missing_state",
+        bare ? "no_params" : state === undefined && heldFlowCookies(c).length > 0 ? "missing_state" : "missing_flow_cookie",
         correlationId,
         log,
       );
@@ -553,8 +581,8 @@ export function mountAuthorizeSurface(app: Hono, deps: ProtocolSurfaceDeps): voi
       );
     }
     if (!stateNonceMatches(payload["stateNonce"], state)) {
-      // Covers a tampered or replayed nonce; refused before the cookie is cleared
-      // or the code redeemed.
+      // Covers a tampered or replayed nonce; refused before the bare cookie is
+      // cleared or the code redeemed.
       return callbackRefusal(
         c,
         new OAuthError("invalid_request", "The sign-in state did not verify."),
@@ -564,7 +592,7 @@ export function mountAuthorizeSurface(app: Hono, deps: ProtocolSurfaceDeps): voi
         log,
       );
     }
-    clearCookie(c, flowCookieName());
+    if (own === undefined) clearCookie(c, flowCookieName());
 
     const code = params["code"];
     if (code === undefined && stepUp && deps.onStepUp !== undefined) {
@@ -622,6 +650,9 @@ export function mountAuthorizeSurface(app: Hono, deps: ProtocolSurfaceDeps): voi
     if (stepUp && deps.onStepUp !== undefined) {
       return deps.onStepUp(c, { idToken, flow: payload, correlationId });
     }
+    // The session dates from before the person is read, so one that
+    // `end_person_sessions` races is older than its cut-off and ends with it.
+    const sessionFrom = nowOf(deps);
     let established: SignInResult;
     try {
       established = await deps.establishSession(idToken, correlationId);
@@ -655,6 +686,7 @@ export function mountAuthorizeSurface(app: Hono, deps: ProtocolSurfaceDeps): voi
         );
         if (restarted !== undefined) return restarted;
       }
+      logSignInFailure(error, correlationId, log);
       // Fixed `access_denied`; the reason goes only to the log (`JWT-07`, `SEC-05`).
       return callbackRefusal(
         c,
@@ -672,7 +704,7 @@ export function mountAuthorizeSurface(app: Hono, deps: ProtocolSurfaceDeps): voi
       signState(
         deps.stateSecret,
         { kind: "session", sub: established.subject },
-        { now: nowOf(deps), ttlSeconds: SESSION_TTL_SECONDS },
+        { now: sessionFrom, ttlSeconds: SESSION_TTL_SECONDS },
       ),
       SESSION_TTL_SECONDS,
     );

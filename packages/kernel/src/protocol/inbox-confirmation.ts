@@ -119,7 +119,8 @@ export function createInboxConfirmation(deps: InboxConfirmationDeps): InboxConfi
         outcome: resolved.status,
         correlation_id: input.correlationId,
       });
-      // After commit: the decision stands whether or not the app takes it now; the drain redelivers.
+      // After commit: the decision stands whether or not the app takes it now, or
+      // the kernel records that it did; the drain redelivers.
       await deliverOutcome({ transaction: deps.transaction, delivery: deps.delivery, logger: deps.logger }, resolved, now);
       return { ok: true, appLabel: appLabelOf(resolved.app) };
     },

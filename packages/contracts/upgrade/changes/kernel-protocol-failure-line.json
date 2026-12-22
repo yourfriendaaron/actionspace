@@ -1,0 +1,15 @@
+{
+  "steps": [
+    {
+      "when": "every kernel",
+      "do": "Nothing to change in the kernel's code. A failure that /authorize, /token, /revoke or /device_authorization answers as server_error now also writes one error-level surface_error with surface protocol, naming the error's class and its message without any value the request presented; before, the log held only the refusal. A sign-in the kernel itself failed writes one admin_page_failed with page sign_in and the failure's class. An alert on error-level lines or on surface_error fires on a kernel outage at these routes, as it does at every other."
+    }
+  ],
+  "exports": [
+    {
+      "package": "@yourfriendaaron/kernel",
+      "name": "logUnexpected (./surfaces/protocol-shared)",
+      "change": "added"
+    }
+  ]
+}

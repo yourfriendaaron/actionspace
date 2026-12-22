@@ -319,6 +319,11 @@ export const KernelJwtClaimsSchema = z
   .refine(
     (c) => (c.principal_type === "user" ? true : c.email === undefined),
     { message: `email is present only for a user principal; ${cite("JWT-04")}`, path: ["email"] },
+  )
+  // `JWT-04a`. An "agent" token without one parses: the kernel's client-credentials grant mints it, and every app's verifier refuses it.
+  .refine(
+    (c) => c.principal_type !== "user" || c.envelope_id === undefined,
+    { message: `envelope_id is never on a user token; ${cite("JWT-04a")}`, path: ["envelope_id"] },
   );
 
 // contracts/capability.md
@@ -353,7 +358,11 @@ export const LIFETIME_CEILING_SECONDS = {
   agent_refresh_idle: 30 * 24 * 60 * 60,
 } as const;
 
-/** `ceilings` takes `JWT_LIFETIME_CEILINGS` of `@yourfriendaaron/capability/jwt`; absent, the pack's copy. */
+/**
+ * False too for an `exp` before the `iat`, whose negative lifetime is under
+ * every ceiling. `ceilings` takes `JWT_LIFETIME_CEILINGS` of
+ * `@yourfriendaaron/capability/jwt`; absent, the pack's copy.
+ */
 export function lifetimeWithinCeiling(
   claims: { iat: number; exp: number; principal_type: "user" | "service" | "agent" },
   ceilings: { readonly user_access: number; readonly service_access: number } = LIFETIME_CEILING_SECONDS,
@@ -362,5 +371,5 @@ export function lifetimeWithinCeiling(
     claims.principal_type === "user"
       ? ceilings.user_access
       : ceilings.service_access;
-  return claims.exp - claims.iat <= ceiling;
+  return claims.exp >= claims.iat && claims.exp - claims.iat <= ceiling;
 }

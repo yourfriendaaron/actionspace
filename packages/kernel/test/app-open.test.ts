@@ -98,7 +98,7 @@ describe("GET /apps/<app>", () => {
     const response = await page().request("/apps/notes");
     expect(response.status).toBe(302);
     expect(response.headers.get("location")).toMatch(/^https:\/\/idp\.test\/authorize\?/);
-    expect(response.headers.getSetCookie().some((cookie) => cookie.startsWith("k_flow="))).toBe(true);
+    expect(response.headers.getSetCookie().some((cookie) => cookie.startsWith("k_flow."))).toBe(true);
   });
 
   it("is not found for an app the manifest does not name, a malformed name, or no identity provider", async () => {

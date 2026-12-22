@@ -272,6 +272,8 @@ export function createKernelVerifier(config: VerifierConfig): KernelVerifier {
       if (iat > now + IAT_SKEW_SECONDS) fail("iat_future");
       const exp = payload.exp;
       if (typeof exp !== "number") fail("exp_missing");
+      // A negative lifetime is under every ceiling below.
+      if (exp < iat) fail("exp_before_iat");
 
       const sub = requireString(payload, "sub", fail);
       const jti = requireString(payload, "jti", fail);

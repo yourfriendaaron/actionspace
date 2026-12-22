@@ -12,6 +12,7 @@ import { stableStringify } from "../snapshot.js";
 import { entriesByName, isObject, oneLine, sameJson, stringsIn } from "./entries.js";
 import type { Entry } from "./entries.js";
 import { diffSchemas } from "./schema-walk.js";
+import type { ReachKind } from "./reach-kinds.js";
 import type { SchemaChange } from "./schema-walk.js";
 
 /** Every delta kind, with the contract rule printed beside each finding. */
@@ -133,7 +134,7 @@ export interface DeltaFinding {
 /** The five fields a marker binds to; the rest is provenance. */
 export interface DeltaIdentity {
   capability: string;
-  kind: DeltaKind;
+  kind: DeltaKind | ReachKind;
   path: string;
   from?: unknown;
   to?: unknown;
@@ -152,7 +153,7 @@ export function deltaDigest(identity: DeltaIdentity): string {
 }
 
 /** `CAP-16`'s ladder, lowest first. */
-const DATA_CLASSES = ["public", "internal", "confidential", "restricted"];
+export const DATA_CLASSES = ["public", "internal", "confidential", "restricted"];
 
 /**
  * `CAP-08` flags whose loss is ranked: `CAP-17` derives the default limit from
@@ -368,7 +369,7 @@ function linkOf(link: Entry): string {
   return `the ${link["given"] === "record" ? "record" : "shared key"} ${String(named)} in ${String(link["field"])}`;
 }
 
-function searchTypes(search: unknown): Map<string, Entry> {
+export function searchTypes(search: unknown): Map<string, Entry> {
   const types = isObject(search) && Array.isArray(search["resource_types"]) ? search["resource_types"] : [];
   const byType = new Map<string, Entry>();
   for (const type of types) {

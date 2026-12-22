@@ -36,9 +36,11 @@ export interface ModuleGraph {
   /**
    * Where `file`'s export `name` is declared: the file itself where `declares`
    * says so, else every declaration its `export … from` targets lead to, in
-   * order. A cycle leads nowhere.
+   * order. A cycle leads nowhere. `lists` also follows a file's own export
+   * lists: `export { remove as removeFirm }`, and a name the file imports and
+   * then exports.
    */
-  exportOf: (file: string, name: string, declares: (file: string, name: string) => boolean) => ModuleName[];
+  exportOf: (file: string, name: string, declares: (file: string, name: string) => boolean, lists?: boolean) => ModuleName[];
   /** A file's module-level string constants. */
   constants: (file: string) => ReadonlyMap<string, string>;
   /** The string `expression` stands for in `file`: a module-level string constant there, or one it imports by name. */
@@ -86,6 +88,8 @@ interface ModuleFacts {
   imports: Map<string, ModuleName>;
   namespaces: Map<string, string>;
   reexports: Reexport[];
+  /** `export { local as exported }` with no `from`: exported name to local name. */
+  lists: Map<string, string>;
   constants: Map<string, string>;
 }
 
@@ -94,7 +98,7 @@ export function moduleGraph(files: ReadonlyMap<string, string>): ModuleGraph {
   const modules = new Map<string, ModuleFacts>();
   const defineBlocks: { file: string; call: ts.CallExpression }[] = [];
   for (const [file, text] of files) {
-    const facts: ModuleFacts = { source: parseSource(file, text), imports: new Map(), namespaces: new Map(), reexports: [], constants: new Map() };
+    const facts: ModuleFacts = { source: parseSource(file, text), imports: new Map(), namespaces: new Map(), reexports: [], lists: new Map(), constants: new Map() };
     modules.set(file, facts);
     for (const statement of facts.source.statements) {
       if (ts.isImportDeclaration(statement) && ts.isStringLiteral(statement.moduleSpecifier)) {
@@ -114,6 +118,10 @@ export function moduleGraph(files: ReadonlyMap<string, string>): ModuleGraph {
         else if (ts.isNamedExports(statement.exportClause)) {
           for (const element of statement.exportClause.elements) facts.reexports.push([target, element.name.text, (element.propertyName ?? element.name).text]);
         }
+      } else if (ts.isExportDeclaration(statement) && !statement.isTypeOnly && statement.exportClause !== undefined && ts.isNamedExports(statement.exportClause)) {
+        for (const element of statement.exportClause.elements) {
+          if (!element.isTypeOnly) facts.lists.set(element.name.text, (element.propertyName ?? element.name).text);
+        }
       } else if (ts.isVariableStatement(statement)) {
         for (const declaration of statement.declarationList.declarations) {
           if (ts.isIdentifier(declaration.name) && declaration.initializer !== undefined && ts.isStringLiteralLike(declaration.initializer)) {
@@ -130,15 +138,21 @@ export function moduleGraph(files: ReadonlyMap<string, string>): ModuleGraph {
   }
 
   const none = new Map<never, never>();
-  const exportOf = (file: string, name: string, declares: (file: string, name: string) => boolean, seen = new Set<string>()): ModuleName[] => {
+  const exportOf = (file: string, name: string, declares: (file: string, name: string) => boolean, lists: boolean, seen = new Set<string>()): ModuleName[] => {
     const key = `${file}#${name}`;
     if (seen.has(key)) return [];
     seen.add(key);
     if (declares(file, name)) return [[file, name]];
     const out: ModuleName[] = [];
+    const listed = lists ? modules.get(file)?.lists.get(name) : undefined;
+    if (listed !== undefined) {
+      const imported = modules.get(file)?.imports.get(listed);
+      if (declares(file, listed)) out.push([file, listed]);
+      else if (imported !== undefined) out.push(...exportOf(imported[0], imported[1], declares, lists, seen));
+    }
     for (const [target, exported, local] of modules.get(file)?.reexports ?? []) {
-      if (exported === "*") out.push(...exportOf(target, name, declares, seen));
-      else if (exported === name) out.push(...exportOf(target, local, declares, seen));
+      if (exported === "*") out.push(...exportOf(target, name, declares, lists, seen));
+      else if (exported === name) out.push(...exportOf(target, local, declares, lists, seen));
     }
     return out;
   };
@@ -149,7 +163,7 @@ export function moduleGraph(files: ReadonlyMap<string, string>): ModuleGraph {
     importOf: (file) => modules.get(file)?.imports ?? none,
     namespaceOf: (file) => modules.get(file)?.namespaces ?? none,
     reexportOf: (file) => modules.get(file)?.reexports ?? [],
-    exportOf: (file, name, declares) => exportOf(file, name, declares),
+    exportOf: (file, name, declares, lists = false) => exportOf(file, name, declares, lists),
     constants: (file) => modules.get(file)?.constants ?? none,
     constantOf: (file, expression) => {
       const own = modules.get(file);

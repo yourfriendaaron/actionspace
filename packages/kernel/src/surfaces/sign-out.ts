@@ -13,7 +13,7 @@
  *   an app's hop back); any other arrival shows the link alone.
  * - `POST /sign-out`: same-origin only (`sameOriginRefusal`), checked before
  *   anything else. With a session, writes one `kernel.end_session` audit row.
- *   Clears the session cookie and the flow cookie a sign-in leaves behind, so
+ *   Clears the session cookie and every flow cookie a sign-in leaves behind, so
  *   no flow outlives the session; then `303` to `GET /sign-out`, so the chain
  *   starts at its first app whatever app the person began in (an app already
  *   signed out hands straight back). Never a cross-origin redirect: the form's
@@ -35,7 +35,7 @@ import { codeFor, errorLogFields, isErrorCode, securityHeaders } from "@yourfrie
 import type { Logger } from "@yourfriendaaron/capability";
 import { afterOf, nextInChain, signOutChain } from "../protocol/sign-out.js";
 import { appLabel } from "./admin-labels.js";
-import { flowCookieName } from "./protocol-shared.js";
+import { flowCookieName, heldFlowCookies } from "./protocol-shared.js";
 import { clearCookie, readKernelSession, sessionCookieName } from "./protocol-surface.js";
 import type { ProtocolSurfaceDeps } from "./protocol-surface.js";
 import { SIGN_OUT_PATH, signOutPage } from "./sign-out-page.js";
@@ -143,7 +143,7 @@ export function mountSignOut(app: Hono, deps: SignOutDeps): void {
       }
     }
     clearCookie(c, sessionCookieName());
-    clearCookie(c, flowCookieName());
+    for (const name of new Set([flowCookieName(), ...heldFlowCookies(c)])) clearCookie(c, name);
     c.header("cache-control", "private, no-store");
     c.header("x-correlation-id", correlationId);
     for (const [name, value] of Object.entries(securityHeaders("consent"))) c.header(name, value);

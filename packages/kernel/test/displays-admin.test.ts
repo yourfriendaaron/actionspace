@@ -333,6 +333,14 @@ describe("the displays page", () => {
     expect(calls.filter((call) => call.name !== "list_displays")).toEqual([]);
   });
 
+  it("asks nothing about a screen already revoked", async () => {
+    displays = [display({ revoked_at: NOW })];
+    const html = await (await get(app(), `${DISPLAYS_PAGE_PATH}?confirm=${OFFICE}`)).text();
+    expect(html).toContain("Revoked");
+    expect(html).not.toContain(`action="${DISPLAYS_PAGE_ACTIONS.revoke}"`);
+    expect(html).not.toContain("Revoke “Office wall”");
+  });
+
   it("answers a caller without a display scope 404 on the page and on every post, and runs no capability", async () => {
     const person = app(async () => context([]));
     const page = await get(person, DISPLAYS_PAGE_PATH);

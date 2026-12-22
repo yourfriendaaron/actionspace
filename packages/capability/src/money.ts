@@ -135,10 +135,10 @@ export function assertMoneyMovement(cap: Capability, inputSchema: JsonSchema, fa
   }
 }
 
-/** `SEC-34`. A capability writing payees is a person's: `define()` refuses one a cloud agent reaches. */
+/** `SEC-34`. A capability writing payees, as its own record or one it `touches`, is a person's: `define()` refuses one a cloud agent reaches. */
 export function assertPayeeWriter(cap: Capability, fail: (msg: string) => never): void {
   const writes = cap.side_effects.includes("write") || cap.side_effects.includes("destructive");
-  if (writes && isPayeeResourceType(cap.resource_type) && cap.agent_reachable !== false) {
+  if (writes && [cap.resource_type, ...(cap.touches ?? [])].some(isPayeeResourceType) && cap.agent_reachable !== false) {
     fail(`a capability writing <domain>.${PAYEE_RESOURCE_NAME} records is a person's: it declares agent_reachable: false (SEC-34).`);
   }
 }

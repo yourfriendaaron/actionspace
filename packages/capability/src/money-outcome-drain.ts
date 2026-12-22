@@ -21,7 +21,11 @@
  * - a collected payment is watched after its collection for what the vendor
  *   reports later: a refund it made that no row holds (a `vendor` refund,
  *   `vendor_refund_unrecorded`), a chargeback (`disputed`, which refuses every
- *   refund, `payment_disputed`), and its refunded states.
+ *   refund, `payment_disputed`), the dispute's end, and its refunded states.
+ *   A `succeeded` or `partially_refunded` status ends a dispute with the
+ *   `disputed_minor` it carries: 0 frees the amount, more keeps it out of
+ *   every refund. `refunded` ends it and keeps the amount out; no other
+ *   state ends it.
  * - an outcome still unknown past its window (a card link's expiry plus the
  *   card rail's window, a bank payout's or a refund's window from its send)
  *   posts one `payment_outcome_overdue` item to the person the act was for,
@@ -286,8 +290,13 @@ export async function drainMoneyOutcomes(deps: MoneyOutcomeDrainDeps, args: { co
   const soundStatus = (status: PaymentStatus): boolean =>
     [status.amount_minor, status.fee_minor, status.refunded_minor, status.disputed_minor].every((one) => Number.isSafeInteger(one) && one >= 0);
 
-  /** What a collected payment's later status changes on its rows: a vendor-made refund, a dispute, its refunded state. */
-  const applyPayment = async (tx: UnitHandle, payment: PaymentRecord, status: PaymentStatus): Promise<boolean> => {
+  /**
+   * What a collected payment's later status changes on its rows: a vendor-made
+   * refund, a dispute or its end, its refunded state. `current` says no write
+   * reached the payment after the vendor was asked: an older status never
+   * lowers a disputed amount.
+   */
+  const applyPayment = async (tx: UnitHandle, payment: PaymentRecord, status: PaymentStatus, current: boolean): Promise<boolean> => {
     let changed = false;
     if (status.refunded_minor > 0) {
       const vendor = await store.recordVendorRefunded(tx, { payment_id: payment.payment_id, refund_id: deps.newId("rfd"), refunded_minor: status.refunded_minor });
@@ -298,8 +307,12 @@ export async function drainMoneyOutcomes(deps: MoneyOutcomeDrainDeps, args: { co
       logger.internal("payment_disputed", { correlation_id, payment_id: payment.payment_id });
       return true;
     }
-    if (status.state !== payment.state && status.state !== "pending" && payment.state !== "disputed") {
-      await store.recordPaymentState(tx, { payment_id: payment.payment_id, state: status.state });
+    const paid = status.state === "succeeded" || status.state === "partially_refunded";
+    if (payment.state === "disputed" && !(current && (paid || status.state === "refunded"))) return changed;
+    // Only a paid state says what a dispute's end left disputed; `refunded` keeps the amount the row holds.
+    const disputed = paid && (current || status.disputed_minor > payment.disputed_minor) ? status.disputed_minor : payment.disputed_minor;
+    if (status.state !== "pending" && (status.state !== payment.state || disputed !== payment.disputed_minor)) {
+      await store.recordPaymentState(tx, { payment_id: payment.payment_id, state: status.state, disputed_minor: disputed });
       changed = true;
     }
     return changed;
@@ -334,7 +347,7 @@ export async function drainMoneyOutcomes(deps: MoneyOutcomeDrainDeps, args: { co
         const payment = await store.recordCollected(tx, { collection_id: row.collection_id, payment_id: deps.newId("pay"), collected_minor: status.amount_minor, currency: status.currency, vendor_ref });
         if (typeof payment === "string") throw new Error(`the collection could not be recorded: ${payment}`);
         await store.watchOutcome(tx, { kind: "payment", row_id: payment.payment_id, accountable_sub: watch.accountable_sub, watched_at: deps.now(), ...(watch.agent_sub === undefined ? {} : { agent_sub: watch.agent_sub }) });
-        if (status.state !== "succeeded" || status.refunded_minor > 0) await applyPayment(tx, payment, status);
+        if (status.state !== "succeeded" || status.refunded_minor > 0) await applyPayment(tx, payment, status, false);
       },
       { currency: status.currency, amount_minor: status.amount_minor },
     );
@@ -412,12 +425,13 @@ export async function drainMoneyOutcomes(deps: MoneyOutcomeDrainDeps, args: { co
     if (status.currency !== payment.currency) return past ? finish(watch, "succeeded", async () => undefined) : "pending";
     try {
       const changed = await inUnit(false, async (tx) => {
-        const current = await store.payment(tx, payment.payment_id);
+        // `refundable` holds the row, so no write lands between this read and what the status records.
+        const current = (await store.refundable(tx, payment.payment_id))?.payment;
         if (current === undefined) return false;
         if (status.amount_minor !== current.collected_minor && status.currency === current.currency) {
           await store.recordCollected(tx, { collection_id: current.collection_id, payment_id: current.payment_id, collected_minor: status.amount_minor, currency: status.currency });
         }
-        const applied = await applyPayment(tx, current, status);
+        const applied = await applyPayment(tx, current, status, current.version === payment.version);
         // A payment fully refunded has nothing left to report; one past its watch is no longer read.
         if (status.state === "refunded" || past) await end(tx, watch);
         return applied;

@@ -325,19 +325,19 @@ export async function exchangeDeviceCode(
   if (authorization === undefined) {
     throw new OAuthError("invalid_grant", "The display is suspended or revoked.");
   }
-  if (!(await store.consumeCode(code.id, now))) {
-    throw new OAuthError("invalid_grant", "The device code has already been redeemed.");
-  }
-  // Mint before the refresh row is written: nothing is handed out unless both
-  // halves exist, and a family is never founded for a token that never leaves.
+  // The code is burned last, so a mint or a refresh row that fails leaves the
+  // approved code to the screen's next poll. A rebind, suspend or revoke burns
+  // the display's codes and then ends its families: a burn won here means the
+  // family was in place before those looked for it (`IDN-11`).
   const minted = await mintDisplayAccess(deps, now, {
     displayId: authorization.display.id,
     audience: authorization.display.audience,
     scopes: authorization.scopes,
     roles: authorization.roles,
   });
+  const familyId = newFamilyId();
   const refresh = await issueDisplayRefresh(store, {
-    familyId: newFamilyId(),
+    familyId,
     rotation: 1,
     displayId: authorization.display.id,
     clientId: client.id,
@@ -345,6 +345,11 @@ export async function exchangeDeviceCode(
   });
   if (refresh === undefined) {
     throw new OAuthError("invalid_grant", "The display session could not be founded.");
+  }
+  if (!(await store.consumeCode(code.id, now))) {
+    // Another poll or a change to the display took the code: this family's token never leaves.
+    await store.revokeFamily(familyId, "code_lost", now);
+    throw new OAuthError("invalid_grant", "The device code has already been redeemed.");
   }
   return displayTokenResponse(minted, refresh);
 }

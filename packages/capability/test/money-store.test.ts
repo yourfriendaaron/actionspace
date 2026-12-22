@@ -123,6 +123,11 @@ describe("the refundable remainder", () => {
     await w.inUnit((tx) => w.store.recordPaymentState(tx, { payment_id: "pay_pr_a", state: "disputed", disputed_minor: 20_000 }));
     expect(await w.inUnit((tx) => w.store.refundable(tx, "pay_pr_a"))).toMatchObject({ remainder_minor: 7_000 });
     expect(await refund("rf_5", 1)).toBe("disputed");
+    // A state alone keeps the amount; one passed beside it replaces it.
+    await w.inUnit((tx) => w.store.recordPaymentState(tx, { payment_id: "pay_pr_a", state: "succeeded" }));
+    expect(await w.inUnit((tx) => w.store.refundable(tx, "pay_pr_a"))).toMatchObject({ remainder_minor: 7_000 });
+    await w.inUnit((tx) => w.store.recordPaymentState(tx, { payment_id: "pay_pr_a", state: "succeeded", disputed_minor: 0 }));
+    expect(await w.inUnit((tx) => w.store.refundable(tx, "pay_pr_a"))).toMatchObject({ remainder_minor: 27_000 });
     expect(refundRemainder(100, 80, 50)).toBe(0);
   });
 

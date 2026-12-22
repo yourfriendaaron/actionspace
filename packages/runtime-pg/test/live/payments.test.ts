@@ -202,6 +202,11 @@ describe("createPgMoneyStore", () => {
     await inUnit((tx) => store.recordPaymentState(tx, { payment_id: "pay_1", state: "disputed", disputed_minor: 20_000 }));
     expect(await inUnit((tx) => store.refundable(tx, "pay_1"))).toMatchObject({ remainder_minor: 7_000 });
     expect(await refund("rf_5", 1)).toBe("disputed");
+    // A state alone keeps the amount; one passed beside it replaces it.
+    await inUnit((tx) => store.recordPaymentState(tx, { payment_id: "pay_1", state: "succeeded" }));
+    expect(await inUnit((tx) => store.refundable(tx, "pay_1"))).toMatchObject({ remainder_minor: 7_000 });
+    await inUnit((tx) => store.recordPaymentState(tx, { payment_id: "pay_1", state: "succeeded", disputed_minor: 0 }));
+    expect(await inUnit((tx) => store.refundable(tx, "pay_1"))).toMatchObject({ remainder_minor: 27_000 });
   });
 
   it("holds the payment's row for the rest of the unit once the remainder is read", async () => {

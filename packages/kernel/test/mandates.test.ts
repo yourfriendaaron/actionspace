@@ -57,6 +57,7 @@ import { governingMandate, mitigationDue } from "../src/domain/envelopes.js";
 import type { MandateTransaction } from "../src/domain/mandates.js";
 import type { CloudAgentDirectory } from "../src/domain/inbox.js";
 import { resetKernelIdentity } from "../src/identity/policy.js";
+import { mandateSignPage } from "../src/surfaces/mandate-sign-page.js";
 import { createOidcVerifier } from "../src/identity/provider.js";
 import type { StepUpConfig } from "../src/identity/provider.js";
 import { KERNEL_SCOPES } from "../src/identity/scopes.js";
@@ -561,6 +562,71 @@ describe("signing a mandate on the kernel's page behind a step-up (IDN-13a, IDN-
     expect(h.audits.map((audit) => [audit.action, audit.principal.sub, audit.principal.jti, audit.extra?.["kernel.grant_sha256"]])).toEqual([
       [MANDATE_NAMES.sign_action, GRANTOR, null, form.grant_sha256],
     ]);
+  });
+
+  describe("what the page says the person allows", () => {
+    /** The page's words for a grant, without the raw bytes under them. */
+    const said = async (overrides: Partial<MandateGrant>, entry: Partial<MandateGrant["entries"][number]> = {}): Promise<string> => {
+      const h = await harness();
+      const grant = await grantOf(h, "a".repeat(64), ["agt_01HQX9K3M2N4P5R6S7T8V9W0X4"], overrides);
+      const jcs = mandateGrantJcs({ ...grant, entries: grant.entries.map((row) => ({ ...row, ...entry })) });
+      const html = mandateSignPage({ kind: "draft", mandateId: "mdt_01HQX9K3M2N4P5R6S7T8V9W0X4", jcs, state: "draft" });
+      return html.slice(html.indexOf("<main"), html.indexOf("<details>")).replace(/<[^>]+>/g, "|").replace(/\|+/g, "|");
+    };
+
+    it("states every cap, each amount to its last digit", async () => {
+      const words = await said(
+        {
+          caps: [
+            { window: "day", count: 20 },
+            { window: "iso_week", currency: "EUR", amount_micro: 4_000, exposure_micro: 1_996_000, count: 1 },
+            { window: "mandate_life", currency: "USD", amount_micro: Number.MAX_SAFE_INTEGER },
+          ],
+        },
+        {
+          per_act: { currency: "USD", amount_micro: 1 },
+          frequency: { count: 1, window: "iso_week" },
+          caps: [{ window: "utc_month", currency: "USD", amount_micro: 10_000_000 }],
+        },
+      );
+      for (const line of [
+        "At most 0.000001 USD each time",
+        "At most 1 time per week",
+        "at most 10.00 USD spent per month",
+        "at most 20 acts per day",
+        "at most 0.004 EUR spent, at most 1.996 EUR exposed, at most 1 act per week",
+        "at most 9007199254.740991 USD spent over the mandate's life",
+      ]) {
+        expect(words.replaceAll("&#x27;", "'"), line).toContain(`|${line}|`);
+      }
+    });
+
+    it("states what the agents may search and send out and how much they work", async () => {
+      const words = await said({
+        releasable_slots: [{ resource_type: "notes.shared_note", field: "due_date" }],
+        read_set: { resource_types: ["notes.note", "notes.shared_note"], data_classes: ["public", "internal"] },
+        task_limits: { max_concurrent_tasks: 1, max_tasks_per_day: 20, max_rounds_per_task: 10, wall_clock_seconds: 93_605 },
+      });
+      for (const line of [
+        "What they may search",
+        "note, shared note in Notes",
+        "Only what you may see yourself, and only information classed as public or internal",
+        "shared note in Notes: due date",
+        "1 task at once, 20 tasks a day",
+        "Each task stops after 1 day 2 hours 5 seconds, or after 10 rounds with the AI model",
+      ]) {
+        expect(words, line).toContain(`|${line}|`);
+      }
+      for (const name of ["read_set", "releasable", "wall_clock", "notes.note"]) expect(words).not.toContain(name);
+    });
+
+    it("says a mandate with no read set searches nothing, and promises nothing of the assurance profile, which nothing enforces", async () => {
+      const words = await said({ assurance: "policy", read_set: { resource_types: [], data_classes: [] } });
+      expect(words).toBe(await said({ assurance: "strict", read_set: { resource_types: [], data_classes: [] } }));
+      expect(words).toContain("|No records|");
+      expect(words).not.toContain("What they may send out");
+      expect(await said({ read_set: { resource_types: ["notes.note"], data_classes: [] } })).toContain("|No records|");
+    });
   });
 
   it("refuses a replayed challenge and an expired one", async () => {

@@ -6,7 +6,7 @@
  */
 
 import { describe, expect, it } from "vitest";
-import { createSigningKeyService } from "../src/db/identity/keys.js";
+import { createSigningKeyService, decryptPrivateKey, encryptPrivateKey } from "../src/db/identity/keys.js";
 import type { NewSigningKey, SigningKeyRow, SigningKeyStatus, SigningKeyStore } from "../src/db/identity/keys.js";
 
 function memoryStore(): SigningKeyStore & { rows: SigningKeyRow[]; locks: string[] } {
@@ -61,6 +61,20 @@ async function threeKeys() {
 
 const kids = async (service: ReturnType<typeof createSigningKeyService>, at: Date) =>
   (await service.jwks(at)).keys.map((key) => key.kid).sort();
+
+describe("the stored private key's encryption", () => {
+  const key = Buffer.alloc(32, 7);
+
+  it("opens what it stored", () => {
+    expect(decryptPrivateKey(encryptPrivateKey("a private key", key), key)).toBe("a private key");
+  });
+
+  it.each([12, 8, 4])("refuses an authentication tag cut to %i bytes", (length) => {
+    const parts = encryptPrivateKey("a private key", key).split(".");
+    parts[2] = Buffer.from(parts[2]!, "base64url").subarray(0, length).toString("base64url");
+    expect(() => decryptPrivateKey(parts.join("."), key)).toThrow(/authentication tag/i);
+  });
+});
 
 describe("rotateNow", () => {
   it("retires the active key with the overlap on a plain rotation", async () => {
