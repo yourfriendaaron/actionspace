@@ -63,7 +63,7 @@ import {
   type ReloadReason,
   type ReloadScheduler,
 } from "./reload.js";
-import { endSession, invalidateResources, onSessionEnd, readStopped, resourceKeysRead } from "./resources.js";
+import { endSession, invalidateResources, onSessionEnd, readStopped, resourceKeysRead, sessionEnds } from "./resources.js";
 import {
   BUILD_HEADER,
   CHANGES_PATH,
@@ -438,6 +438,8 @@ export function createLiveClient(options: LiveClientOptions): LiveClient {
   const askedWithoutSession = new Set<string>();
   let unsubscribeMutations: (() => void) | undefined;
   let unsubscribeSession: (() => void) | undefined;
+  /** The session ends this client has acted on: one that fell before `start` or while stopped is made good at the next. */
+  let endsHeard = sessionEnds();
   const bound: {
     target: LiveEventTarget;
     type: string;
@@ -915,11 +917,12 @@ export function createLiveClient(options: LiveClientOptions): LiveClient {
     });
     // Here the page is leaving for sign-in, and a read sent now could still be answered under the old session; a page another tab signed out stays and reads again.
     unsubscribeSession = onSessionEnd((readAgain) => {
+      endsHeard = sessionEnds();
       // A read asked from here on never joins one sent under the session that ended.
       readsInFlight = new Map();
       forgetAnswers();
       if (readAgain) readBlanked();
-    });
+    }, endsHeard);
     // Visibility is the poll's own trigger; the network's return is the client's, through `pollNow`, so the poll hears no window.
     poller = pollWhenVisible(readChanges, {
       intervalMs: LIVE_POLL_MS,

@@ -26,7 +26,8 @@
 import { Button, Link, Stack, Tile } from "@carbon/react";
 import { createContext, useCallback, useContext, useEffect, useEffectEvent, useMemo, useRef, useState, type DependencyList, type ReactNode } from "react";
 import { errorCodes, stateForCode, type ErrorCode } from "../error-codes.js";
-import { invalidateResources, onReadAgain, onSessionEnd, peekResource, prefetchKey, readResource, resourceHash, sessionEnds, watchResource } from "../live/resources.js";
+import { invalidateResources, onReadAgain, peekResource, prefetchKey, readResource, resourceHash, sessionEnds, watchResource } from "../live/resources.js";
+import { useSessionEnd } from "../live/use-session-end.js";
 import { pollWhenVisible } from "../poll.js";
 import { ScreenState } from "../states.js";
 import { ApiError, SignInRedirect, failureOf } from "./api.js";
@@ -361,20 +362,21 @@ export function useResource<T>(
   // fresh answer settled as it started, which reads nothing: only the first run and a change of key may be one.
   // A change of deps under the same key, a reload, an invalidation or a restore always reads.
   const [first] = useState(() => keptSettled<T>(hash, ask, 0, true));
-  const [seen, setSeen] = useState<{ deps: DependencyList; ask: DependencyList; hash: string | undefined; run: number; answered: boolean; stopped: boolean }>({
+  const [seen, setSeen] = useState<{ deps: DependencyList; ask: DependencyList; hash: string | undefined; run: number; answered: boolean; stopped: boolean; ends: number }>(() => ({
     deps: watched,
     ask,
     hash,
     run: 0,
     answered: first?.run === 0,
     stopped: false,
-  });
+    ends: sessionEnds(),
+  }));
   const [settled, setSettled] = useState<Settled<T> | undefined>(first);
   if (!sameDeps(seen.deps, watched)) {
     const next = seen.run + 1;
     // A key with an answer kept shows it at once rather than another ask's data.
     const kept = keptSettled<T>(hash, ask, next, hash !== seen.hash);
-    setSeen({ deps: watched, ask, hash, run: next, answered: kept?.run === next, stopped: false });
+    setSeen({ deps: watched, ask, hash, run: next, answered: kept?.run === next, stopped: false, ends: seen.ends });
     if (kept !== undefined) setSettled(kept);
   }
   const run = seen.run;
@@ -413,20 +415,12 @@ export function useResource<T>(
   const reading = useRef<AbortController>(undefined);
   // An answer read under a session that ended is taken off the screen, and one still being read is let go. The page another
   // tab signed out reads again at once; the one leaving for sign-in waits, since its read could still be answered under the old session.
-  // The ends heard of are counted from the first render, which may have taken a kept answer before this listens.
-  const [endsAtMount] = useState(sessionEnds);
-  const endsHeard = useRef(endsAtMount);
-  useEffect(
-    () =>
-      onSessionEnd((readAgain) => {
-        endsHeard.current = sessionEnds();
-        // Now, not at the next render: an answer landing before it would be shown. A keyed read's load went with the cache.
-        reading.current?.abort();
-        setSettled(undefined);
-        setSeen((current) => ({ ...current, run: current.run + 1, answered: false, stopped: !readAgain }));
-      }, endsHeard.current),
-    [],
-  );
+  useSessionEnd((readAgain) => {
+    // Now, not at the next render: an answer landing before it would be shown. A keyed read's load went with the cache.
+    reading.current?.abort();
+    setSettled(undefined);
+    setSeen((current) => ({ ...current, run: current.run + 1, answered: false, stopped: !readAgain, ends: sessionEnds() }));
+  });
   useEffect(() => onReadAgain(() => setSeen((current) => (current.stopped ? { ...current, run: current.run + 1, stopped: false } : current))), []);
 
   // A read that failed behind the data shown is read again after a backoff: a keyed one by every reader of the key, as one load.
@@ -451,7 +445,8 @@ export function useResource<T>(
 
   // `seen` is a new object exactly when the run changes, so this runs once per run, with the deps it reads for.
   useEffect(() => {
-    if (seen.stopped) return undefined;
+    // A session that ended since this run began has the next run, already asked for, read or wait in its place.
+    if (seen.stopped || seen.ends !== sessionEnds()) return undefined;
     const asked = { run: seen.run, ask: seen.ask, hash: seen.hash };
     const current = keyNow();
     if (current !== undefined) {

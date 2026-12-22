@@ -76,7 +76,7 @@ type Listener = () => void;
 type Passes = (thrown: unknown) => boolean;
 
 /** Told the session ended; `readAgain` when it ended in another tab, so this page stays and its screens read again. */
-type SessionEndListener = (readAgain: boolean) => void;
+export type SessionEndListener = (readAgain: boolean) => void;
 
 /** The page's `BroadcastChannel`, as the cache uses it. */
 interface SessionChannel {

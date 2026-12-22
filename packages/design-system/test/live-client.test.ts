@@ -1666,6 +1666,25 @@ describe("one read asked several times at once", () => {
     parts.client.stop();
   });
 
+  // Catches a client that was not started as the session ended handing the next person the read, or the cached answer, from before.
+  it("lets go of what it held when the session ended before it started, or while it was stopped", async () => {
+    const parts = heldSetup([]);
+    void parts.client.fetch("/v1/invoices");
+    await settle();
+    live.endSession();
+    parts.client.start();
+    void parts.client.fetch("/v1/invoices");
+    await settle();
+    expect(readsOf(parts.held, "/v1/invoices")).toHaveLength(2);
+    parts.client.stop();
+    live.endSession();
+    parts.client.start();
+    void parts.client.fetch("/v1/invoices");
+    await settle();
+    expect(readsOf(parts.held, "/v1/invoices")).toHaveLength(3);
+    parts.client.stop();
+  });
+
   /** A started client past its first change read, whose query client re-reads `/v1/invoices` on each invalidation. */
   async function afterFirstChangeRead(): Promise<{ parts: ReturnType<typeof heldSetup>; rereads: Promise<Response>[] }> {
     const parts = heldSetup([query(["billing.invoices"])]);

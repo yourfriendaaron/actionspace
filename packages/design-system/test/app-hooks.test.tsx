@@ -1033,6 +1033,8 @@ describe("useResource with a key", () => {
       return null;
     }
     show(<End key="e" />, <Read key="r" name="r" loader={loader} cacheKey={INVOICE} />);
+    // The prefetch, and one read more only where reads may run.
+    expect(runs).toHaveLength(again ? 2 : 1);
     expect(latest("r")).toMatchObject({ state: "loading", data: undefined });
     await act(async () => {
       runs.at(-1)?.resolve("the next answer");

@@ -1,0 +1,8 @@
+{
+  "steps": [
+    {
+      "when": "an app whose screens read through useResource, the live client or the Calendar",
+      "do": "Nothing required. A session that ends while a screen is mounting, or while the live client is not started, clears what they hold as one that ends later does. A test that ends the session before it starts a live client sees that client drop its query cache and send its own reads."
+    }
+  ]
+}

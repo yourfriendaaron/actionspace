@@ -72,7 +72,7 @@ import { useAnnounce } from "../announce.js";
 import { addCalendarDays, teamDate } from "../app/team-zone.js";
 import { useHeldKeyAnnounce } from "./held-key.js";
 import { useFocusOnceRendered } from "../focus.js";
-import { onSessionEnd } from "../live/resources.js";
+import { useSessionEnd } from "../live/use-session-end.js";
 import { DesignSystemRefusal, refuseEscapeHatches } from "../refusals.js";
 import { ScreenState } from "../states.js";
 import { formatInZone, useZoneOr } from "../zone.js";
@@ -686,18 +686,10 @@ export function Calendar(props: CalendarProps): ReactNode {
   const waiting = props.loading === true && props.failure === undefined;
   // Events read under a session that has ended are held no longer, nor held again while the app has yet to let go of them.
   const [ended, setEnded] = useState<readonly CalendarEvent[] | null>(null);
-  const given = useRef(props.events);
-  useLayoutEffect(() => {
-    given.current = props.events;
-  }, [props.events]);
-  useEffect(
-    () =>
-      onSessionEnd(() => {
-        setSettled(new Map());
-        setEnded(given.current);
-      }),
-    [],
-  );
+  useSessionEnd(() => {
+    setSettled(new Map());
+    setEnded(props.events);
+  });
   if (!waiting && props.failure === undefined && !held && props.events !== ended && settled.get(drawnRange) !== props.events) {
     // The range moves to the newest place; the oldest goes past the bound.
     const next = new Map([...settled].filter(([range]) => range !== drawnRange));
