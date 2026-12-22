@@ -22,7 +22,7 @@
       "what": "upgrade-manifest refuses a flag its subcommand does not take and names the ones it does. A script that passed a stray or misspelled flag exits 1: remove the flag or spell it as named."
     },
     {
-      "what": "checkGrantSufficiency no longer refuses a statement whose columns a template hole writes (UPDATE t SET ${sets}, INSERT INTO t (${columns})) where a role the file runs as holds the privilege on some column: it judges the columns named and counts the statement as skipped in its report. A role that holds the privilege on no column of the table is still refused. A sentence that opens like a statement (Delete from t is refused) is not read as SQL."
+      "what": "checkGrantSufficiency no longer refuses a statement whose columns a template hole writes (UPDATE t SET ${sets}, INSERT INTO t (${columns})) where a role the file runs as holds the privilege on some column: it judges the columns named and counts the statement as skipped in its report. A role that holds the privilege on no column of the table is still refused. A sentence that opens like a statement (Delete from t is refused) is not read as SQL. An assignment list is now read past a quoted column named like a clause word (SET \"from\" = $1, note = $2), where it stopped before: the columns after it are judged too, so a missing UPDATE grant on one of them is refused. Grant the column."
     },
     {
       "what": "checkAuditDrain reads an outbox in the composition root from a name, a string key, an import path, an INSERT's table or a string that is only a table's name, and no longer from the word in a message or other string. A read-only app that only mentions an outbox in text owes no drain job."

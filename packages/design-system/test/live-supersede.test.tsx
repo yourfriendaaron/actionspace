@@ -111,6 +111,51 @@ describe("a mounted query as its session ends", () => {
     expect(old()).toEqual([]);
   });
 
+  // Catches another tab's sign-out lost on a page that has counted the ends and does not listen yet.
+  it("hears another tab's end from the first count it takes", async () => {
+    // A page that has done nothing else with its session yet: a fresh copy of the module.
+    vi.resetModules();
+    const { onSessionEnd, sessionEnds: countEnds } = await import("../src/live/resources.js");
+    const before = countEnds();
+    const tab = new BroadcastChannel("actionspace:resources:session-ended");
+    tab.postMessage("ended");
+    const heard = vi.fn();
+    await waitForRender(() => expect(countEnds()).toBeGreaterThan(before));
+    onSessionEnd(heard, before)();
+    expect(heard).toHaveBeenCalledWith(true);
+    tab.close();
+  });
+
+  // Catches a provider mounted only while someone is signed in drawing the last person's answer for the next.
+  it("shows none when its provider was gone as the session ended", async () => {
+    await show(<Show key="a" id="1" />);
+    await text("Ada's 1");
+    await act(async () => root.render(null));
+    endSession();
+    answer = () => "Ben's 1";
+    shown = [];
+    await show(<Show key="a" id="1" />);
+    await text("Ben's 1");
+    expect(old()).toEqual([]);
+  });
+
+  // Catches a screen loading for good where no change read can say the session still answers.
+  it("reads again after a sign-out that never left the page when the app watches no type", async () => {
+    const fetch: LiveFetch = async () => new Response(null, { status: 403 });
+    const screen = (
+      <LiveProvider queryClient={queryClient} build="b1" compat={1} resourceTypes={[]} fetch={fetch}>
+        <Show id="1" />
+      </LiveProvider>
+    );
+    await act(async () => root.render(screen));
+    await text("Ada's 1");
+    answer = () => "Ada's again";
+    act(() => endSession());
+    await text("Loading");
+    page.dispatchEvent(new page.Event("online"));
+    await text("Ada's again");
+  });
+
   it("shows its error when it cannot be read again, and keeps it while the session stays ended", async () => {
     await show(<Show key="a" id="1" />);
     await text("Ada's 1");

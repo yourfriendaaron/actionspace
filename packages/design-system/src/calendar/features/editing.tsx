@@ -26,6 +26,7 @@ import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useMemo, useR
 import { Toast, isThenable } from "../../announce.js";
 import { errorCodes } from "../../error-codes.js";
 import { addCalendarDays, instantOf, offsetAt, teamDate } from "../../app/team-zone.js";
+import { useSessionEnd } from "../../live/use-session-end.js";
 import { formatInZone } from "../../zone.js";
 import { LOCALE, isAllDay, keyOf, type CalendarEvent, type CalendarEventChange, type CalendarSlot, type CalendarView } from "../days.js";
 import { useHeldKeyAnnounce } from "../held-key.js";
@@ -317,6 +318,14 @@ function Editing({ context, frame, next }: FeatureProps): ReactNode {
   const [handle, setHandle] = useState<Handle | null>(null);
   const [asking, setAsking] = useState<Asking | null>(null);
   const [focusTo, setFocusTo] = useState<{ from: Drawn | null; key: string } | null>(null);
+  // Each names an event read under the session that ended, and is drawn whether or not the grid is.
+  useSessionEnd(() => {
+    setOverrides(new Map());
+    setHandle(null);
+    setAsking(null);
+    setToast(null);
+    setDrawnToast(null);
+  });
 
   // An accepted change stays drawn until the app's events change, which then say where the event is;
   // one settled while the app's events were drawn holds against those.

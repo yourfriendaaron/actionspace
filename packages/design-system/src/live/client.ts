@@ -397,6 +397,9 @@ function readChangeSet(body: unknown): ChangeSet | undefined {
   };
 }
 
+/** The session ends each query client's answers were last cleared for: it outlives a live client made anew over the same cache. */
+const endsHeardByCache = new WeakMap<LiveQueryClient, number>();
+
 export function createLiveClient(options: LiveClientOptions): LiveClient {
   const build = bundleBuild(options.build);
   const compat = compatibilityLevel(options.compat);
@@ -440,6 +443,10 @@ export function createLiveClient(options: LiveClientOptions): LiveClient {
   let unsubscribeSession: (() => void) | undefined;
   /** The session ends this client has acted on: one that fell before `start` or while stopped is made good at the next. */
   let endsHeard = sessionEnds();
+  function heardEnd(): void {
+    endsHeard = sessionEnds();
+    if (options.queryClient !== undefined) endsHeardByCache.set(options.queryClient, endsHeard);
+  }
   const bound: {
     target: LiveEventTarget;
     type: string;
@@ -631,9 +638,6 @@ export function createLiveClient(options: LiveClientOptions): LiveClient {
       const unreported = cursor === undefined && horizonLate;
       cursor = body.cursor;
       invalidate(unreported ? watched : body.changed.filter((type) => watched.includes(type)));
-      // The session answers after all: a Sign out the browser never sent, or one signed in again.
-      readStopped();
-      readBlanked();
       return { kind: "ok" };
     } catch {
       // A failed read backs off and is retried by the poll; it is never shown (`DSN-15`).
@@ -699,7 +703,14 @@ export function createLiveClient(options: LiveClientOptions): LiveClient {
   async function readChanges(signal: AbortSignal): Promise<PollResult> {
     changeReadsRunning += 1;
     try {
-      return await readChangesOnce(signal);
+      const result = await readChangesOnce(signal);
+      if (result.ok && !signal.aborted) {
+        // The session answers after all: a Sign out the browser never sent, or one signed in again. A refusal, or no type
+        // to ask about, says as much as there is to learn, so nothing waits for a later answer.
+        readStopped();
+        readBlanked();
+      }
+      return result;
     } finally {
       changeReadsRunning -= 1;
       if (changeReadsRunning === 0) changesSettled();
@@ -917,7 +928,8 @@ export function createLiveClient(options: LiveClientOptions): LiveClient {
     });
     // Here the page is leaving for sign-in, and a read sent now could still be answered under the old session; a page another tab signed out stays and reads again.
     unsubscribeSession = onSessionEnd((readAgain) => {
-      endsHeard = sessionEnds();
+      heardEnd();
+      drafts.sessionEnded();
       // A read asked from here on never joins one sent under the session that ended.
       readsInFlight = new Map();
       forgetAnswers();
@@ -954,6 +966,15 @@ export function createLiveClient(options: LiveClientOptions): LiveClient {
     unsubscribeSession = undefined;
     scheduler.cancel();
   }
+
+  // A live client made anew over a cache that answered under a session since ended (its provider unmounted and mounted
+  // again) lets go of those answers before any screen draws from them.
+  const lastHeard = options.queryClient === undefined ? undefined : endsHeardByCache.get(options.queryClient);
+  if (lastHeard !== undefined && lastHeard !== endsHeard) {
+    drafts.sessionEnded();
+    forgetAnswers();
+  }
+  heardEnd();
 
   return {
     fetch: wrapped,

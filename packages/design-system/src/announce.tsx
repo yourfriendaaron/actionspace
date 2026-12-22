@@ -40,6 +40,7 @@ import { createContext, useCallback, useContext, useEffect, useLayoutEffect, use
 import { SignInRedirect } from "./app/sign-in-redirect.js";
 import { errorCodes, errorSentences, sentenceForCode, type ErrorCode } from "./error-codes.js";
 import { useHeldTimeout } from "./held-timeout.js";
+import { useSessionEnd } from "./live/use-session-end.js";
 import { usePresence } from "./presence.js";
 import { DesignSystemRefusal, oneOf, refuseEscapeHatches } from "./refusals.js";
 
@@ -87,6 +88,12 @@ export function AnnouncerProvider(props: AnnouncerProviderProps): ReactNode {
       }, ANNOUNCE_CLEAR_MS);
     }
   }, []);
+
+  // What was said may name what the ended session read.
+  useSessionEnd(() => {
+    waiting.current = [];
+    if (region.current !== null) (region.current as { textContent: string }).textContent = "";
+  });
 
   useEffect(
     () => () => {

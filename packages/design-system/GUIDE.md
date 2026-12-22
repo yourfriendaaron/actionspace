@@ -1432,7 +1432,10 @@ The engine owns the rest, whichever data layer drives it:
   `vite:preloadError` reloads once per 60 s. Forms join draft rescue through
   `client.drafts.register(formId, form)` and `client.drafts.markSaved(formId)`
   (`useDraft` under either provider); a control is kept by its `name`, or by
-  its `id` when it has none, and one with neither is not kept.
+  its `id` when it has none, and one with neither is not kept. A draft is
+  its person's, as the page's root names them (`data-person-id`): it comes
+  back for them, also after they sign in again, and never for someone else.
+  A page whose root names nobody loses its kept drafts when the session ends.
 - **`holdReload(reason)`**: the app calls it when it starts something a
   reload would break (an upload, an agent turn, a sign-in redirect) and
   calls the release it returns when that ends. The reload waits for the

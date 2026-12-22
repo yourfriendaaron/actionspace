@@ -58,6 +58,48 @@ beforeEach(() => {
   page.sessionStorage.clear();
 });
 
+describe("a draft is its person's", () => {
+  const markup = '<input name="payee" value="">';
+  function rescue(person: string | undefined, typed: string): void {
+    const form = buildForm(markup);
+    const registry = createDraftRegistry({ storage, ...(person === undefined ? {} : { person }) });
+    registry.register("invoice", form);
+    field<TestInput>(form, "payee").value = typed;
+    registry.snapshot();
+  }
+  function opened(person: string | undefined): string {
+    const form = buildForm(markup);
+    createDraftRegistry({ storage, ...(person === undefined ? {} : { person }) }).register("invoice", form);
+    return field<TestInput>(form, "payee").value;
+  }
+
+  // Catches the next person at a shared browser given what the last one typed.
+  it("restores for the same person, after a page that names nobody too, and never for another", () => {
+    rescue("ada", "Marsh Lane Ltd");
+    createDraftRegistry({ storage, person: "ada" }).sessionEnded();
+    expect(opened(undefined)).toBe("");
+    expect(opened("ada")).toBe("Marsh Lane Ltd");
+    rescue("ada", "Marsh Lane Ltd");
+    expect(opened("ben")).toBe("");
+    expect(opened("ada"), "removed when Ben's page mounted the form").toBe("");
+  });
+
+  it("goes with the session when the page names no person", () => {
+    rescue(undefined, "Marsh Lane Ltd");
+    storage.setItem("theirs", "kept");
+    createDraftRegistry({ storage }).sessionEnded();
+    expect(opened(undefined)).toBe("");
+    expect(storage.getItem("theirs")).toBe("kept");
+  });
+
+  it("reads the person from the page's root", () => {
+    vi.stubGlobal("document", { getElementById: () => ({ dataset: { personId: "ada" } }) });
+    rescue(undefined, "Marsh Lane Ltd");
+    vi.unstubAllGlobals();
+    expect(opened("ada")).toBe("Marsh Lane Ltd");
+  });
+});
+
 describe("a dirty form survives a reload", () => {
   it("snapshots before the reload, restores into the same form, then clears", () => {
     const form = buildForm(

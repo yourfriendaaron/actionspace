@@ -18,6 +18,11 @@
  *   dirty, so a second reload snapshots it again instead of losing it.
  * - `sessionStorage`, never `localStorage` and never a server: the draft
  *   belongs to this tab and this reload.
+ * - A draft belongs to the person it was typed by, read from the page's root
+ *   (`data-person-id`): it is restored for them alone, also after they sign in
+ *   again, and removed when another person's page mounts the form. On a page
+ *   that names no person nobody can be told apart, so its drafts go when the
+ *   session ends.
  */
 
 import { DesignSystemRefusal } from "../refusals.js";
@@ -27,6 +32,9 @@ export interface DraftStorage {
   getItem(key: string): string | null;
   setItem(key: string, value: string): void;
   removeItem(key: string): void;
+  /** Both present on a browser's storage: what lets `sessionEnded` find drafts no form here names. */
+  readonly length?: number;
+  key?(index: number): string | null;
 }
 
 /** One form control's value, with the extra state checkables and selects carry. */
@@ -127,6 +135,8 @@ type RegisteredForm = {
 
 export interface DraftRegistryOptions {
   storage?: DraftStorage;
+  /** The id of the person signed in; absent, the page root's `data-person-id`. */
+  person?: string;
   /** Runs after `markSaved`, so a pending reload may run now that nothing is dirty. */
   onSaved?: () => void;
 }
@@ -140,6 +150,14 @@ export interface DraftRegistry {
   snapshot(): void;
   /** Marks the form's current values saved, so it is no longer dirty. */
   markSaved(formId: string): void;
+  /** The session ended: removes the kept drafts that name no person. */
+  sessionEnded(): void;
+}
+
+/** The person the server's page names on its root element. */
+function pagePerson(): string | undefined {
+  const { document } = globalThis as { document?: { getElementById?(id: string): { dataset?: Record<string, string | undefined> } | null } };
+  return document?.getElementById?.("root")?.dataset?.["personId"];
 }
 
 /** The browser's session storage, when one exists and is reachable. */
@@ -282,14 +300,23 @@ function sameDraft(left: readonly DraftEntry[], right: readonly DraftEntry[]): b
   return JSON.stringify(left) === JSON.stringify(right);
 }
 
-function parseDraft(raw: string | null): DraftEntry[] | undefined {
+/** A draft as kept: its entries, and whose they are; a bare list of entries names no person. */
+interface KeptDraft {
+  person?: string;
+  entries: DraftEntry[];
+}
+
+function parseDraft(raw: string | null): KeptDraft | undefined {
   if (raw === null) return undefined;
-  let parsed: unknown;
+  let kept: unknown;
   try {
-    parsed = JSON.parse(raw);
+    kept = JSON.parse(raw);
   } catch {
     return undefined;
   }
+  const owned = typeof kept === "object" && kept !== null && !Array.isArray(kept) ? (kept as Record<string, unknown>) : undefined;
+  if (owned !== undefined && typeof owned["person"] !== "string") return undefined;
+  const parsed = owned === undefined ? kept : owned["entries"];
   if (!Array.isArray(parsed)) return undefined;
   const entries: DraftEntry[] = [];
   for (const item of parsed) {
@@ -306,11 +333,12 @@ function parseDraft(raw: string | null): DraftEntry[] | undefined {
         : {}),
     });
   }
-  return entries;
+  return owned === undefined ? { entries } : { person: owned["person"] as string, entries };
 }
 
 export function createDraftRegistry(options: DraftRegistryOptions = {}): DraftRegistry {
   const storage = options.storage ?? defaultDraftStorage();
+  const person = options.person ?? pagePerson();
   const forms = new Map<string, RegisteredForm>();
   // A form element's clean baseline outlives its registration: React 19's
   // StrictMode detaches and re-attaches a ref, and a re-register that read the
@@ -328,9 +356,12 @@ export function createDraftRegistry(options: DraftRegistryOptions = {}): DraftRe
     } catch {
       return undefined;
     }
-    const entries = parseDraft(raw);
-    if (raw !== null && entries === undefined) {
-      // A snapshot this version cannot read is dropped, never half-applied.
+    const kept = parseDraft(raw);
+    // Another person's draft is not this one's to see; a page that names nobody leaves it for its owner.
+    const theirs = kept?.person !== undefined && kept.person !== person;
+    if (theirs && person === undefined) return undefined;
+    if (raw !== null && (kept === undefined || theirs)) {
+      // A snapshot this version cannot read is dropped too, never half-applied.
       try {
         storage.removeItem(key(formId));
       } catch {
@@ -338,7 +369,7 @@ export function createDraftRegistry(options: DraftRegistryOptions = {}): DraftRe
         return undefined;
       }
     }
-    return entries;
+    return theirs ? undefined : kept?.entries;
   };
 
   const forget = (formId: string): void => {
@@ -394,7 +425,7 @@ export function createDraftRegistry(options: DraftRegistryOptions = {}): DraftRe
         const current = readForm(form);
         if (sameDraft(current, baseline)) continue;
         try {
-          storage.setItem(key(formId), JSON.stringify(current));
+          storage.setItem(key(formId), JSON.stringify(person === undefined ? current : { person, entries: current }));
         } catch {
           // A full or denied storage loses the rescue, never the reload.
           continue;
@@ -410,6 +441,18 @@ export function createDraftRegistry(options: DraftRegistryOptions = {}): DraftRe
       }
       forget(formId);
       options.onSaved?.();
+    },
+
+    sessionEnded() {
+      try {
+        const keys = Array.from({ length: storage?.length ?? 0 }, (_, index) => storage?.key?.(index) ?? "");
+        for (const each of keys) {
+          if (each.startsWith(DRAFT_KEY_PREFIX) && parseDraft(storage?.getItem(each) ?? null)?.person === undefined) storage?.removeItem(each);
+        }
+      } catch {
+        // Storage that cannot be read restores nothing either.
+        return;
+      }
     },
   };
 }

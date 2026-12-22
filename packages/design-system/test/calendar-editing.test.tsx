@@ -20,6 +20,7 @@ import type { DateSelectInfo, EventDisplayInfo, EventDropInfo, EventResizeDoneIn
 import { ANNOUNCE_CLEAR_MS, AnnouncerProvider } from "../src/announce.js";
 import { Calendar, type CalendarEvent, type CalendarEventChange, type CalendarProps } from "../src/calendar/index.js";
 import editing from "../src/calendar/features/editing.js";
+import { endSession } from "../src/live/index.js";
 import type { FeatureContext, FeatureFrame } from "../src/calendar/features/types.js";
 import { holdAnimation } from "../src/testing/index.js";
 import { baseFrame, featureContext, renderFeature, type RenderedFeature } from "./support/calendar-feature.js";
@@ -279,6 +280,26 @@ describe("moving by pointer", () => {
     const stored = [{ ...STANDUP, start: "2026-11-17T15:30:00Z", end: "2026-11-17T15:45:00Z" }];
     rendered?.rerender({ context: { ...current, props: { ...current.props, events: stored } }, frame: baseFrame(stored) });
     expect(drawn("standup")?.start).toBe("2026-11-17T15:30:00Z");
+  });
+
+  // Catches an event's title left on screen, in the dialog or the toast, for whoever uses the tab after its session ended.
+  it("closes its dialog and its toast, and puts the event back, when the session ends", () => {
+    start({ onEventChange: vi.fn<Change>() }, [WEEKLY]);
+    drop("sync@2026-11-19T15:00:00Z", "2026-11-19T16:00:00Z", "2026-11-19T16:30:00Z");
+    expect(container().textContent).toContain("Move Team sync");
+    act(() => {
+      endSession();
+    });
+    expect(container().textContent).not.toContain("Team sync");
+    expect(drawn("sync")?.start).toBe(WEEKLY.start);
+    rendered?.unmount();
+    start({ onEventChange: vi.fn<Change>() });
+    drop("standup", "2026-11-17T14:45:00Z", "2026-11-17T15:00:00Z");
+    expect(button("Undo")).toBeDefined();
+    act(() => {
+      endSession();
+    });
+    expect(button("Undo")).toBeUndefined();
   });
 
   // Catches a series changed without asking which events, a scope or occurrence sent wrong, or Escape that still sends the change.
