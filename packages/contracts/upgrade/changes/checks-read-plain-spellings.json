@@ -1,0 +1,10 @@
+{
+  "goes_red": [
+    {
+      "id": "no-secret-logging-optional",
+      "kind": "lint-rule",
+      "what": "A token, header, body or credential passed to a logging call through an optional chain (req?.headers, ctx.session?.token) is refused, as the plain spelling is (SEC-05).",
+      "silencer": "Log the subject, the token id or the correlation id instead of the value. A redacting logger gets the justified disable no-secret-logging takes; give this rule the same loggers and secrets options if you set them there."
+    }
+  ]
+}

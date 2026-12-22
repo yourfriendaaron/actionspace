@@ -7,7 +7,7 @@ import noIdentitySdk from "../../src/eslint/rules/no-identity-sdk-outside-kernel
 import noUnverifiedJwt from "../../src/eslint/rules/no-unverified-jwt.js";
 import noMultiAlgorithm from "../../src/eslint/rules/no-multi-algorithm-validator.js";
 import noRawEnv from "../../src/eslint/rules/no-raw-env.js";
-import noSecretLogging from "../../src/eslint/rules/no-secret-logging.js";
+import noSecretLogging, { optionalSecretLogging } from "../../src/eslint/rules/no-secret-logging.js";
 import noSqlInterpolation from "../../src/eslint/rules/no-sql-interpolation.js";
 import objectKeyFromGenerator from "../../src/eslint/rules/object-key-from-generator.js";
 import noUnsanitizedHtml from "../../src/eslint/rules/no-unsanitized-html.js";
@@ -286,6 +286,22 @@ tester.run("no-secret-logging", noSecretLogging, {
       errors: [{ messageId: "secretLogged", data: { name: "headers" } }],
     },
   ],
+});
+
+tester.run("no-secret-logging-optional", optionalSecretLogging, {
+  valid: [
+    { code: 'logger.info("signed in", { id: ctx?.token?.jti });', filename: capabilityFile },
+    { code: 'logger.info("answered", { status: response?.status });', filename: capabilityFile },
+    // `no-secret-logging` reports these; a finding is not reported twice.
+    { code: 'logger.info("x", { h: req.headers });', filename: capabilityFile },
+    { code: 'logger.info("x", { headers: req?.headers });', filename: capabilityFile },
+  ],
+  invalid: [
+    'logger.info("x", { h: req?.headers });',
+    'logger.info("x", { t: ctx.session?.token });',
+    "logger.info(`signed in ${user?.password}`);",
+    'logger.info("x", { t: request?.headers.get("x-key") });',
+  ].map((code) => ({ code, filename: capabilityFile, errors: [{ messageId: "secretLogged" as const }] })),
 });
 
 tester.run("no-sql-interpolation", noSqlInterpolation, {
