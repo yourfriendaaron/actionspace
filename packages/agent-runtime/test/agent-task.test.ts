@@ -206,10 +206,52 @@ describe("an agent task on the time-skipping server", () => {
     ]);
   }, 60_000);
 
+  // Catches: a rerun whose history shrank asking the same operation id for another ceiling, refused as reused until the wall clock ends the task.
+  it.each<[string, string, (app: ReturnType<typeof appFixture>, erase: () => boolean) => void]>([
+    [
+      "settled",
+      "settled",
+      (app, erase) => {
+        const appendStep = app.store.appendStep.bind(app.store);
+        app.store.appendStep = async (args) => {
+          if (args.summary.startsWith("round 2") && erase()) throw new Error("The task store dropped the connection.");
+          return appendStep(args);
+        };
+      },
+    ],
+    [
+      "only reserved",
+      "reserved",
+      (app, erase) => {
+        const settle = app.authority.ledger.settle.bind(app.authority.ledger);
+        app.authority.ledger.settle = async (args) => {
+          if (app.store.transcript.size > 0 && erase()) throw new KernelUnreachable("model_spend");
+          await settle(args);
+        };
+      },
+    ],
+  ])("books a new operation when an erasure changes the history of a round it had %s", async (_when, state, fail) => {
+    const spend = { currency: "USD", amount: "0.01" };
+    const model = async ({ round }: { round: number }) => ({ output: round === 1 ? note("a long look ".repeat(200)) : { finish: "Grant watched." }, spend });
+    const app = appFixture({ model: Object.assign(model, { calls: [] }) as never });
+    let erased = false;
+    fail(app, () => {
+      if (erased) return false;
+      app.store.transcript.clear();
+      return (erased = true);
+    });
+    expect(await endWithin(app, { wall_clock_seconds: 600 }, "1 hour")).toMatchObject({ kind: "completed" });
+    const second = app.authority.ledger.reservations().filter((r) => r.operation_id.includes(":round:2:"));
+    expect(second.map((r) => [r.operation_id.split(":round:")[1], r.state])).toEqual([
+      ["2:0", state],
+      ["2:1", "settled"],
+    ]);
+  }, 60_000);
+
   it.each([
     ["the kernel never answers", new KernelUnreachable("model_spend")],
-    // Another payload under one id is no settled round: it is thrown, never booked again as a new attempt.
-    ["the ledger refuses its operation as reused", new Conflict("operation_reused", "this operation id was reserved with another payload")],
+    // A conflict about anything but the round's own operation is thrown, never booked again as a new attempt.
+    ["the ledger refuses with another conflict", new Conflict("currency_mismatch", "the round is in another currency than its envelope")],
   ])("hands off at its wall-clock limit when %s", async (_when, refusal) => {
     const app = appFixture({ rounds: [{ output: { finish: "Grant watched." } }] });
     app.authority.ledger.reserve = async () => {

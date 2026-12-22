@@ -99,12 +99,18 @@ export function nativeExecutionProfile(args: {
   };
 }
 
-/** The ledger's `Conflict` code for a reserve whose operation already settled. */
-const OPERATION_SETTLED = "operation_settled";
+/**
+ * The ledger's `Conflict` codes for a reserve whose operation an earlier run
+ * already booked: it settled, or it was booked at another ceiling, which a
+ * rerun asks for when its history or tools changed in between (an erased
+ * transcript row renders as the marker, `ARCH-21c`).
+ */
+const SPENT_OPERATION: ReadonlySet<string> = new Set(["operation_settled", "operation_reused"]);
 
-/** Whether the ledger refused a reserve because its operation settled. `Conflict` carries its code as the head of `detail`, before the colon. */
-function isSettledOperation(err: unknown): boolean {
-  return err instanceof Conflict && err.detail.split(":", 1)[0] === OPERATION_SETTLED;
+/** The code of a reserve's refusal when this operation id can never reserve again. `Conflict` carries its code as the head of `detail`, before the colon. */
+function spentOperationCode(err: unknown): string | undefined {
+  const code = err instanceof Conflict ? err.detail.split(":", 1)[0] : undefined;
+  return code !== undefined && SPENT_OPERATION.has(code) ? code : undefined;
 }
 
 /** A closed check of the model's reply: anything else is a failed round, never a guess. */
@@ -207,10 +213,11 @@ export function createNativeHarness(options: NativeHarnessOptions): Harness {
       try {
         verdict = await options.ledger.reserve(round);
       } catch (err) {
-        if (!isSettledOperation(err)) throw err;
-        // An earlier run of this activity settled the attempt and died before its turn was kept. The spend stays
-        // booked, its reply is gone, and this operation id never reserves again: the next attempt books a new one.
-        options.logger.internal("agent_model_call_failed", { ...ids, round: args.round, attempt: args.attempt, error_name: OPERATION_SETTLED });
+        const spent = spentOperationCode(err);
+        if (spent === undefined) throw err;
+        // An earlier run of this activity booked the attempt and died before its turn was kept. What it booked stays:
+        // a settled spend for good, a hold until the kernel's recovery releases it. The next attempt books a new operation.
+        options.logger.internal("agent_model_call_failed", { ...ids, round: args.round, attempt: args.attempt, error_name: spent });
         return { kind: "model_failed" };
       }
       if (!verdict.ok) {
