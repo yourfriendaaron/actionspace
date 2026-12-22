@@ -84,6 +84,7 @@ import {
   readAgentSpend,
   setAgentModelBudget,
 } from "../../domain/agent-ledger.js";
+import type { AgentLedgerBucketRow } from "../../domain/agent-ledger.js";
 import { appendAuditEntry, createAuditStore, fitOwnRow } from "../../domain/audit.js";
 import { prefixedId } from "../../id/ulid.js";
 import { newRequestId } from "../../ids.js";
@@ -168,21 +169,25 @@ export interface AgentCapabilityStores {
   peopleLabels?: (subjects: readonly string[]) => Promise<Map<string, string | null>>;
 }
 
-/** The calling app's orchestrator task's and the agent's UTC-day buckets, on the invocation's unit. */
+/**
+ * The calling app's orchestrator task's bucket and the agent's UTC-day one, on
+ * the invocation's unit. The task's stands from the day its first worker
+ * opened it; a task that holds several days' answers the one with the least
+ * room, since a reservation books them all.
+ */
 export function sqlWorkerAllowanceLedger(handle: SqlClient): WorkerAllowanceLedger {
-  const today = (now: Date) => agentLedgerWindow("utc_day", now).start;
-  const dayBucket = async (subject: string, currency: string, now: Date) =>
-    (await readAgentLedgerBuckets(handle, { kind: "task", subject })).find(
-      (bucket) => bucket.window_kind === "utc_day" && bucket.window_start === today(now) && bucket.currency === currency,
-    );
+  const room = (bucket: AgentLedgerBucketRow) => bucket.limit_micro - bucket.reserved_micro - bucket.settled_micro;
   return {
     agentDayRemaining: ({ agentSub, currency, now }) => agentModelDayRemaining(handle, { agent_sub: agentSub, currency, now }),
-    async taskBucketLimit({ app, taskId, currency, now }) {
-      const bucket = await dayBucket(agentTaskBucketSubject(app, taskId), currency, now);
-      return bucket === undefined ? undefined : Number(bucket.limit_micro);
+    async taskBucketLimit({ app, taskId, currency }) {
+      const open = (await readAgentLedgerBuckets(handle, { kind: "task", subject: agentTaskBucketSubject(app, taskId) })).filter(
+        (bucket) => bucket.window_kind === "utc_day" && bucket.currency === currency && bucket.direction === "out",
+      );
+      if (open.length === 0) return undefined;
+      return Number(open.reduce((least, bucket) => (room(bucket) < room(least) ? bucket : least)).limit_micro);
     },
     openTaskBucket: ({ app, taskId, currency, limitMicro, now }) =>
-      openAgentTaskBucket(handle, { app, task_id: taskId, window_kind: "utc_day", window_start: today(now), currency, limit_micro: limitMicro, limit_count: null, now }),
+      openAgentTaskBucket(handle, { app, task_id: taskId, window_kind: "utc_day", window_start: agentLedgerWindow("utc_day", now).start, currency, limit_micro: limitMicro, limit_count: null, now }),
   };
 }
 

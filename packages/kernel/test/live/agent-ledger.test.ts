@@ -926,6 +926,81 @@ describe("the full agent ledger (as-8wp.4, CAP-18b)", () => {
     await expect(inTx((tx) => allowance(tx).taskBucketLimit({ app: "crm", taskId: "tsk_allowance", currency: "USD", now: NOW }))).resolves.toBe(CEILING);
   });
 
+  describe("an orchestrator task's one bucket across UTC midnight (IDN-14e, CAP-18b)", () => {
+    const allowance = (tx: Parameters<typeof sqlWorkerAllowanceLedger>[0]) => sqlWorkerAllowanceLedger(tx);
+    const next = new Date(NOW.getTime() + 86_400_000);
+    const task = { app: "crm", taskId: "tsk_overnight", currency: "USD" };
+    const round = (operation_id: string, now: Date): ReserveInput => ({
+      operation_id,
+      agent_sub: AGENT,
+      envelope_id: ENVELOPE,
+      app: "crm",
+      correlation_id: "cor_worker",
+      parent_task_id: "tsk_overnight",
+      amount_micro: CEILING,
+      currency: "USD",
+      round_deadline: new Date(now.getTime() + 60_000),
+      now,
+    });
+    const taskBuckets = async () =>
+      (await inTx((tx) => readAgentLedgerBuckets(tx, { kind: "task", subject: "crm/tsk_overnight" }))).map((row) => [row.window_start, Number(row.limit_micro)]);
+
+    it("shares the allowance the first worker opened with one opened the next day, and never widens it", async () => {
+      await resetLedger();
+      await setBudget(BUDGET);
+      await inTx((tx) => allowance(tx).openTaskBucket({ ...task, limitMicro: 2 * CEILING, now: NOW }));
+      await expect(inTx((tx) => reserveAgentModelSpend(tx, round("op_day_1", NOW)))).resolves.toMatchObject({ ok: true });
+      await expect(inTx((tx) => allowance(tx).taskBucketLimit({ ...task, now: next }))).resolves.toBe(2 * CEILING);
+      await inTx((tx) => allowance(tx).openTaskBucket({ ...task, limitMicro: BUDGET, now: next }));
+      expect(await taskBuckets()).toEqual([["2026-05-08", 2 * CEILING]]);
+      await expect(inTx((tx) => reserveAgentModelSpend(tx, round("op_day_2", next)))).resolves.toMatchObject({ ok: true });
+      await expect(inTx((tx) => reserveAgentModelSpend(tx, round("op_day_2_more", next)))).resolves.toMatchObject({ ok: false, reason: "budget_exhausted" });
+    });
+
+    it("answers a task that holds two days' buckets the one that refuses first, and opens no third", async () => {
+      await resetLedger();
+      await setBudget(BUDGET);
+      for (const [id, day, limit] of [["agb_day_1", "2026-05-08", 3 * CEILING], ["agb_day_2", "2026-05-09", 2 * CEILING]] as const) {
+        await db.raw(
+          `INSERT INTO kernel.agent_ledger_bucket (id, kind, subject, window_kind, window_start, currency, limit_micro, direction)
+           VALUES ($1, 'task', 'crm/tsk_overnight', 'utc_day', $2::date, 'USD', $3, 'out')`,
+          [id, day, limit],
+        );
+      }
+      // Two rounds of the first day's allowance were spent before the second day's bucket opened: one round is left of it, two of the other.
+      await db.raw(`UPDATE kernel.agent_ledger_bucket SET settled_micro = $1 WHERE id = 'agb_day_1'`, [2 * CEILING]);
+      const third = new Date(next.getTime() + 86_400_000);
+      await expect(inTx((tx) => allowance(tx).taskBucketLimit({ ...task, now: third }))).resolves.toBe(3 * CEILING);
+      await inTx((tx) => allowance(tx).openTaskBucket({ ...task, limitMicro: CEILING, now: third }));
+      expect(await taskBuckets()).toHaveLength(2);
+      await expect(inTx((tx) => reserveAgentModelSpend(tx, round("op_day_3", third)))).resolves.toMatchObject({ ok: true });
+      await expect(inTx((tx) => reserveAgentModelSpend(tx, round("op_day_3_more", third)))).resolves.toMatchObject({ ok: false, reason: "budget_exhausted" });
+    });
+
+    it("opens one bucket when two first workers open it either side of midnight at once", async () => {
+      await resetLedger();
+      let second: Promise<void> | undefined;
+      let settled = false;
+      await inTx(async (tx) => {
+        await allowance(tx).openTaskBucket({ ...task, limitMicro: CEILING, now: NOW });
+        second = inTx((other) => allowance(other).openTaskBucket({ ...task, limitMicro: BUDGET, now: next })).finally(() => {
+          settled = true;
+        });
+        // Held until the second open waits on this one, or finished without waiting.
+        await expect
+          .poll(
+            async () =>
+              settled ||
+              (await db.raw(`SELECT 1 FROM pg_locks WHERE locktype = 'advisory' AND NOT granted AND database = (SELECT oid FROM pg_database WHERE datname = current_database())`))
+                .rows.length > 0,
+          )
+          .toBe(true);
+      });
+      await second;
+      expect(await taskBuckets()).toEqual([["2026-05-08", CEILING]]);
+    });
+  });
+
   it("sets a budget through set_agent_budget as a kernel admin, and forbids an app's service", async () => {
     await resetLedger();
     const set = (bearer: string) =>

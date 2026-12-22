@@ -166,19 +166,29 @@ export function agentTaskBucketSubject(app: string, task_id: string): string {
  * Opens an orchestrator task's bucket: the allowance its workers' reservations
  * book (`CAP-18b`), under the calling app. The worker-task route calls it; a
  * reservation naming a parent task with no bucket in a dimension it needs is
- * refused. An open bucket keeps its limits: a second open never widens it.
+ * refused. An open bucket keeps its limits, whatever day it opened: a
+ * reservation books every one the task holds, so a second open of its window
+ * kind and currency opens and widens nothing. The lock makes concurrent first
+ * opens on two days one, which the key, naming the day, does not.
  */
 export async function openAgentTaskBucket(
   client: SqlClient,
   input: { app: string; task_id: string; window_kind: AgentLedgerWindow; window_start: string; currency: string; limit_micro: number; limit_count: number | null; now: Date },
 ): Promise<void> {
+  const subject = agentTaskBucketSubject(input.app, input.task_id);
+  // Held to the end of the caller's transaction: a concurrent open reads the committed bucket.
+  await client.query(`SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`, [`agent_task_bucket:${subject}:${input.currency}`]);
   await client.query(
     `INSERT INTO kernel.agent_ledger_bucket (id, kind, subject, window_kind, window_start, currency, limit_micro, limit_count, direction)
-     VALUES ($1, 'task', $2, $3, $4::date, $5, $6, $7, 'out')
+     SELECT $1, 'task', $2::text, $3::text, $4::date, $5::text, $6::bigint, $7::bigint, 'out'
+      WHERE NOT EXISTS (
+              SELECT 1 FROM kernel.agent_ledger_bucket
+               WHERE kind = 'task' AND subject = $2::text AND window_kind = $3::text AND currency = $5::text AND direction = 'out'
+            )
      ON CONFLICT (kind, subject, window_kind, window_start, currency, direction) DO NOTHING`,
     [
       `${BUCKET_PREFIX}${ulid(input.now.getTime())}`,
-      agentTaskBucketSubject(input.app, input.task_id),
+      subject,
       input.window_kind,
       input.window_start,
       input.currency,
