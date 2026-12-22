@@ -1,0 +1,7 @@
+{
+  "traps": [
+    {
+      "what": "Calendar draws an event longer than 366 days on every day it is on and names the day it ends. The words for an event that ends in another year name both years, and a piece of one begun in another year reads \"From Jan 1, 2024\"; a test that reads those words needs the year."
+    }
+  ]
+}

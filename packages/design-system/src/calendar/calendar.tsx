@@ -81,7 +81,8 @@ import {
   dayLabel,
   DEFAULT_WORKING_HOURS,
   drawable,
-  eventDays,
+  daysWithin,
+  eventSpan,
   eventsOn,
   eventTime,
   halfHours,
@@ -766,15 +767,16 @@ function CalendarDrawing({ core, frame }: { core: CalendarCore; frame: FeatureFr
   const range = `${view}:${days[0] ?? day}`;
   const gridRef = useHeldHeight(view, range);
   const title = viewTitle(view, days, day);
-  const shown = useMemo(() => new Set(days), [days]);
   const byKey = useMemo(() => new Map(events.map((event) => [keyOf(event), event])), [events]);
-  const daysOf = useMemo(() => new Map(events.map((event) => [keyOf(event), eventDays(event, timeZone)])), [events, timeZone]);
-  const anyShown = useMemo(() => [...daysOf.values()].some((on) => on.some((each) => shown.has(each))), [daysOf, shown]);
+  /** How many events each drawn day has, with no entry for a day that has none. */
   const counts = useMemo(() => {
     const perDay = new Map<string, number>();
-    for (const on of daysOf.values()) for (const each of on) perDay.set(each, (perDay.get(each) ?? 0) + 1);
+    for (const event of events) {
+      for (const each of daysWithin(eventSpan(event, timeZone), days)) perDay.set(each, (perDay.get(each) ?? 0) + 1);
+    }
     return perDay;
-  }, [daysOf]);
+  }, [events, days, timeZone]);
+  const anyShown = counts.size > 0;
 
   const marks = useMemo(() => layerMarks(props.layers ?? []), [props.layers]);
   /** The listed layer an event belongs to: its label, said with the event, and its category colour. */
@@ -1220,14 +1222,14 @@ function CalendarDrawing({ core, frame }: { core: CalendarCore; frame: FeatureFr
     const repeat = event.repeats === true ? <Repeat className="as-ds-calendar__event-icon" size={16} aria-hidden="true" /> : null;
     const dot = dotOf(event);
     // A piece of an event begun on an earlier day: FullCalendar marks its start "<", and the day it began stands where its start time would.
-    const begun = info.isStart === false ? (daysOf.get(info.event.id)?.[0] ?? null) : null;
+    const begun = info.isStart === false ? eventSpan(event, timeZone).start : null;
     if (!full) {
       return (
         <span className="as-ds-calendar__event as-ds-calendar__event--short" data-event-key={info.event.id}>
           {dot}
           {repeat}
           {begun !== null ? (
-            <span className="as-ds-calendar__event-time">{continuedLabel(begun)}</span>
+            <span className="as-ds-calendar__event-time">{continuedLabel(begun, days[0] ?? day)}</span>
           ) : allDay ? null : (
             <span className="as-ds-calendar__event-time">{startTime(event)}</span>
           )}

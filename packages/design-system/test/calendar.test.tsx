@@ -968,6 +968,38 @@ describe("Calendar event faces", () => {
     expect(pieces("shift")).toEqual(["6:00 PM", "From Nov 21"]);
   });
 
+  // Catches an event's days cut off at a year: a lease in its third year gone from its day's count and list, with an end it does not have in its name.
+  it("draws, counts, lists and names an event of years on every day it is on, and to the day it ends", () => {
+    render(calendar({ events: [{ id: "lease", title: "Lease", start: "2024-01-01", end: "2027-07-01", allDay: true }] }));
+    expect(cell("2026-11-18")?.querySelector("button")?.getAttribute("aria-label")).toBe("Wednesday, November 18, 2026, 1 event");
+    expect(container.querySelector(".as-ds-calendar__day-list")?.textContent).toContain("Lease");
+    expect(container.querySelector(".as-ds-calendar__empty")).toBeNull();
+    const piece = container.querySelector('.as-ds-calendar__grid [data-event-id="lease"]');
+    expect(piece?.textContent).toContain("Monday, January 1, 2024 to Wednesday, June 30, 2027, all day");
+    expect(piece?.querySelector(".as-ds-calendar__event-time")?.textContent).toBe("From Jan 1, 2024");
+  });
+
+  // Catches the calendar walking every day of an event: one of a hundred years would cost 36,500 days on each render.
+  it("spends no more on an event of a hundred years than on one of the days drawn", () => {
+    const daysWritten = (start: string, end: string): number => {
+      const written = vi.spyOn(Date.prototype, "toISOString");
+      try {
+        renderToString(calendar({ events: [{ id: "long", title: "Long", start, end, allDay: true }] }));
+        return written.mock.calls.length;
+      } finally {
+        written.mockRestore();
+      }
+    };
+    expect(daysWritten("1980-01-01", "2080-01-01")).toBe(daysWritten("2026-10-01", "2027-02-01"));
+  });
+
+  // Catches an event that ends at midnight counted on the day it does not reach.
+  it("leaves an event that ends at midnight off the next day", () => {
+    render(calendar({ events: [{ id: "late", title: "Late shift", start: "2026-11-18T23:00:00Z", end: "2026-11-19T05:00:00Z" }] }));
+    expect(cell("2026-11-18")?.querySelector("button")?.getAttribute("aria-label")).toBe("Wednesday, November 18, 2026, 1 event");
+    expect(cell("2026-11-19")?.querySelector("button")?.getAttribute("aria-label")).toBe("Thursday, November 19, 2026, no events, today");
+  });
+
   // Catches a colour outside Carbon's tag palette reaching the grid, a colour the grid never draws, and a layer colour refused only once its chunk loads, far from the render that passed it.
   it("draws an event in its tag colour and refuses an event or layer colour outside the palette on the first render", () => {
     render(calendar({ events: [{ id: "teal", title: "Teal", start: "2026-11-18T14:00:00Z", end: "2026-11-18T15:00:00Z", color: "teal" }] }));
