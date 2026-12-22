@@ -393,7 +393,10 @@ describe("define: CAP-22 and CAP-23, what a write has to declare", () => {
   });
 
   it("keeps a declared stance over the create default", () => {
-    const cap = descriptor({ concurrency: { expected_version: "expected_updated_at" } });
+    const cap = descriptor({
+      input: z.strictObject({ name: z.string().max(200), expected_updated_at: z.string().max(40) }),
+      concurrency: { expected_version: "expected_updated_at" },
+    });
     expect(reg().define(cap).concurrency).toEqual({ expected_version: "expected_updated_at" });
   });
 
@@ -406,7 +409,12 @@ describe("define: CAP-22 and CAP-23, what a write has to declare", () => {
 
   it("accepts the expected-version form and the reasoned opt-out", () => {
     expect(() =>
-      reg().define(descriptor({ concurrency: { expected_version: "expected_updated_at" } })),
+      reg().define(
+        descriptor({
+          input: z.strictObject({ name: z.string().max(200), expected_updated_at: z.string().max(40) }),
+          concurrency: { expected_version: "expected_updated_at" },
+        }),
+      ),
     ).not.toThrow();
     expect(() =>
       reg().define(
@@ -422,6 +430,18 @@ describe("define: CAP-22 and CAP-23, what a write has to declare", () => {
     expect(() =>
       reg().define(descriptor({ concurrency: { expected_version: " " } })),
     ).toThrow(/names the input field carrying the version/);
+  });
+
+  it("refuses an expected_version the input schema has no field for, which no caller could send (CAP-22)", () => {
+    const naming = (input: z.ZodType) => () =>
+      reg().define(descriptor({ input, concurrency: { expected_version: "expected_updated_at" } }));
+    const versioned = z.strictObject({ name: z.string().max(200), expected_updated_at: z.string().max(40) });
+    const unversioned = z.strictObject({ name: z.string().max(200) });
+    expect(naming(unversioned)).toThrow(/expected_version "expected_updated_at" names no field of the input schema.*\(CAP-22\)/);
+    expect(naming(z.union([unversioned, z.strictObject({ id: z.string().max(200) })]))).toThrow(/CAP-22/);
+    expect(naming(versioned.partial({ expected_updated_at: true }))).not.toThrow();
+    // An upsert's create branch has no prior version to name.
+    expect(naming(z.union([versioned, unversioned]))).not.toThrow();
   });
 
   it("accepts a write with no idempotency, which runs every repeat", () => {
@@ -1509,7 +1529,7 @@ describe("registry: the snapshot", () => {
         resource_id_path: "firm_id",
         max_batch: 50,
         batch_path: "firm_ids",
-        input: z.strictObject({ firm_id: z.string().max(200), firm_ids: z.array(z.string().max(200)) }),
+        input: z.strictObject({ firm_id: z.string().max(200), firm_ids: z.array(z.string().max(200)), expected_updated_at: z.string().max(40) }),
         concurrency: { expected_version: "expected_updated_at" },
         reversal: { capability: "delete_firm" },
         // Out of order on purpose: the serializer sorts.
