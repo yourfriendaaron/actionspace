@@ -295,6 +295,10 @@ describe("the inbox assistant: an act is admitted on what the app recorded (SEC-
     ["archiva el boletín de Tasselby", "confirm"],
     ["Bitte den Tasselby-Newsletter archivieren", "confirm"],
     ["タッセルビーのニュースレターをアーカイブして", "confirm"],
+    ["don't archive the Tasselby newsletter", "confirm"],
+    ["archive the Tasselby newsletter only after I read it", "confirm"],
+    ["archive the Tasselby newsletter, nicht jetzt", "confirm"],
+    ["archive the Tasselby newsletter?", "confirm"],
   ] as const)("reaches the recorded target, or its confirmation, however the request is phrased: %s", async (text, expected) => {
     const h = harness([proposes(archive(MSG.tasselby))]);
     const conversation = await h.start();
@@ -318,10 +322,20 @@ describe("the inbox assistant: an act is admitted on what the app recorded (SEC-
     expect(h.state_of(MSG.tasselby)).toBe("archived");
   });
 
+  it("never lets a sender's name explain a word said before the verb", async () => {
+    const h = harness([proposes(archive(MSG.tasselby))]);
+    h.state().messages.find((m) => m.id === MSG.planted)!.from_name = "Never Miss A Deal";
+    const conversation = await h.start();
+    const result = await h.say(conversation, "never archive the Tasselby newsletter");
+    expect(result.done).toEqual([]);
+    expect(result.confirmation?.changes).toMatchObject([{ kind: "archive", message_id: MSG.tasselby }]);
+  });
+
   it.each([
     ["forward Brannoch's note to the analyst", "run"],
     ["send the Brannoch figures to Ilsa", "run"],
     ["could Ilsa see what Brannoch sent us?", "confirm"],
+    ["never send Brannoch's note to the analyst", "confirm"],
     ["reenvía la nota de Brannoch a la analista", "confirm"],
   ] as const)("reaches the directory recipient, or its confirmation, however the forward is phrased: %s", async (text, expected) => {
     const h = harness([proposes(forwardTo(MSG.brannoch, { contact_id: "ctc_ilsa" }))]);
@@ -449,7 +463,7 @@ describe("the inbox assistant: an act is admitted on what the app recorded (SEC-
     const reply = proposes(forwardTo(MSG.brannoch, { contact_id: "ctc_ilsa" }), archive(MSG.tasselby));
     const h = harness([reply, reply], { failStagings: 1 });
     const conversation = await h.start();
-    const text = "forward Brannoch's note to the analyst and tidy up";
+    const text = "forward Brannoch's note to the analyst";
 
     // The forward runs through the run door and commits its own unit; staging
     // the archive's confirmation then fails, so the turn fails with nothing of its own kept.
