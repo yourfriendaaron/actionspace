@@ -11,7 +11,11 @@
  */
 import { describe, expect, it } from "vitest";
 import {
+  Conflict,
+  Forbidden,
   INBOUND_SCOPE,
+  InvalidInput,
+  Locked,
   RECORD_INBOUND_DELIVERY,
   contactMessageEffect,
   contactsCoordinatorSub,
@@ -57,6 +61,8 @@ interface InboundWorld {
   routes: Map<string, ContactTaskRoute>;
   /** Makes the trigger port throw, as a database failure mid-request would. */
   failTriggers: { on: boolean };
+  /** Freezes every capability the world invokes. */
+  frozen: { on: boolean };
   parsed: { count: number };
   post(request: InboundRequest, source?: string): Promise<WebhookAnswer>;
 }
@@ -88,6 +94,7 @@ function inboundWorld(options: { mode?: "timestamp" | "no_timestamp" } = {}): In
   const triggers: RecordedTrigger[] = [];
   const routes = new Map<string, ContactTaskRoute>();
   const failTriggers = { on: false };
+  const frozen = { on: false };
   const port: ContactMessageTriggers = {
     async trigger({ provider: name, contact_id, message_ref, db }) {
       calls.push("trigger");
@@ -131,7 +138,7 @@ function inboundWorld(options: { mode?: "timestamp" | "no_timestamp" } = {}): In
       },
     ),
   );
-  const invoke = createInvoker({ ...world.ports, effects }, { registry: world.registry });
+  const invoke = createInvoker({ ...world.ports, freeze: { isFrozen: async () => frozen.on }, effects }, { registry: world.registry });
   const service = testContext({ principal: { sub: SERVICE, type: "service" }, acting_for: { sub: SERVICE, type: "service" }, roles: [], scopes: [`${APP}:${INBOUND_SCOPE}`] });
   const route = createWebhookRoute({
     providers: [counted],
@@ -148,6 +155,7 @@ function inboundWorld(options: { mode?: "timestamp" | "no_timestamp" } = {}): In
     triggers,
     routes,
     failTriggers,
+    frozen,
     parsed,
     post: (request, source = SOURCE) =>
       route({ provider: provider.name, headers: request.headers, body: request.body, source, correlation_id: `cor_whk_${String(calls.length)}` }),
@@ -312,6 +320,44 @@ describe("recorded once (CONN-20b, CNT-08)", () => {
     expect((await w.post(signed)).status).toBe(200);
     expect(inboundRows(w)).toHaveLength(1);
     expect(w.triggers.map((row) => row.contact_id)).toEqual([contact_id]);
+  });
+});
+
+describe("a recording refused for a while (CNT-08)", () => {
+  it("answers a delivery refused while recording is frozen as a server failure, and records the vendor's retry once", async () => {
+    const w = inboundWorld();
+    const signed = await w.provider.inboundMessage({ from: STRANGER, channel: "sms", text: "no heating" });
+    w.frozen.on = true;
+    expect((await w.post(signed)).status).toBe(500);
+    expect(inboundRows(w)).toEqual([]);
+    w.frozen.on = false;
+    // Past the freeze cache's time to live (`AUTHZ-08`).
+    w.world.clock.now = new Date(w.world.clock.now.getTime() + 6_000);
+    expect((await w.post(signed)).status).toBe(200);
+    expect((await w.post(signed)).status).toBe(200);
+    expect(inboundRows(w)).toHaveLength(1);
+  });
+
+  it.each([
+    ["a frozen capability", new Locked(), 500],
+    ["its key held by a running request", new Conflict("idempotency_in_flight", "held"), 500],
+    ["its key reused for another payload", new Conflict("idempotency_key_reused", "used"), 400],
+    ["input the capability refuses", new InvalidInput([]), 400],
+    ["a principal with no grant", new Forbidden("missing_scope"), 400],
+  ])("answers a delivery refused for %s with what a retry can change", async (_name, refusal, status) => {
+    const w = inboundWorld();
+    const route = createWebhookRoute({
+      providers: [w.provider],
+      public_origin: ORIGIN,
+      record: async () => {
+        throw refusal;
+      },
+      limiter: createMemoryRateLimiter({ now: () => w.world.clock.now }),
+      logger: w.world.logger,
+      now: () => w.world.clock.now,
+    });
+    const signed = await w.provider.inboundMessage({ from: STRANGER, channel: "sms", text: "STOP" });
+    expect((await route({ provider: w.provider.name, headers: signed.headers, body: signed.body, source: SOURCE, correlation_id: "cor_refused" })).status).toBe(status);
   });
 });
 

@@ -448,6 +448,29 @@ describe("web sign-in kit", () => {
     expect(clears(api.setCookies, SESSION)).toBe(true);
   });
 
+  it("sends a token retired past the overlap to the kernel, which ends the family (JWT-16)", async () => {
+    const w = world();
+    const browser = w.browser();
+    await browser.signIn();
+    const behind = browser.copy();
+    w.advance(FIFTEEN_MINUTES);
+    await browser.request("/");
+    w.advance(11_000);
+    const late = await behind.request("/");
+    expect(w.fake.calls().refresh).toBe(2);
+    expect(late.status).toBe(302);
+    expect(w.fake.revokedFamilies()).toBe(1);
+  });
+
+  it("refuses a cross-site sign-out that carries no Origin", async () => {
+    const w = world();
+    const browser = w.browser();
+    await browser.signIn();
+    const forged = await browser.request("/auth/logout", { method: "POST", headers: { "sec-fetch-site": "cross-site" } });
+    expect(forged.status).toBe(403);
+    expect(w.fake.revokedFamilies()).toBe(0);
+  });
+
   it("9. a document with no session is redirected to sign-in, never sent problem+json", async () => {
     const w = world();
     const page = await w.browser().request("/deep/path?q=1");

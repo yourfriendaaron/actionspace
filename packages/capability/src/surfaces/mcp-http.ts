@@ -13,7 +13,9 @@
  * client opens a new one. A principal's sessions make room only for its own:
  * past its share, or with the store full, its longest unused is closed, and
  * one with a call in flight never is. A request id already in flight on a
- * session is refused, so no answer reaches another request.
+ * session is refused, so no answer reaches another request. A cancelled call's
+ * HTTP request ends at once with no answer to that call, and a call in flight
+ * when its session is deleted ends as one naming an unknown session does.
  *
  * A message lists and runs tools as the context its own request verified,
  * never the one the session opened with. `GET` is `405`: the server pushes
@@ -28,6 +30,8 @@
 
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
+import { isJSONRPCRequest } from "@modelcontextprotocol/sdk/types.js";
+import type { JSONRPCMessage, RequestId } from "@modelcontextprotocol/sdk/types.js";
 import type { AuthzContext } from "../context.js";
 import { admittingScopes } from "../descriptor.js";
 import { BadRequest, DomainError, InvalidToken, NotFound, RateLimited } from "../errors.js";
@@ -38,7 +42,7 @@ import type { FileIntake } from "../file-intake.js";
 import type { Registry } from "../registry.js";
 import { acceptCorrelationId } from "./correlation.js";
 import { CACHE_CONTROL, CORRELATION_HEADER, RETRY_AFTER_HEADER, failureAnswer, readBoundedText } from "./edge.js";
-import { JSONRPC_CODES, parseMcpBody } from "./mcp-errors.js";
+import { JSONRPC_CODES, parseMcpBody, protocolCodeFor } from "./mcp-errors.js";
 import { bindRequestScope } from "./mcp-request.js";
 import { assertCorsPolicy, corsResponseHeaders, securityHeaders } from "./security-headers.js";
 import type { CorsPolicy } from "./security-headers.js";
@@ -102,9 +106,18 @@ type Mount = (
   deps: Pick<McpHttpDeps, "app" | "registry" | "invoke" | "typeBaseUri" | "newCorrelationId" | "newRequestId" | "logger">,
 ) => void;
 
-interface Session {
+/** One server and its transport. */
+interface Connection {
   server: McpServer;
-  transport: WebStandardStreamableHTTPServerTransport;
+  handle: (request: Request, options: Handled, correlation_id: string) => Promise<Response>;
+}
+
+/** One answer in a transport's body; a refusal read before its id has none. */
+type Answered = { jsonrpc: "2.0"; id?: RequestId } & Record<string, unknown>;
+
+type Handled = Parameters<WebStandardStreamableHTTPServerTransport["handleRequest"]>[1];
+
+interface Session extends Connection {
   /** `MCP-20`: who opened it. */
   principal: string;
   usedAt: number;
@@ -157,6 +170,17 @@ function requestIds(body: unknown): string[] {
     if (method !== undefined && id !== undefined && id !== null) ids.push(`${typeof id}:${String(id)}`);
   }
   return ids;
+}
+
+/**
+ * The call a message cancels. An id of `0` or `""` names none, as in the
+ * protocol: it leaves that call running, and a call ended here while it runs
+ * on could answer a later one under its id.
+ */
+function cancelledId(message: JSONRPCMessage): RequestId | undefined {
+  if (!("method" in message) || message.method !== "notifications/cancelled") return undefined;
+  const id = message.params?.["requestId"];
+  return (typeof id === "string" || typeof id === "number") && id !== 0 && id !== "" ? id : undefined;
 }
 
 const isInitialize = (body: unknown): boolean =>
@@ -250,7 +274,7 @@ export function createMcpHttpHandler(mount: Mount, deps: McpHttpDeps): McpHttpHa
 
   const connect = async (
     options: ConstructorParameters<typeof WebStandardStreamableHTTPServerTransport>[0],
-  ): Promise<Pick<Session, "server" | "transport">> => {
+  ): Promise<Connection> => {
     const server = new McpServer({ name: deps.app, version: deps.version });
     mount(server, {
       app: deps.app,
@@ -263,7 +287,58 @@ export function createMcpHttpHandler(mount: Mount, deps: McpHttpDeps): McpHttpHa
     });
     const transport = new WebStandardStreamableHTTPServerTransport({ enableJsonResponse: true, ...options });
     await server.connect(transport);
-    return { server, transport };
+
+    // The transport holds a POST until each of its requests is answered, and
+    // the protocol answers no request it aborted, so an aborted one is settled
+    // here with a placeholder that `handle` takes back out.
+    const { onmessage } = transport;
+    const send = transport.send.bind(transport);
+    const awaiting = new Set<RequestId>();
+    const ended = new Map<RequestId, "cancelled" | "closed">();
+    const end = (id: RequestId, how: "cancelled" | "closed"): void => {
+      if (!awaiting.delete(id)) return;
+      ended.set(id, how);
+      void send({ jsonrpc: "2.0", id, error: { code: JSONRPC_CODES.internal_error, message: how } });
+    };
+    const close = transport.close.bind(transport);
+    transport.send = (message, sent) => {
+      if ("id" in message && message.id !== undefined && !("method" in message)) awaiting.delete(message.id);
+      return send(message, sent);
+    };
+    transport.onmessage = (message, extra) => {
+      if (isJSONRPCRequest(message)) awaiting.add(message.id);
+      onmessage?.(message, extra);
+      const cancelled = cancelledId(message);
+      // The protocol aborts the call one microtask after it reads the message.
+      if (cancelled !== undefined) queueMicrotask(() => end(cancelled, "cancelled"));
+    };
+    transport.close = () => {
+      for (const id of awaiting) end(id, "closed");
+      return close();
+    };
+
+    const handle: Connection["handle"] = async (request, handled, correlation_id) => {
+      const answer = await transport.handleRequest(request, handled);
+      if (ended.size === 0 || answer.headers.get("content-type") !== "application/json") return answer;
+      const body = (await answer.json()) as Answered | Answered[];
+      const kept = (Array.isArray(body) ? body : [body]).flatMap((message): Answered[] => {
+        const how = message.id === undefined ? undefined : ended.get(message.id);
+        if (message.id === undefined || how === undefined) return [message];
+        ended.delete(message.id);
+        return how === "cancelled" ? [] : [sessionGone(message.id, correlation_id)];
+      });
+      const headers = new Headers(answer.headers);
+      if (kept.length > 0) return new Response(JSON.stringify(Array.isArray(body) ? kept : kept[0]), { status: answer.status, headers });
+      headers.delete("content-type");
+      return new Response(null, { status: 202, headers });
+    };
+    return { server, handle };
+  };
+
+  const sessionGone = (id: RequestId, correlation_id: string): Answered => {
+    const { envelope } = failureAnswer(logger, { surface: "mcp", err: new NotFound("session"), correlation_id, typeBaseUri });
+    const code = protocolCodeFor(envelope) ?? JSONRPC_CODES.internal_error;
+    return { jsonrpc: "2.0", id, error: { code, message: envelope.detail, data: envelope } };
   };
 
   /** `JWT-06`, on this request's own token. The message is never the token's (`JWT-07`). */
@@ -286,8 +361,6 @@ export function createMcpHttpHandler(mount: Mount, deps: McpHttpDeps): McpHttpHa
     const body = { jsonrpc: "2.0", id: null, error: { code: JSONRPC_CODES.invalid_request, message: envelope.detail, data: envelope } };
     return new Response(JSON.stringify(body), { status: envelope.status, headers: { "content-type": "application/json" } });
   };
-
-  type Handled = Parameters<WebStandardStreamableHTTPServerTransport["handleRequest"]>[1];
 
   /** `MCP-20`: an id another principal opened answers as an unknown one does. */
   const inSession = async (
@@ -319,7 +392,7 @@ export function createMcpHttpHandler(mount: Mount, deps: McpHttpDeps): McpHttpHa
     sessions.set(id, session);
     try {
       await closeAll(idle);
-      return await session.transport.handleRequest(request, options);
+      return await session.handle(request, options, correlation_id);
     } finally {
       for (const requestId of ids) session.inFlight.delete(requestId);
       session.serving -= 1;
@@ -327,7 +400,7 @@ export function createMcpHttpHandler(mount: Mount, deps: McpHttpDeps): McpHttpHa
     }
   };
 
-  const openSession = async (request: Request, options: Handled, ctx: AuthzContext): Promise<Response> => {
+  const openSession = async (request: Request, options: Handled, ctx: AuthzContext, correlation_id: string): Promise<Response> => {
     const principal = principalOf(ctx);
     const dropped: Session[] = [];
     try {
@@ -361,7 +434,7 @@ export function createMcpHttpHandler(mount: Mount, deps: McpHttpDeps): McpHttpHa
         },
       });
       try {
-        return await opened.transport.handleRequest(request, options);
+        return await opened.handle(request, options, correlation_id);
       } finally {
         // A server that never reached the session map — an `initialize` the
         // transport refused or one whose request threw — is closed, not leaked.
@@ -390,9 +463,9 @@ export function createMcpHttpHandler(mount: Mount, deps: McpHttpDeps): McpHttpHa
     const options: Handled = { authInfo, ...(method === "POST" ? { parsedBody } : {}) };
 
     if (!stateful) {
-      const { server, transport } = await connect({});
+      const { server, handle } = await connect({});
       try {
-        return await transport.handleRequest(request, options);
+        return await handle(request, options, correlation_id);
       } finally {
         await server.close();
       }
@@ -400,7 +473,7 @@ export function createMcpHttpHandler(mount: Mount, deps: McpHttpDeps): McpHttpHa
     const id = request.headers.get(SESSION_HEADER);
     if (id !== null) return inSession(id, request, options, ids, ctx, correlation_id);
     if (method !== "POST" || !isInitialize(parsedBody)) throw new BadRequest("Name a session, or open one with initialize.");
-    return openSession(request, options, ctx);
+    return openSession(request, options, ctx, correlation_id);
   };
 
   return async (request) => {

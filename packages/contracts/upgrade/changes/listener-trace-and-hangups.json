@@ -1,0 +1,14 @@
+{
+  "traps": [
+    {
+      "what": "listen answers TRACE with 405 method_not_allowed and an Allow header, and writes no log line for it. A client that hangs up mid-body writes no surface_error, so a 5xx alert no longer counts either."
+    }
+  ],
+  "log_events": [
+    {
+      "event": "surface_error",
+      "change": "changed",
+      "what": "No longer written by the listener for a TRACE request or a client that hangs up mid-body."
+    }
+  ]
+}
