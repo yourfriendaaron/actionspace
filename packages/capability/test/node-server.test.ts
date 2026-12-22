@@ -1,5 +1,7 @@
 import { request as plainRequest } from "node:http";
+import type { IncomingMessage } from "node:http";
 import { createConnection } from "node:net";
+import type { Socket } from "node:net";
 import { request } from "node:https";
 import { afterEach, describe, expect, it } from "vitest";
 import { Hono } from "hono";
@@ -94,7 +96,8 @@ describe("listen", () => {
       throw new Error("boom");
     });
     app.onError(() => {
-      throw new Error("again");
+      // A connection the app lost, not the client's.
+      throw Object.assign(new Error("again"), { code: "ECONNRESET" });
     });
     running = await listen(app, {
       port: 0,
@@ -111,6 +114,37 @@ describe("listen", () => {
     expect(res.text).not.toContain("boom");
     expect(lines[0]?.event).toBe("surface_error");
     expect(lines[0]?.fields.correlation_id).toBe("corr-2");
+  });
+
+  /** A POST whose body stops part way, then `end`; what the bridge logged once its request closed. */
+  const cutOff = async (end: (req: IncomingMessage, client: Socket) => void): Promise<{ event: string; fields: Record<string, unknown> }[]> => {
+    const lines: { event: string; fields: Record<string, unknown> }[] = [];
+    const app = new Hono();
+    app.all("*", (c) => c.text("hi"));
+    running = await listen(app, { host: "127.0.0.1", port: 0, maxBodyBytes: MAX, typeBaseUri, logger: { internal: (event, fields) => lines.push({ event, fields }) } });
+    const { server, port } = running;
+    const client = createConnection(port, "127.0.0.1");
+    client.on("error", () => undefined);
+    await new Promise<void>((resolve) => {
+      server.once("request", (req: IncomingMessage) => {
+        req.once("data", () => end(req, client));
+        req.once("close", resolve);
+      });
+      client.write("POST /hello HTTP/1.1\r\nhost: x\r\ncontent-length: 100\r\n\r\nabc");
+    });
+    // A whole request later, the bridge has read the cut-off one's end.
+    await (await fetch(`http://127.0.0.1:${String(port)}/hello`)).text();
+    client.destroy();
+    return lines;
+  };
+
+  it("logs no failure for a client that hangs up mid-body", async () => {
+    expect(await cutOff((_req, client) => client.destroy())).toEqual([]);
+  });
+
+  it("logs a body read that fails on the server's side", async () => {
+    const lines = await cutOff((req) => req.destroy(new Error("the read failed")));
+    expect(lines).toEqual([{ event: "surface_error", fields: expect.objectContaining({ status: 500, error_message: "the read failed" }) }]);
   });
 
   it("serves plain HTTP when no certificate is given", async () => {
