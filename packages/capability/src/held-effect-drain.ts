@@ -47,8 +47,8 @@
  * store's statements commit on their own, outside it (`DATA-14`).
  */
 import type { AgentLedger, EnvelopeIntrospection, EnvelopePort, HeldEffect, HeldEffectStore, InboxPort } from "./agent-ports.js";
-import { introspectForDispatch, runPreDispatch } from "./dispatch.js";
-import type { PreDispatchCheck } from "./dispatch.js";
+import { askStore, introspectForDispatch, runPreDispatch } from "./dispatch.js";
+import type { PreDispatchCheck, StoreAnswer } from "./dispatch.js";
 import { policiesOf } from "./agent-admission.js";
 import type { AdmissionRegistry } from "./agent-admission.js";
 import type { HoldVerdict } from "./dispatch.js";
@@ -57,6 +57,7 @@ import type { EffectContext, EffectOutcome, EffectResult, ExternalEffect, Report
 import { isReportedAmount } from "./invocation-context.js";
 import type { BudgetLedger, EffectIntent, EffectsPort, Logger, SpendOwner } from "./ports.js";
 import { effectPayloadCopy } from "./effect-response.js";
+import { storeErrorLogFields } from "./redact.js";
 
 /**
  * `ARCH-22d`. The drain's timing and limits, the named constants the inbox
@@ -152,26 +153,24 @@ export interface HeldEffectDrainReport {
 }
 
 /** `DATA-14`, `CAP-18`: a write after the work happened answers whether it held; the caller logs a failure, never throws. */
-async function settled(work: () => Promise<unknown>): Promise<boolean> {
-  try {
+async function settled(work: () => Promise<unknown>): Promise<StoreAnswer> {
+  return askStore(async () => {
     await work();
     return true;
-  } catch {
-    return false;
-  }
+  });
 }
 
 /**
  * `CAP-35`: the intent row, `undefined` when the port reads none or holds no
- * row, and `"unreadable"` when the read fails: that send waits for the next
+ * row, and `unreadable`, with the error's log fields, when the read fails: that send waits for the next
  * run, so it never goes without the payload the handler staged.
  */
-async function settledRead(effects: EffectsPort, effect: ExternalEffect): Promise<EffectIntent | undefined | "unreadable"> {
+async function settledRead(effects: EffectsPort, effect: ExternalEffect): Promise<EffectIntent | undefined | { readonly unreadable: StoreAnswer["error_fields"] }> {
   if (effects.read === undefined) return undefined;
   try {
     return await effects.read({ ...effect });
-  } catch {
-    return "unreadable";
+  } catch (err) {
+    return { unreadable: storeErrorLogFields(err) };
   }
 }
 
@@ -253,20 +252,21 @@ export function createHeldEffectDrain(deps: HeldEffectDrainDeps): (args: { corre
     let inboxPosted = 0;
     let deferred = 0;
 
-    const storeFailed = (held: HeldEffect, step: string): void => {
-      logger.internal("held_effect_store_failed", { correlation_id, held_id: held.held_id, step });
+    const storeFailed = (held: HeldEffect, step: string, error_fields: StoreAnswer["error_fields"]): void => {
+      logger.internal("held_effect_store_failed", { correlation_id, held_id: held.held_id, step, ...error_fields });
     };
 
     const record = async (held: HeldEffect, outcome: EffectOutcome, result?: EffectResult): Promise<void> => {
       const effect: ExternalEffect = { ...held.effect };
       const recorded = await settled(() => deps.effects.record({ effect, outcome, ...(result === undefined ? {} : { result }) }));
-      if (!recorded) {
+      if (!recorded.done) {
         // `DATA-14`: the call already happened, so a failed record is left for reconciliation.
         logger.internal("effect_outcome_record_failed", {
           capability: held.capability,
           correlation_id,
           provider: held.effect.provider,
           outcome,
+          ...recorded.error_fields,
         });
       }
     };
@@ -274,8 +274,8 @@ export function createHeldEffectDrain(deps: HeldEffectDrainDeps): (args: { corre
     const resolve = async (held: HeldEffect, outcome: "sent" | "failed" | "indeterminate" | "abandoned"): Promise<void> => {
       try {
         await deps.store.resolve({ held_id: held.held_id, outcome, at: deps.now() });
-      } catch {
-        storeFailed(held, "resolve");
+      } catch (err) {
+        storeFailed(held, "resolve", storeErrorLogFields(err));
       }
       logger.internal("held_effect_resolved", {
         capability: held.capability,
@@ -290,8 +290,8 @@ export function createHeldEffectDrain(deps: HeldEffectDrainDeps): (args: { corre
       const spends: ReportedSpend[] = [];
       // `CAP-35`: the payload and the actor are the intent row's; the held row keeps identifiers alone.
       const intent = await settledRead(deps.effects, held.effect);
-      if (intent === "unreadable") {
-        storeFailed(held, "read_intent");
+      if (intent !== undefined && "unreadable" in intent) {
+        storeFailed(held, "read_intent", intent.unreadable);
         stillHeld += 1;
         return;
       }
@@ -339,7 +339,7 @@ export function createHeldEffectDrain(deps: HeldEffectDrainDeps): (args: { corre
           const recorded = await settled(() =>
             deps.budget.record({ capability: held.capability, principalSub: held.agent_sub, bucket: bucketOf(held), spend, ...ownerOf(held) }),
           );
-          if (!recorded) {
+          if (!recorded.done) {
             logger.internal("effect_spend_record_failed", {
               capability: held.capability,
               correlation_id,
@@ -441,9 +441,9 @@ export function createHeldEffectDrain(deps: HeldEffectDrainDeps): (args: { corre
       inboxPosted += 1;
       try {
         await deps.store.markInboxPosted({ held_id: held.held_id, at: now });
-      } catch {
+      } catch (err) {
         // The post is idempotent on (app, kind, ref_id): the next run posts it again harmlessly.
-        storeFailed(held, "mark_inbox_posted");
+        storeFailed(held, "mark_inbox_posted", storeErrorLogFields(err));
       }
       return true;
     };
@@ -453,12 +453,12 @@ export function createHeldEffectDrain(deps: HeldEffectDrainDeps): (args: { corre
      * without leaving. False leaves the row unresolved, for the next run.
      */
     const released = async (held: HeldEffect): Promise<boolean> => {
-      if (held.reservation_id === undefined) return true;
-      if (deps.ledger === undefined || !(await settled(() => deps.ledger!.release({ reservation_id: held.reservation_id!, correlation_id: held.correlation_id })))) {
-        storeFailed(held, "release");
-        return false;
-      }
-      return true;
+      const { ledger } = deps;
+      const { reservation_id } = held;
+      if (reservation_id === undefined) return true;
+      const answer: StoreAnswer = ledger === undefined ? { done: false } : await settled(() => ledger.release({ reservation_id, correlation_id: held.correlation_id }));
+      if (!answer.done) storeFailed(held, "release", answer.error_fields);
+      return answer.done;
     };
 
     for (const held of claimed) {

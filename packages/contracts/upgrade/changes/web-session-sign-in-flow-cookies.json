@@ -1,0 +1,18 @@
+{
+  "steps": [
+    {
+      "when": "every app with the web session kit",
+      "do": "Nothing to change in the app's code. Each sign-in now sets its own flow cookie, named __Host-<app>_signin, a dot and the first 16 characters of its state, so two tabs signing in at once both complete. A browser holds at most five, and at most 4 KB of them; the oldest is cleared past that. Signing out clears every one. A sign-in in flight across the deploy, under the bare name, still completes; while copies of both releases serve, one begun at the new release and answered by a copy of the previous one is offered sign-in again."
+    },
+    {
+      "when": "a proxy, web application firewall or cookie inventory in front of the app that names the __Host-<app>_signin cookie exactly",
+      "do": "Match __Host-<app>_signin followed by a dot as a prefix. A rule that strips unknown cookies otherwise ends every sign-in at the callback with the page that offers sign-in again."
+    }
+  ],
+  "fixtures": [
+    {
+      "what": "A test that reads the flow cookie by its exact name from the /auth/login redirect finds none: read the cookie whose name starts with __Host-<app>_signin and a dot. A test that presents a flow cookie under the bare name still passes.",
+      "grep": "_signin"
+    }
+  ]
+}

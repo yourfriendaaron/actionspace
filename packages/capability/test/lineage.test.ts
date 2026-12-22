@@ -320,6 +320,23 @@ describe("a learning write's lineage is refused before its handler (DATA-25)", (
     logger.expectEvent("learning_refused", { capability: "learn_note", code });
   });
 
+  // A type's read may be internal while its search card shows more: the agent may have learned from the card.
+  it("judges a source at the class the app's search lists it at, where that is above its capabilities' (DATA-25)", async () => {
+    const { registry, seen, invoke } = setup();
+    const firm = searchResourceType<Note>({
+      resource_type: "crm.firm",
+      read_scope: "crm:read",
+      data_class: "confidential",
+      row_id: (row) => row.id,
+      updated_at: () => NOW,
+      card: (row) => ({ title: row.id, card_text: row.text }),
+      deep_link: (row) => `/firms/${row.id}`,
+    });
+    defineSearch({ resource_types: [firm], search: { legs: [{ name: "keyword", reasons: ["keyword"], rank: () => undefined }], search: unused }, registry });
+    await expect(invoke("learn_note", { text: "a" }, actMeta([FIRM_1]))).rejects.toMatchObject({ code: "class_exceeded", status: 403 });
+    expect(seen).toEqual([]);
+  });
+
   it("declares each refusal in failure_states, at its status", () => {
     const { registry } = setup();
     expect(registry.get("learn_note")?.failure_states).toEqual(

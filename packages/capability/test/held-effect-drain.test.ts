@@ -565,6 +565,38 @@ describe("the held-effect drain", () => {
     });
   });
 
+  // What a database client throws: its message quotes the statement and the row (`OBS-09`).
+  const CANARY = "canary-7be1-row";
+  const down = async (): Promise<never> => {
+    throw Object.assign(new Error(`Failed query: update effects set result = '${CANARY}'`), { name: "QueryError", code: "40001" });
+  };
+  const named = { error_name: "QueryError", error_code: "40001" };
+
+  it.each<[string, Partial<HeldEffectStore>, Partial<EffectsPort>, string, object]>([
+    ["the intent's read", {}, { read: down }, "held_effect_store_failed", { step: "read_intent" }],
+    ["the effect's end", { resolve: down }, {}, "held_effect_store_failed", { step: "resolve" }],
+  ])("names the error, never its message, when %s fails on the drain", async (_site, failingStore, failingEffects, event, fields) => {
+    const { store, effects, logger, runAt } = setup();
+    await store.hold(heldEffect());
+    await runAt(5, { store: { ...store, ...failingStore }, effects: { ...effects, ...failingEffects } });
+    logger.expectEvent(event, { ...fields, ...named });
+    expect(JSON.stringify(logger.lines)).not.toContain(CANARY);
+  });
+
+  it.each<[string, Partial<HeldEffectStore>, Partial<EffectsPort>, string, object]>([
+    ["the outcome's record", {}, { record: down }, "effect_outcome_record_failed", { outcome: "sent" }],
+    ["the effect's end", { resolve: down }, {}, "held_effect_store_failed", { step: "resolve" }],
+  ])("names the error, never its message, when %s fails on the reconciliation drain", async (_site, failingStore, failingEffects, event, fields) => {
+    const { store, effects, logger } = setup();
+    await store.hold(heldEffect({ reason: "indeterminate", reconcile_until: minutes(24 * 60) }));
+    await createReconciliationDrain({
+      store: { ...store, ...failingStore }, effects: { ...effects, ...failingEffects }, logger, now: () => minutes(5),
+      steps: [{ provider: "mailer", reconcile: async () => "sent" }],
+    })({ correlation_id: "cor_reconcile" });
+    logger.expectEvent(event, { ...fields, ...named });
+    expect(JSON.stringify(logger.lines)).not.toContain(CANARY);
+  });
+
   it("logs a store failure on one effect and goes on; a failing claim fails the run", async () => {
     const { store, logger, runAt } = setup();
     await store.hold(heldEffect());
