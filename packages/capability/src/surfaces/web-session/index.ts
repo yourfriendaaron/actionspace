@@ -271,14 +271,14 @@ class RefreshUnavailable extends Error {
 
 /** The request's cookies by name, the first of a name kept, in the order sent. */
 function presentedCookies(c: Context): Map<string, string> {
-  const cookies = new Map<string, string>();
+  const byName = new Map<string, string>();
   for (const pair of (c.req.header("cookie") ?? "").split(";")) {
     const at = pair.indexOf("=");
     if (at < 0) continue;
     const name = pair.slice(0, at).trim();
-    if (!cookies.has(name)) cookies.set(name, pair.slice(at + 1).trim());
+    if (!byName.has(name)) byName.set(name, pair.slice(at + 1).trim());
   }
-  return cookies;
+  return byName;
 }
 
 function readCookie(c: Context, name: string): string | undefined {
