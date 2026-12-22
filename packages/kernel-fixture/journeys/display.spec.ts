@@ -82,6 +82,9 @@ test("display: enroll by code, grant a role, keep up, and stop within five minut
   await expect(page.getByTestId("display-unavailable")).toHaveCount(0);
   await expect(page.getByTestId("display-enrolled")).toBeVisible();
 
+  // A change read that names a cursor follows the granted token's first one, which may itself read the list again
+  // when it comes after the list's own read: the count below starts once that is over.
+  const pastFirstChanges = page.waitForRequest(/\/v1\/changes\?cursor=/, { timeout: 60_000 });
   await admin.goto(`${ISSUER}/admin/authorization`);
   await expect(admin.getByRole("heading", { name: "Screens" })).toBeVisible({ timeout: 15_000 });
   await admin.getByRole("button", { name: /Grant Wall display/ }).click();
@@ -107,8 +110,8 @@ test("display: enroll by code, grant a role, keep up, and stop within five minut
 
   // The session poll re-renders the screen on the enrollment's interval; across
   // a whole live poll, measured from the client, the list must not be read
-  // again, or its remount would be what keeps it current. The poll also settles
-  // the live layer's first horizon off the granted token before the write below.
+  // again, or its remount would be what keeps it current.
+  await pastFirstChanges;
   let invoiceReads = 0;
   const countInvoiceReads = (request: { url(): string }): void => {
     if (/\/v1\/invoices(?:\?|$)/.test(request.url())) invoiceReads += 1;
