@@ -409,6 +409,24 @@ describe("mandate bounds", () => {
     expect(reservationsOf(w.ledger, payoutKey("A")).map((row) => row.state)).toEqual(["released"]);
   });
 
+  it("answers an officer of another grant 404 for a payee this grant's delivery pays, and leaves its instrument as it was (AUTHZ-04)", async () => {
+    const w = await agentWorld({ deliveries: ["A"] });
+    const { store, money, seed } = w.funding;
+    const outsider = "usr_other_officer";
+    store.grants.set("grant_other", { ...seed.grant, id: "grant_other", reference: "GR-OTHER" });
+    store.relations.push({ resource: N.resource_funding_grant, id: "grant_other", relation: N.relation_finance_officer, subjectSub: outsider });
+    const office = seed.payees.office;
+    const change = {
+      capability: N.record_supplier_payee,
+      input: { funding_grant_id: "grant_other", payee_id: office.payee_id, expected_version: office.version, display_name: office.display_name, rail: "bank", currency: GBP, instrument_ref: "ba_ref_outsider" },
+    };
+    await expect(w.person(change, outsider)).rejects.toMatchObject({ status: 404, code: "not_found" });
+    expect(money.state.payees.get(office.payee_id)).toMatchObject({ version: office.version, instrument_ref: office.instrument_ref });
+    // This grant's own officer changes it, whichever of their grants they name.
+    store.relations.push({ resource: N.resource_funding_grant, id: "grant_other", relation: N.relation_finance_officer, subjectSub: OFFICER });
+    await expect(w.person(change)).resolves.toMatchObject({ id: office.payee_id });
+  });
+
   it.each([N.record_supplier_payee, N.record_purchase_delivery])("answers a cloud agent's call to %s 403, and writes nothing", async (name) => {
     const w = await agentWorld({ mode: "on_request", envelope_capabilities: [...PURCHASE_PAYER.offered_capabilities, qualified(name)], deliveries: [] });
     const input =
