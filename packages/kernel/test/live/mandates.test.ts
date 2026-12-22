@@ -22,7 +22,7 @@ import type { AgentStore } from "../../src/db/agents/store.js";
 import { createMandateStore } from "../../src/db/agents/mandates.js";
 import type { MandateState, MandateStore, NewMandate } from "../../src/db/agents/mandates.js";
 import { createInboxStore } from "../../src/db/inbox/inbox.js";
-import { completeMandateReview, loadMandate, mandateChainId, runMandateTick } from "../../src/domain/mandates.js";
+import { MANDATE_NAMES, completeMandateReview, loadMandate, mandateChainId, runMandateTick } from "../../src/domain/mandates.js";
 import type { MandateTransaction } from "../../src/domain/mandates.js";
 import { introspectEnvelope, openMitigationEnvelope } from "../../src/domain/envelopes.js";
 import { createGrantStore } from "../../src/db/identity/grants.js";
@@ -381,6 +381,8 @@ describe("a mandate's review items (IDN-15c)", () => {
     const expired = await overdueReview();
     await tick(expired.row.notAfter);
     expect(await reviewStatuses(expired.row.id)).toEqual(["lapsed", "lapsed", "lapsed"]);
+    const closers = await db.raw("SELECT DISTINCT resolved_by FROM kernel.inbox_item WHERE split_part(ref_id, ':', 1) = $1", [expired.row.id]);
+    expect(closers.rows).toEqual([{ resolved_by: MANDATE_NAMES.operator }]);
   });
 
   it("posts no review for a mandate that ended after the tick listed it", async () => {

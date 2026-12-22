@@ -19,7 +19,6 @@
 
 import type { MandateGrant } from "@yourfriendaaron/capability";
 import type { SqlClient } from "../../db-client.js";
-import { MANDATE_NAMES } from "../../domain/mandates.js";
 import { toDate, toOptionalDate, toOptionalString, toStringArray } from "../columns.js";
 
 export type MandateState = "draft" | "active" | "revoked" | "replaced" | "expired";
@@ -244,7 +243,8 @@ export function createMandateStore(client: SqlClient): MandateStore {
           RETURNING ${COLUMNS}`,
         [now.toISOString(), limit],
       );
-      await closeReviews(rows.map((row) => row.id), "lapsed", MANDATE_NAMES.operator, now);
+      // `MANDATE_NAMES.operator`, as a literal: that module imports this one.
+      await closeReviews(rows.map((row) => row.id), "lapsed", "operator:mandates", now);
       return rows;
     },
 
