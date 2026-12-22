@@ -46,6 +46,7 @@
  * const report = await drain({ correlation_id: ctx.correlation_id });
  * ```
  */
+import { endedNotice } from "./held-effect-drain.js";
 import type { AgentLedger, HeldEffect, HeldEffectStore, InboxPort } from "./agent-ports.js";
 import type { ExternalEffect } from "./invocation-context.js";
 import type { EffectResult } from "./invocation-context.js";
@@ -232,6 +233,14 @@ export function createReconciliationDrain(
         return false;
       }
       logger.internal("held_effect_resolved", { capability: held.capability, correlation_id, held_id: held.held_id, provider: held.effect.provider, outcome });
+      // A requester told to expect the send hears that it never went; the effect is closed, so an item that cannot be posted is logged.
+      if (outcome === "failed" && held.inbox_posted_at !== undefined && deps.inbox !== undefined) {
+        try {
+          await deps.inbox.post(endedNotice(held, "failed", new Date(deps.now().getTime() + settings.inbox_deadline_seconds * 1000)));
+        } catch {
+          logger.internal("held_effect_inbox_failed", { correlation_id, held_id: held.held_id, reason: "failed" });
+        }
+      }
       return true;
     };
 

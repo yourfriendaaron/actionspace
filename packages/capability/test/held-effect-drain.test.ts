@@ -497,6 +497,69 @@ describe("the held-effect drain", () => {
     ]);
   });
 
+  describe("a requester told the effect would be sent (CAP-30b)", () => {
+    const told = async (world: ReturnType<typeof setup>) => {
+      await world.effects.stage({ effect: heldEffect().effect, capability: "create_firm" });
+      world.envelope.demote();
+      await world.store.hold(heldEffect());
+      expect(await world.runAt(61)).toMatchObject({ still_held: 1, inbox_posted: 1 });
+      expect(world.inbox.items[0]?.rendered).toContain("It is sent once the check passes.");
+    };
+    const notices = (world: ReturnType<typeof setup>) => world.inbox.items.slice(1).map((item) => [item.ref_id, item.recipient_sub, item.rendered]);
+
+    it("hears once that it will not be, when the envelope ends, though the first close fails", async () => {
+      const world = setup();
+      await told(world);
+      await world.envelope.revoke({ envelope_id: ENVELOPE_ID, reason: "take_over", correlation_id: "cor_take_over" });
+      const resolve = world.store.resolve.bind(world.store);
+      world.store.resolve = async () => Promise.reject(new Error("the store is down"));
+      await world.runAt(75);
+      world.store.resolve = resolve;
+      expect(await world.runAt(90)).toMatchObject({ abandoned: 1 });
+      expect(notices(world)).toEqual([
+        ["hld_01:refused", REQUESTER_SUB, "An effect of create_firm through mailer is held: the agent's authority for the request has ended, so it will not be sent."],
+      ]);
+    });
+
+    it("keeps the effect until that notice is posted", async () => {
+      const world = setup();
+      await told(world);
+      await world.envelope.revoke({ envelope_id: ENVELOPE_ID, reason: "take_over", correlation_id: "cor_take_over" });
+      world.inbox.unreachable = true;
+      expect(await world.runAt(75)).toMatchObject({ still_held: 1, abandoned: 0 });
+      world.inbox.unreachable = false;
+      expect(await world.runAt(90)).toMatchObject({ abandoned: 1 });
+      expect(notices(world)).toHaveLength(1);
+    });
+
+    it("hears that the provider refused it, or that its content is gone", async () => {
+      const refusing = setup({ send: async () => Promise.reject(new Error("the vendor refused")) });
+      await told(refusing);
+      refusing.envelope.restore();
+      expect(await refusing.runAt(75)).toMatchObject({ failed: 1, inbox_posted: 1 });
+      expect(notices(refusing)).toEqual([["hld_01:refused", REQUESTER_SUB, "An effect of create_firm through mailer that was held could not be sent. It will not be sent."]]);
+
+      const erased = setup();
+      await told(erased);
+      erased.envelope.restore();
+      expect(await erased.runAt(75, { effects: { ...erased.effects, read: async () => undefined } })).toMatchObject({ abandoned: 1, inbox_posted: 1 });
+      expect(notices(erased)).toEqual([["hld_01:refused", REQUESTER_SUB, "An effect of create_firm through mailer that was held is no longer on record. It will not be sent."]]);
+    });
+
+    it("hears from reconciliation that an unobserved send had failed", async () => {
+      const world = setup({ send: async () => Promise.reject(new Error("timed out", { cause: new Indeterminate({ provider: "mailer", idempotency_key: "firm_frm_01_welcome" }) })) });
+      await told(world);
+      world.envelope.restore();
+      expect(await world.runAt(75)).toMatchObject({ indeterminate: 1 });
+      const drain = createReconciliationDrain({
+        store: world.store, effects: world.effects, inbox: world.inbox, logger: world.logger, now: () => minutes(140),
+        steps: [{ provider: "mailer", reconcile: async () => "failed" }],
+      });
+      expect(await drain({ correlation_id: "cor_reconcile" })).toMatchObject({ failed: 1 });
+      expect(notices(world)).toHaveLength(1);
+    });
+  });
+
   it("logs a store failure on one effect and goes on; a failing claim fails the run", async () => {
     const { store, logger, runAt } = setup();
     await store.hold(heldEffect());
