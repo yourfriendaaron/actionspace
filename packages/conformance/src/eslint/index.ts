@@ -74,7 +74,7 @@ import noSqlInterpolation, { nestedSqlInterpolation } from "./rules/no-sql-inter
 import noSurfaceDbAccess from "./rules/no-surface-db-access.js";
 import noUnsanitizedHtml from "./rules/no-unsanitized-html.js";
 import noUntrustedNoteRender from "./rules/no-untrusted-note-render.js";
-import noUnverifiedJwt from "./rules/no-unverified-jwt.js";
+import noUnverifiedJwt, { renamedUnverifiedJwt } from "./rules/no-unverified-jwt.js";
 import noVendorCallOutsideConnector from "./rules/no-vendor-call-outside-connector.js";
 import noZonelessTimeFormat from "./rules/no-zoneless-time-format.js";
 import objectKeyFromGenerator from "./rules/object-key-from-generator.js";
@@ -141,6 +141,7 @@ export const rules = {
   "no-unsanitized-html": noUnsanitizedHtml,
   "no-untrusted-note-render": noUntrustedNoteRender,
   "no-unverified-jwt": noUnverifiedJwt,
+  "no-unverified-jwt-renamed": renamedUnverifiedJwt,
   "no-vendor-call-outside-connector": noVendorCallOutsideConnector,
   "no-zoneless-time-format": noZonelessTimeFormat,
   "object-key-from-generator": objectKeyFromGenerator,

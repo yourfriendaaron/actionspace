@@ -11,6 +11,12 @@
       "kind": "lint-rule",
       "what": "An interpolated string reaching a raw-SQL call one step inside its argument is refused, as the plain argument is (SEC-06, ARCH-06): the text of a query config object (db.query({ text: `... ${id}` })) and each branch of a conditional or logical expression.",
       "silencer": "Write a placeholder in the text and pass the value in values, and pass an identifier through assertIdentifier or escapeIdentifier. Give this rule the same calls, identifiers and trustedPaths options if you set them on no-sql-interpolation."
+    },
+    {
+      "id": "no-unverified-jwt-renamed",
+      "kind": "lint-rule",
+      "what": "A token decoder an import gives another local name is refused, as the known name is (SEC-02): import { jwtDecode as decode }, the default import of jwt-decode, and decode called on a default or namespace import of a token library under any name.",
+      "silencer": "Verify the token with the verifier its token system has and read the claims it returns. A decode that no decision rests on takes the justified disable no-unverified-jwt takes."
     }
   ]
 }

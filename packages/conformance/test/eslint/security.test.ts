@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import cookieCarriesFlags from "../../src/eslint/rules/cookie-carries-flags.js";
 import noAuthMockInTest from "../../src/eslint/rules/no-auth-mock-in-test.js";
 import noIdentitySdk from "../../src/eslint/rules/no-identity-sdk-outside-kernel.js";
-import noUnverifiedJwt from "../../src/eslint/rules/no-unverified-jwt.js";
+import noUnverifiedJwt, { renamedUnverifiedJwt } from "../../src/eslint/rules/no-unverified-jwt.js";
 import noMultiAlgorithm from "../../src/eslint/rules/no-multi-algorithm-validator.js";
 import noRawEnv from "../../src/eslint/rules/no-raw-env.js";
 import noSecretLogging, { optionalSecretLogging } from "../../src/eslint/rules/no-secret-logging.js";
@@ -17,6 +17,31 @@ import { capabilityFile, jsxTester, surfaceFile, tester } from "./tester.js";
 
 const kernelFile = "/repo/apps/kernel/src/identity/issue.ts";
 const testFile = "/repo/apps/crm/test/firm.test.ts";
+
+tester.run("no-unverified-jwt-renamed", renamedUnverifiedJwt, {
+  valid: [
+    { code: 'import { jwtVerify as check } from "jose"; await check(token, keys);', filename: capabilityFile },
+    { code: 'import type { decodeJwt as Decode } from "jose";', filename: capabilityFile },
+    { code: 'import JWT from "jsonwebtoken"; JWT.verify(token, key);', filename: capabilityFile },
+    // jose decodes base64url under the same method name, and no token.
+    { code: 'import * as base64url from "jose/base64url"; base64url.decode(text);', filename: capabilityFile },
+    { code: "const text = new TextDecoder(); text.decode(bytes);", filename: capabilityFile },
+    { code: 'import codec from "./codec.js"; codec.decode(bytes);', filename: capabilityFile },
+    // A later alias is not an import binding.
+    { code: 'import * as jose from "jose"; const read = jose.decodeJwt;', filename: capabilityFile },
+    // `no-unverified-jwt` reports these; a finding is not reported twice.
+    { code: 'import { decodeJwt } from "jose"; decodeJwt(token);', filename: capabilityFile },
+    { code: 'import { decode as read } from "hono/jwt"; read(token);', filename: capabilityFile },
+    { code: 'import jwt from "jsonwebtoken"; jwt.decode(token);', filename: capabilityFile },
+  ],
+  invalid: [
+    'import { jwtDecode as decode } from "jwt-decode"; decode(token);',
+    'import jwt_decode from "jwt-decode"; jwt_decode(token);',
+    'import { decodeJwt as read } from "jose"; read(token);',
+    'import JWT from "jsonwebtoken"; JWT.decode(token);',
+    'import * as tokens from "jsonwebtoken"; tokens.decode(token);',
+  ].map((code) => ({ code, filename: capabilityFile, errors: [{ messageId: "decodeWithoutVerify" as const }] })),
+});
 
 tester.run("no-unverified-jwt", noUnverifiedJwt, {
   valid: [

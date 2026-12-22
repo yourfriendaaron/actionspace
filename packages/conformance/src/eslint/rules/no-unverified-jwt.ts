@@ -4,6 +4,12 @@
  * row naming a forged subject (`SEC-15`). A named import of `decode` from a
  * token library is the same read, whatever local name it is given.
  *
+ * `no-unverified-jwt-renamed` reads the same decoders, under an id of its own
+ * (`WF-19a`), where the import gives them another local name: a decoder
+ * imported `as`, the default of `jwt-decode`, and `decode` on a default or
+ * namespace import of a token library. Bindings an import makes, and no alias
+ * made after it. `jose` has no `decode` of a token: its base64url module does.
+ *
  * Not caught: a verifier checking the wrong thing, a decode in an innocently
  * named helper, a `decode` imported from a module that is not a token library
  * (`TextDecoder#decode` included), a variable callee, a decode more than one
@@ -11,7 +17,7 @@
  * use it to select a key.
  */
 
-import type { TSESTree } from "@typescript-eslint/utils";
+import { ASTUtils, type TSESTree } from "@typescript-eslint/utils";
 import { createRule } from "../create-rule.js";
 import { childrenOf, memberOf, nameOf } from "../ast.js";
 import { namesPackage } from "../app-code.js";
@@ -21,12 +27,15 @@ import { cite } from "../../cite.js";
 type Options = [{ decoders: string[]; objects: string[] }];
 type MessageIds = "decodeWithoutVerify" | "handRolledDecode";
 
-export default createRule<Options, MessageIds>({
-  name: "no-unverified-jwt",
+/** Which spelling a rule reads: the names a decoder is known by, or the local name an import gives it. */
+type Scope = "named" | "renamed";
+
+const unverifiedJwt = (name: string, scope: Scope, description: string) => createRule<Options, MessageIds>({
+  name,
   meta: {
     type: "problem",
     docs: {
-      description: "No JWT decode path that skips verification.",
+      description,
       enforces: ["SEC-02"],
     },
     messages: {
@@ -127,6 +136,40 @@ export default createRule<Options, MessageIds>({
       return argument.type === "Identifier" && decoded.has(variableOf(argument));
     };
 
+    if (scope === "renamed") {
+      const report = (node: TSESTree.Node, name: string): void =>
+        context.report({ node, messageId: "decodeWithoutVerify", data: { name } });
+      return {
+        ImportDeclaration(node: TSESTree.ImportDeclaration) {
+          if (node.importKind === "type" || !namesPackage(TOKEN_LIBRARIES, node.source.value)) return;
+          for (const specifier of node.specifiers) {
+            const local = specifier.local.name;
+            if (options.decoders.includes(local)) continue;
+            if (specifier.type === "ImportNamespaceSpecifier") continue;
+            if (specifier.type === "ImportSpecifier" && specifier.importKind === "type") continue;
+            const imported =
+              specifier.type === "ImportDefaultSpecifier" ? "default"
+              : specifier.imported.type === "Identifier" ? specifier.imported.name
+              : specifier.imported.value;
+            if (options.decoders.includes(imported) || (imported === "default" && node.source.value === "jwt-decode")) report(specifier, local);
+          }
+        },
+        CallExpression(node: TSESTree.CallExpression) {
+          if (memberOf(node.callee) !== "decode" || node.callee.type !== "MemberExpression") return;
+          const object = node.callee.object;
+          if (object.type !== "Identifier" || options.objects.includes(object.name)) return;
+          const def = ASTUtils.findVariable(context.sourceCode.getScope(object), object.name)?.defs[0];
+          if (def?.type !== "ImportBinding" || def.parent.type !== "ImportDeclaration") return;
+          const whole =
+            def.node.type === "ImportDefaultSpecifier" ||
+            def.node.type === "ImportNamespaceSpecifier" ||
+            (def.node.type === "ImportSpecifier" && def.node.imported.type === "Identifier" && def.node.imported.name === "default");
+          const source = def.parent.source.value;
+          if (whole && namesPackage(TOKEN_LIBRARIES, source) && !namesPackage(["jose"], source)) report(node, `${object.name}.decode`);
+        },
+      };
+    }
+
     return {
       ImportDeclaration(node: TSESTree.ImportDeclaration) {
         if (node.importKind === "type") return;
@@ -154,3 +197,11 @@ export default createRule<Options, MessageIds>({
     };
   },
 });
+
+export default unverifiedJwt("no-unverified-jwt", "named", "No JWT decode path that skips verification.");
+
+export const renamedUnverifiedJwt = unverifiedJwt(
+  "no-unverified-jwt-renamed",
+  "renamed",
+  "No JWT decode that skips verification under a local name its import gives it.",
+);
