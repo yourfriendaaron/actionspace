@@ -184,6 +184,20 @@ describe("payees and deliveries are a person's (SEC-34)", () => {
     expect(verdict.report).toMatch(/writes funding\.purchase_delivery, the record a payout's amount is read from/);
   });
 
+  it("reads what a write touches as define() and the registry do: a payee's or a delivery's is refused, any other's is not", () => {
+    const touching = (type: string) => (row: Row) => {
+      row.name = "book_shipment";
+      row.resource_type = "funding.shipment";
+      row.touches = [type];
+      delete row.agent_reachable;
+    };
+    const verdictOf = (type: string) => check(edited("record_purchase_delivery", touching(type)));
+    expect(verdictOf("funding.purchase_delivery").findings.map((f) => [f.subject, f.rules])).toEqual([["book_shipment", ["SEC-34"]]]);
+    expect(verdictOf("funding.purchase_delivery").report).toMatch(/book_shipment writes funding\.purchase_delivery, the record a payout's amount is read from/);
+    expect(verdictOf("funding.payee").report).toMatch(/book_shipment writes a payee, and a cloud agent can reach it/);
+    expect(verdictOf("funding.pallet").findings).toEqual([]);
+  });
+
   it("reads a removal as define() and the registry do: a payee's is refused, a delivery's is not", () => {
     const removal = { side_effects: ["destructive"], reversal: { none: true, reason: "an erasure" }, concurrency: { none: true, reason: "an erasure takes the last version" }, agent_reachable: undefined, surfaces: undefined } as unknown as Partial<Capability>;
     expect(defineAlone(personWrite("remove_supplier_payee", "funding.payee", removal))).toThrow(/declares agent_reachable: false \(SEC-34\)/);

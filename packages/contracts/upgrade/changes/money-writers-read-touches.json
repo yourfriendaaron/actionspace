@@ -1,0 +1,8 @@
+{
+  "steps": [
+    {
+      "when": "a write capability a cloud agent can reach lists a <domain>.payee type in its touches, or lists there the record type a payout's payable names",
+      "do": "Declare agent_reachable: false on it, so a person makes that write (SEC-34). Until then define() refuses a write that touches a payee, assertReferencesResolve() refuses one that touches a payout's payable record, so the app does not boot, and moneyMovementCheck reports both. If the cloud agent needs the rest of that write, split the payee or payable change into its own capability and declare agent_reachable: false on that one."
+    }
+  ]
+}

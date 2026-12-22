@@ -40,6 +40,8 @@ export interface MoneySnapshotRow {
   readonly name: string;
   readonly side_effects: readonly string[];
   readonly resource_type: string;
+  /** The further types a write changes (`CAP-29`). */
+  readonly touches?: readonly string[];
   readonly idempotency?: string | null;
   readonly concurrency?: Readonly<Record<string, unknown>> | null;
   readonly reversal?: Readonly<Record<string, unknown>> | null;
@@ -144,9 +146,11 @@ export function checkMoneyMovement(args: { readonly snapshot: readonly MoneySnap
     if (row.money_movement !== undefined || row.agent_reachable === false) continue;
     // A payee is refused on any write, a removal included, as `define()` refuses it; a delivery on a write, as the registry reads its writers.
     const writes = row.side_effects.includes("write");
-    const payee = row.resource_type.endsWith(".payee") && (writes || row.side_effects.includes("destructive"));
-    if (!payee && !(deliveries.has(row.resource_type) && writes)) continue;
-    const what = payee ? (writes ? "writes a payee" : "removes a payee") : `writes ${row.resource_type}, the record a payout's amount is read from`;
+    const types = [row.resource_type, ...(row.touches ?? [])];
+    const delivery = types.find((type) => deliveries.has(type));
+    const payee = types.some((type) => type.endsWith(".payee")) && (writes || row.side_effects.includes("destructive"));
+    if (!payee && !(delivery !== undefined && writes)) continue;
+    const what = payee ? (writes ? "writes a payee" : "removes a payee") : `writes ${String(delivery)}, the record a payout's amount is read from`;
     findings.push({
       subject: row.name,
       rules: ["SEC-34"],
@@ -164,6 +168,6 @@ export const moneyMovementCheck: Check = {
   name: "checkMoneyMovement",
   enforces: ["CAP-34", "CAP-34a", "CAP-34e", "SEC-34"],
   description:
-    "A money_movement capability in the snapshot declares its direction (in, out, refund), rail (card_link, bank) and every payable record path, beside idempotency \"key\", concurrency { expected_version }, confirmation and a mandate_policy; its input is id-typed fields, expected_version and, on refund alone, an optional positive integer amount_minor; an in names a refund money capability as its reversal and an out declares reversal { none: true, reason }; a capability that declares no money_movement itself and writes or removes a payee, or writes an out's payable record, declares agent_reachable: false (packages/conformance/test/money-movement.test.ts).",
+    "A money_movement capability in the snapshot declares its direction (in, out, refund), rail (card_link, bank) and every payable record path, beside idempotency \"key\", concurrency { expected_version }, confirmation and a mandate_policy; its input is id-typed fields, expected_version and, on refund alone, an optional positive integer amount_minor; an in names a refund money capability as its reversal and an out declares reversal { none: true, reason }; a capability that declares no money_movement itself and writes or removes a payee, or writes an out's payable record, as its own resource_type or one it touches, declares agent_reachable: false (packages/conformance/test/money-movement.test.ts).",
   run: (app) => (app.rows === undefined ? [] : [...undescribedRows(app, "CAP-34"), ...checkMoneyMovement({ snapshot: describedRows(app.rows) as unknown as MoneySnapshotRow[] }).findings]),
 };
