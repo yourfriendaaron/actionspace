@@ -9,7 +9,7 @@
  * the round's timeout (`ARCH-21b`); the retry and backoff are the agent
  * task's, between rounds.
  */
-import { modelRoundCeilingMicro, ModelCallFailed, reportedMicroUnits } from "@yourfriendaaron/capability";
+import { Conflict, modelRoundCeilingMicro, ModelCallFailed, reportedMicroUnits } from "@yourfriendaaron/capability";
 import type {
   ExecutionProfile,
   HandoffRecord,
@@ -19,6 +19,7 @@ import type {
   ModelRoundReserve,
   ModelSpendLedger,
   ReportedSpend,
+  ReserveVerdict,
 } from "@yourfriendaaron/capability";
 import type { Tracer } from "@opentelemetry/api";
 import { CLOSING_ROUND_NOTE } from "./bound-reply.js";
@@ -96,6 +97,14 @@ export function nativeExecutionProfile(args: {
     storage: [args.database],
     retention_days: args.retention_days,
   };
+}
+
+/** The ledger's `Conflict` code for a reserve whose operation already settled. */
+const OPERATION_SETTLED = "operation_settled";
+
+/** Whether the ledger refused a reserve because its operation settled. `Conflict` carries its code as the head of `detail`, before the colon. */
+function isSettledOperation(err: unknown): boolean {
+  return err instanceof Conflict && err.detail.split(":", 1)[0] === OPERATION_SETTLED;
 }
 
 /** A closed check of the model's reply: anything else is a failed round, never a guess. */
@@ -194,7 +203,16 @@ export function createNativeHarness(options: NativeHarnessOptions): Harness {
         task_id: spec.task_id,
       };
       // KernelUnreachable propagates: the activity retries, on the same operation id.
-      const verdict = await options.ledger.reserve(round);
+      let verdict: ReserveVerdict;
+      try {
+        verdict = await options.ledger.reserve(round);
+      } catch (err) {
+        if (!isSettledOperation(err)) throw err;
+        // An earlier run of this activity settled the attempt and died before its turn was kept. The spend stays
+        // booked, its reply is gone, and this operation id never reserves again: the next attempt books a new one.
+        options.logger.internal("agent_model_call_failed", { ...ids, round: args.round, attempt: args.attempt, error_name: OPERATION_SETTLED });
+        return { kind: "model_failed" };
+      }
       if (!verdict.ok) {
         options.logger.internal("agent_model_budget_refused", ids);
         return { kind: "budget_refused" };

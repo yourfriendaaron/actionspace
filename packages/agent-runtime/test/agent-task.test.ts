@@ -12,6 +12,7 @@ import type { WorkflowBundle } from "@temporalio/worker";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { Client, Connection } from "@temporalio/client";
 import { tsToMs } from "@temporalio/common";
+import { Conflict, KernelUnreachable } from "@yourfriendaaron/capability";
 import {
   AGENT_RUNTIME_NAMES,
   createTemporalTaskStarter,
@@ -117,6 +118,85 @@ describe("an agent task on the time-skipping server", () => {
     expect(second.history.filter((h) => h.kind === "trigger")).toHaveLength(2);
     expect(second.history.at(-1)).toMatchObject({ kind: "woke", by: "trigger" });
     expect(app.effects.notes).toHaveLength(1);
+  }, 60_000);
+
+  /** Runs one task on `app`'s activities and gives its end, or `running` once `patience` of simulated time passed. */
+  const endWithin = async (app: ReturnType<typeof appFixture>, limits: Partial<AgentTaskSpec["limits"]>, patience: string, during?: (task_id: string) => Promise<unknown>) => {
+    const taskQueue = freshQueue();
+    const worker = await startWorker({ env, taskQueue, workflowBundle: current, activities: app.activities });
+    const base = taskSpec();
+    const handle = await start({ ...base, limits: { ...base.limits, ...limits } }, taskQueue);
+    await during?.(base.task_id);
+    await env.sleep(patience as never);
+    const running = (await handle.describe()).status.name === "RUNNING";
+    if (running) await handle.terminate();
+    const end = running ? "running" : await handle.result();
+    await worker.stop();
+    return end;
+  };
+
+  // Catches: a repeat of a settled round's operation id retried to no end, though its spend is booked and its reply is gone.
+  it.each<[string, (app: ReturnType<typeof appFixture>, once: () => boolean) => void]>([
+    [
+      "the task store drops the write after it",
+      (app, once) => {
+        const appendStep = app.store.appendStep.bind(app.store);
+        app.store.appendStep = async (args) => {
+          if (once()) throw new Error("The task store dropped the connection.");
+          return appendStep(args);
+        };
+      },
+    ],
+    [
+      "the ledger's answer to the settle is lost",
+      (app, once) => {
+        const settle = app.authority.ledger.settle.bind(app.authority.ledger);
+        app.authority.ledger.settle = async (args) => {
+          await settle(args);
+          if (once()) throw new KernelUnreachable("model_spend");
+        };
+      },
+    ],
+  ])("books a new operation for its round when %s, and keeps the settled spend", async (_when, fail) => {
+    const paid = { output: { finish: "Grant watched." }, spend: { currency: "USD", amount: "0.01" } };
+    const app = appFixture({ model: Object.assign(async () => paid, { calls: [] }) as never });
+    let failures = 1;
+    fail(app, () => failures-- > 0);
+    expect(await endWithin(app, { wall_clock_seconds: 600 }, "1 hour")).toMatchObject({ kind: "completed" });
+    expect(app.authority.ledger.reservations().map((r) => [r.operation_id.split(":round:")[1], r.state, r.settled_micro])).toEqual([
+      ["1:0", "settled", 10_000],
+      ["1:1", "settled", 10_000],
+    ]);
+  }, 60_000);
+
+  it.each([
+    ["the kernel never answers", new KernelUnreachable("model_spend")],
+    // Another payload under one id is no settled round: it is thrown, never booked again as a new attempt.
+    ["the ledger refuses its operation as reused", new Conflict("operation_reused", "this operation id was reserved with another payload")],
+  ])("hands off at its wall-clock limit when %s", async (_when, refusal) => {
+    const app = appFixture({ rounds: [{ output: { finish: "Grant watched." } }] });
+    app.authority.ledger.reserve = async () => {
+      throw refusal;
+    };
+    expect(await endWithin(app, { wall_clock_seconds: 600 }, "1 hour")).toMatchObject({ kind: "handed_off", reason: "wall_clock_limit" });
+  }, 60_000);
+
+  it.each([
+    ["stop", AGENT_RUNTIME_NAMES.signal_stop, "stopped"],
+    ["take-over", AGENT_RUNTIME_NAMES.signal_take_over, "taken_over"],
+  ])("ends on a person's %s while a model round is being retried", async (_what, signal, kind) => {
+    const app = appFixture({ rounds: [{ output: { finish: "Grant watched." } }] });
+    let failed: () => void = () => undefined;
+    const failing = new Promise<void>((resolve) => (failed = resolve));
+    app.authority.ledger.reserve = async () => {
+      failed();
+      throw new KernelUnreachable("model_spend");
+    };
+    const end = await endWithin(app, { wall_clock_seconds: 30 * DAY }, "1 hour", async (task_id) => {
+      await failing;
+      await env.client.workflow.getHandle(task_id).signal(signal, { by_sub: REQUESTER_SUB });
+    });
+    expect(end).toMatchObject({ kind, by_sub: REQUESTER_SUB });
   }, 60_000);
 
   it("runs an act once when its activity is retried after the capability committed", async () => {

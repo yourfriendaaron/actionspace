@@ -18,7 +18,7 @@
  * goes behind `patched()` and passes the replay check over the committed
  * histories (`test/histories/`) before it lands (`ARCH-21c`).
  */
-import { ParentClosePolicy, condition, defineSignal, patched, proxyActivities, setHandler, startChild } from "@temporalio/workflow";
+import { CancellationScope, ParentClosePolicy, condition, defineSignal, isCancellation, patched, proxyActivities, setHandler, startChild } from "@temporalio/workflow";
 import type { HandoffRecord } from "@yourfriendaaron/capability";
 import type { AgentTaskActivities } from "./activities.js";
 import { boundReply, whatRemains, whatWasDone, whyStopped } from "./bound-reply.js";
@@ -80,6 +80,20 @@ export const CLOSING_ROUND_PATCH = "as-btur.5-closing-round";
  * task recorded before it keeps slice-1 entries for its whole life.
  */
 export const TRANSCRIPT_STORE_PATCH = "transcript-store-v1";
+
+/**
+ * `patched()` id of the bounded model round: a round's retries end at the
+ * task's deadline, and a stop or take-over does not wait for them. It is read
+ * once, after the task's start.
+ */
+export const BOUNDED_ROUND_PATCH = "bounded-model-round-v1";
+
+/** One run of an activity, and its retries, which only a caller's own bound ends. */
+const ACTIVITY_RUN_MS = 120_000;
+const ACTIVITY_OPTIONS = {
+  startToCloseTimeout: ACTIVITY_RUN_MS,
+  retry: { initialInterval: "1 second", backoffCoefficient: 2, maximumInterval: "1 minute" },
+} as const;
 
 /**
  * An app's own steps around the loop. Each runs inside the workflow, so it
@@ -174,14 +188,11 @@ type RoundCall = { readonly name: string; readonly call?: ToolCall };
 
 export function makeAgentTask(extensions: AgentTaskExtensions = {}, options: AgentTaskOptions = {}) {
   return async function agentTask(spec: AgentTaskSpec): Promise<TaskEnd> {
-    const acts = proxyActivities<AgentTaskActivities>({
-      startToCloseTimeout: "2 minutes",
-      retry: { initialInterval: "1 second", backoffCoefficient: 2, maximumInterval: "1 minute" },
-    });
+    const acts = proxyActivities<AgentTaskActivities>(ACTIVITY_OPTIONS);
     // An act's own refusals come back as results; what it throws is retried, then bounded.
     const actWithLimit = proxyActivities<AgentTaskActivities>({
-      startToCloseTimeout: "2 minutes",
-      retry: { initialInterval: "1 second", backoffCoefficient: 2, maximumInterval: "1 minute", maximumAttempts: 8 },
+      ...ACTIVITY_OPTIONS,
+      retry: { ...ACTIVITY_OPTIONS.retry, maximumAttempts: 8 },
     }).act;
 
     const startedAt = Date.now();
@@ -241,6 +252,30 @@ export function makeAgentTask(extensions: AgentTaskExtensions = {}, options: Age
     takeTriggers();
     // `ARCH-21c`: from here the task's turns and tool results are transcript rows, and its history holds their ids.
     const records = (options.recordsTranscript ?? (() => patched(TRANSCRIPT_STORE_PATCH)))();
+    // Read once, as the transcript's is: a task recorded before the patch retries a round without a bound for its whole life.
+    const boundsRound = patched(BOUNDED_ROUND_PATCH);
+    /**
+     * One model round held to the task's own limits: its retries end at the
+     * deadline, and a person's stop or take-over ends the wait for it at once.
+     * A run already on a worker finishes there, and the ledger books its spend.
+     */
+    const boundedRound = (request: Parameters<AgentTaskActivities["modelRound"]>[0]) =>
+      CancellationScope.cancellable(async () => {
+        const { modelRound } = proxyActivities<AgentTaskActivities>({
+          ...ACTIVITY_OPTIONS,
+          // A round begun before the deadline still gets one whole run.
+          scheduleToCloseTimeout: Math.max(deadline - Date.now(), ACTIVITY_RUN_MS),
+        });
+        try {
+          return await Promise.race([modelRound(request), condition(() => control() !== undefined).then(() => "interrupted" as const)]);
+        } catch (err) {
+          // The workflow itself was cancelled: that is not this round's failure.
+          if (isCancellation(err)) throw err;
+          return "out_of_time" as const;
+        } finally {
+          CancellationScope.current().cancel();
+        }
+      });
     // `MCP-32`: each tool's list sets, followed across its reads; an act over a set not read whole is refused.
     const listSets = new ListSets();
     /** A tool result into the history: by its row's id once recorded, whole before the patch. */
@@ -277,7 +312,7 @@ export function makeAgentTask(extensions: AgentTaskExtensions = {}, options: Age
       let offered: string[] = [];
       for (let attempt = 0; ; attempt += 1) {
         step += 1;
-        ({ outcome, offered } = await acts.modelRound({
+        const request = {
           spec,
           round,
           attempt,
@@ -285,7 +320,14 @@ export function makeAgentTask(extensions: AgentTaskExtensions = {}, options: Age
           history,
           ...(records ? { record: true as const } : {}),
           ...(closing ? { closing: true as const } : {}),
-        }));
+        };
+        if (!boundsRound) ({ outcome, offered } = await acts.modelRound(request));
+        else {
+          const answer = await boundedRound(request);
+          if (answer === "interrupted") break;
+          if (answer === "out_of_time") return handOff("wall_clock_limit");
+          ({ outcome, offered } = answer);
+        }
         if (outcome.kind !== "model_failed") break;
         if (attempt + 1 >= spec.model_backoff.max_attempts) break;
         const delay = Math.min(spec.model_backoff.initial_seconds * 2 ** attempt, spec.model_backoff.max_seconds) * 1000;
