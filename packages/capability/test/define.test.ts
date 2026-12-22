@@ -497,7 +497,7 @@ describe("define: CAP-24, lifecycle and replacement", () => {
       for (const cap of [collectContribution(), refundContribution(), paySupplier(), personWrite("record_purchase_delivery", "funding.purchase_delivery", delivery)]) r.define(cap);
       return r;
     };
-    expect(() => payouts({ agent_reachable: undefined } as Partial<Capability>).assertReferencesResolve()).toThrow(
+    expect(() => payouts({ agent_reachable: undefined } as unknown as Partial<Capability>).assertReferencesResolve()).toThrow(
       /record_purchase_delivery writes funding\.purchase_delivery, the record a payout's amount is read from.*\(SEC-34\)/,
     );
     expect(() => payouts({}).assertReferencesResolve()).not.toThrow();
