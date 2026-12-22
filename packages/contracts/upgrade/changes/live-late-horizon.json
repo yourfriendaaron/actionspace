@@ -1,0 +1,8 @@
+{
+  "steps": [
+    {
+      "when": "an app under LiveProvider",
+      "do": "Nothing to change: a page opened in a hidden tab, or whose first change read failed, reads its mounted screens once more when that read first answers, so a change made meanwhile is shown. A page whose first change read answers as it opens still reads each screen once."
+    }
+  ]
+}

@@ -380,6 +380,52 @@ describe("the change read", () => {
     client.stop();
   });
 
+  // Catches a write between the screens' first reads and a horizon taken late, which no cursor reports.
+  it.each(["the page opened hidden", "the first read failed", "the start read was refused until a role was granted"] as const)("reads the watched screens again when %s", async (why) => {
+    const queries = [query(["billing.invoices"]), query(["work.projects"], false)];
+    const queryClient = fakeQueryClient(queries);
+    const server = changeServer("10");
+    const documentTarget = new FakeTarget();
+    let visible = why !== "the page opened hidden";
+    let answers = why === "the page opened hidden";
+    const client = createLiveClient({
+      queryClient: queryClient.client,
+      fetch: async (input, init) => (answers ? server.fetch(input, init) : new Response(null, { status: why === "the first read failed" ? 503 : 403 })),
+      build: BUILD,
+      compat: COMPAT,
+      resourceTypes: ["billing.invoices", "work.projects"],
+      storage: memoryStorage(),
+      random: () => 0,
+      isVisible: () => visible,
+      documentTarget,
+      windowTarget: new FakeTarget(),
+    });
+    client.start();
+    await settle();
+    server.commit("billing.invoices");
+    visible = true;
+    answers = true;
+    documentTarget.dispatch("visibilitychange");
+    await vi.advanceTimersByTimeAsync(LIVE_REFUSED_RETRY_MS + LIVE_POLL_MS);
+    await settle();
+    expect(queryClient.invalidated.map((one) => one.queryKey)).toEqual([["billing.invoices"]]);
+    client.stop();
+  });
+
+  // Catches a page that opens as it should reading every screen twice, StrictMode's second start included.
+  it("reads nothing again when the horizon answers as the page opens, after a start undone at once too", async () => {
+    const parts = setup({ initialCursor: null, queries: [query(["billing.invoices"])], replies: [{ body: { cursor: "11", changed: [] } }] });
+    parts.client.start();
+    parts.client.stop();
+    parts.client.start();
+    await settle();
+    await vi.advanceTimersByTimeAsync(LIVE_POLL_MS);
+    await settle();
+    parts.client.stop();
+    expect(parts.fetcher.calls.at(-1)?.url).toContain("cursor=11");
+    expect(parts.queryClient.invalidated).toEqual([]);
+  });
+
   // Catches a burst of writes costing a refetch per write (DSN-18): 5,000 marks of one type are one refetch per poll.
   it("refetches a type once per poll however many of its writes land between two reads", async () => {
     const queries = [query(["billing.invoices"]), query(["billing.invoices", "1"]), query(["work.projects"])];

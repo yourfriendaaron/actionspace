@@ -11,7 +11,10 @@
  * - The change read polls through `pollWhenVisible` (`DSN-20`): every
  *   `LIVE_POLL_MS` plus jitter while the page is visible, at once on becoming
  *   visible, on regaining network and after one of its own mutations, and
- *   nothing while hidden. A failed read (a 5xx, a 429, an expired session, a
+ *   nothing while hidden. The first read takes the server's horizon and
+ *   reports nothing; one that could not answer when the page opened (it was
+ *   hidden, or the read failed) reads the mounted screens again, whose
+ *   answers may be older than it. A failed read (a 5xx, a 429, an expired session, a
  *   timeout) backs off with full jitter and waits out the answer's
  *   `Retry-After`, both capped at five minutes.
  * - A build reload waits while a write is in flight (a non-GET through its
@@ -415,6 +418,11 @@ export function createLiveClient(options: LiveClientOptions): LiveClient {
   // The signal of the horizon read in flight; a read asked for meanwhile runs once it ends.
   let horizonSignal: AbortSignal | undefined;
   let followUp = false;
+  // Whether this start's first horizon read could not answer at once (a hidden page, a failure, a refusal that lapsed):
+  // the screens have read since, so a change before the horizon is reported by no cursor.
+  let horizonLate = false;
+  // Counts the starts, so a read an earlier start left behind says nothing about this one's horizon.
+  let starts = 0;
   const readTimeoutMs = deadlineMs("readTimeoutMs", options.readTimeoutMs);
   // A refused start read falls back to the watched types; a refusal there
   // waits for the watched set to change. Either refusal lapses after
@@ -600,10 +608,12 @@ export function createLiveClient(options: LiveClientOptions): LiveClient {
       }
       const body = readChangeSet(await response.json());
       if (body === undefined || signal.aborted) return { kind: "failed" };
+      // A late horizon reports nothing that changed before it, so what the screens show is read again.
+      const unreported = cursor === undefined && horizonLate;
       cursor = body.cursor;
+      invalidate(unreported ? watched : body.changed.filter((type) => watched.includes(type)));
       // The session answers after all: a Sign out the browser never sent, or one signed in again.
       readBlanked();
-      invalidate(body.changed.filter((type) => watched.includes(type)));
       return { kind: "ok" };
     } catch {
       // A failed read backs off and is retried by the poll; it is never shown (`DSN-15`).
@@ -680,9 +690,11 @@ export function createLiveClient(options: LiveClientOptions): LiveClient {
     const watched = watchTypes();
     if (cursor !== undefined) return watched.length === 0 ? { ok: true } : pollResult(await readOnce(watched, watched, signal));
     horizonSignal = signal;
+    const mine = starts;
     try {
       return await takeHorizon(watched, signal);
     } finally {
+      if (cursor === undefined && mine === starts) horizonLate = true;
       if (horizonSignal === signal) {
         horizonSignal = undefined;
         // A hidden or stopped page drops the read asked for meanwhile.
@@ -866,6 +878,8 @@ export function createLiveClient(options: LiveClientOptions): LiveClient {
   function start(): void {
     if (started) return;
     started = true;
+    starts += 1;
+    horizonLate = !isVisible();
     lastPath = pagePath();
     listen(documentTarget, "keydown", onActivity, { passive: true });
     listen(documentTarget, "pointerdown", onActivity, { passive: true });
