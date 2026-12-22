@@ -7,9 +7,9 @@
  * app's `src/`.
  *
  * A composition root wires an outbox where an identifier, a string key, the
- * path of a module it imports or the table of an `INSERT` names one. The word
- * in any other string is text: a bare table name handed to a helper
- * (`stageTo("audit_outbox")`) is not read as wiring.
+ * path of a module it imports, the table of an `INSERT` or a string that is a
+ * table's name and nothing else (`stageTo("crm.audit_outbox")`) names one. The
+ * word in any other string is text.
  *
  * The walk follows a name the job references to its declaration, through
  * relative imports, `export … from`, and named or namespace imports of a
@@ -257,9 +257,11 @@ function isNameSlot(node: ts.Identifier): boolean {
 }
 
 const OUTBOX = /outbox/i;
+/** A string that is one name, qualified or not: a table handed to a helper. */
+const OUTBOX_TABLE = /^(?:[\w$]+\.)?[\w$]*outbox[\w$]*$/i;
 const INSERT_OUTBOX = /\bINSERT\s+INTO\s+\S*outbox/i;
 
-/** Whether `source` names an outbox in code: a name, a string key, a module path or an `INSERT`'s table, never prose. */
+/** Whether `source` names an outbox in code: a name, a string key, a module path, an `INSERT`'s table or a table's name alone, never prose. */
 function wiresOutbox(source: ts.SourceFile): boolean {
   const names = (node: ts.StringLiteralLike): boolean => {
     const { parent } = node;
@@ -273,7 +275,7 @@ function wiresOutbox(source: ts.SourceFile): boolean {
   };
   const visit = (node: ts.Node): boolean => {
     if (ts.isIdentifier(node) && OUTBOX.test(node.text)) return true;
-    if (ts.isStringLiteralLike(node)) return INSERT_OUTBOX.test(node.text) || (OUTBOX.test(node.text) && names(node));
+    if (ts.isStringLiteralLike(node)) return INSERT_OUTBOX.test(node.text) || OUTBOX_TABLE.test(node.text) || (OUTBOX.test(node.text) && names(node));
     if (ts.isTemplateExpression(node) && INSERT_OUTBOX.test(node.getText(source).replace(/\$\{[^}]*\}/g, "_"))) return true;
     return ts.forEachChild(node, visit) ?? false;
   };

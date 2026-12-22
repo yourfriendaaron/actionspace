@@ -97,6 +97,8 @@ describe("checkAuditDrain", () => {
       'export { staging } from "./audit-outbox.js";',
       'const { staging } = await import("./audit-outbox.js");',
       'const { staging } = require("./audit-outbox.js");',
+      'createInvoker(stageTo("audit_outbox"));',
+      'createInvoker(stageTo("crm.audit_outbox"));',
       'const stage = (tx, row) => tx.query("INSERT INTO crm.audit_outbox (envelope) VALUES ($1)", [row]);',
       "const stage = (tx, row) => tx.query(`INSERT INTO ${schema}.audit_outbox (envelope) VALUES ($1)`, [row]);",
     ]) {
