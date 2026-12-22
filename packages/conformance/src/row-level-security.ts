@@ -34,6 +34,9 @@
  * names a table the migrations put under row-level security is refused under
  * `DATA-21`: it holds a copy of those rows no policy binds.
  *
+ * Left to `checkRowLevelSecurityReach`: a view with its owner's rights, a
+ * table `CREATE TABLE ... AS` fills, and `BYPASSRLS` reached by `SET ROLE`.
+ *
  * A snapshot that declares no visibility owes nothing more. Not judged: whether a
  * policy reads the transaction-local principal, agrees with the descriptor's
  * relations or indexes what it joins; any other expression that is always

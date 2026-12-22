@@ -302,6 +302,13 @@ const FAILING: Record<string, () => string[] | Promise<string[]>> = {
         migrations: [{ file: "0000.sql", sql: "CREATE TABLE b.notes (id int PRIMARY KEY);" }],
       })
       .findings.map((finding) => finding.message),
+  checkRowLevelSecurityReach: () =>
+    pack
+      .checkRowLevelSecurityReach({
+        roleSplit: { file: "role-split.sql", sql: "CREATE ROLE job BYPASSRLS; GRANT SELECT ON b.notes TO job; GRANT SELECT ON b.recent TO app_runtime; GRANT job TO app_runtime WITH INHERIT FALSE;" },
+        migrations: [{ file: "0000.sql", sql: "CREATE TABLE b.notes (id int PRIMARY KEY); ALTER TABLE b.notes ENABLE ROW LEVEL SECURITY; CREATE VIEW b.recent AS SELECT id FROM b.notes;" }],
+      })
+      .findings.map((finding) => finding.message),
   checkLocalOnlyGuardCalled: () =>
     checkLocalOnlyGuardCalled({
       files: new Map([

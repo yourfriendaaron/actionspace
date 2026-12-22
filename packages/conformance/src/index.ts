@@ -159,6 +159,13 @@ export type {
 } from "./grant-sufficiency.js";
 export { checkRoleSplitReach } from "./role-split-reach.js";
 export type { RoleSplitReachFinding, RoleSplitReachFindingKind, RoleSplitReachVerdict } from "./role-split-reach.js";
+export { checkRowLevelSecurityReach } from "./row-level-security-reach.js";
+export type {
+  RowLevelSecurityReachFinding,
+  RowLevelSecurityReachFindingKind,
+  RowLevelSecurityReachInput,
+  RowLevelSecurityReachVerdict,
+} from "./row-level-security-reach.js";
 export { ROLE_SPLIT_FILE, checkRoleSplit, readSql, registryDomains } from "./role-split.js";
 export type {
   RoleSplitFinding,
