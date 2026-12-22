@@ -1,0 +1,13 @@
+{
+  "traps": [
+    {
+      "what": "A Calendar event nothing answers (no href, onEventSelect, eventPanel or onEventChange) is drawn as role=\"note\", still in the tab order so its hint shows on focus: it was a button that did nothing. A test that finds such an event with getByRole(\"button\") finds it by its text or as a note."
+    },
+    {
+      "what": "A Calendar given no now turns to the new day within a minute of the team's midnight, and reads the clock again on each move: Today went back to the day the page was opened, and so did its mark and shadePast. The dates shown do not move on their own. A test under fake timers that runs every pending timer meets a one-minute interval: advance by a time instead, or pass now."
+    },
+    {
+      "what": "An event's hint takes the pointer, so it can be read and scrolled, and Escape puts it away wherever focus is. A press that lands on the hint puts it away and does not reach the grid beneath."
+    }
+  ]
+}

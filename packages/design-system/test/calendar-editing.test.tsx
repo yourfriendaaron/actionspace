@@ -677,10 +677,18 @@ describe("creating", () => {
   // Catches c bound without onCreate, or creating at a time other than the next hour today and the first working hour on another day.
   it("creates with c: the next hour today, else the first working hour", () => {
     const onCreate = vi.fn();
-    start({ onCreate }, [], { view: "month", day: "2026-11-18" });
+    start({ onCreate, now: new Date("2026-11-18T15:00:00Z") }, [], { view: "month", day: "2026-11-18" });
     frame().shortcuts.find((shortcut) => shortcut.key === "c")?.run();
     // Now is 10:00 in New York.
     expect(onCreate).toHaveBeenLastCalledWith({ start: "2026-11-18T11:00:00-05:00", end: "2026-11-18T12:00:00-05:00", allDay: false });
+    rendered?.unmount();
+
+    // With no `now`, the next hour is the clock's at the press, on a calendar drawn hours before.
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-11-18T20:10:00Z") });
+    start({ onCreate }, [], { view: "month", day: "2026-11-18" });
+    frame().shortcuts.find((shortcut) => shortcut.key === "c")?.run();
+    vi.useRealTimers();
+    expect(onCreate).toHaveBeenLastCalledWith({ start: "2026-11-18T16:00:00-05:00", end: "2026-11-18T17:00:00-05:00", allDay: false });
     rendered?.unmount();
 
     start({ onCreate }, [], { view: "week", day: "2026-11-20" });

@@ -575,7 +575,8 @@ Carbon lacks follows the same split (`DSN-01`).
   Carbon's tag colours. An event's `hint` (or its title) shows at once in a
   tooltip over the event on hover and on keyboard focus, and is said in the
   event's name; the tooltip sits on the side of the event it fits, or the
-  roomier one cut to that room and scrolling, and goes on a resize or when
+  roomier one cut to that room and scrolling. It stays while the pointer rests
+  on it, and goes on Escape wherever focus is, on a resize or when
   the grid draws other dates or events; the calendar sets no native `title`
   on events or on "+N more".
   A piece of an event that began in an earlier week shows "From <day>". Layers
@@ -590,7 +591,9 @@ Carbon lacks follows the same split (`DSN-01`).
   series mark and the app's own content and actions for it. Escape and Close hand
   focus back to the event; a press elsewhere, focus moving on, other dates or
   the event leaving `events` close it. A chip is one link or one button and
-  holds no actions of its own: they live in the popup. An event with no title
+  holds no actions of its own: they live in the popup. An event nothing
+  answers, with no `href`, `onEventSelect`, `eventPanel` or `onEventChange`,
+  is a note that takes focus to show its hint, never a button. An event with no title
   reads "(No title)"; one with no start or end it can read, or a timed one that
   ends before it starts, is left off and reported once through `reportError`.
   The month grid keeps one tab stop, the focused day: arrows, Home, End, Page
@@ -603,7 +606,9 @@ Carbon lacks follows the same split (`DSN-01`).
   shown, and writes out its keys. View, date and selection are controlled
   when their props are given. Every day boundary is the team's: `timeZone`
   (an IANA zone, the `ZoneProvider`'s by default, `DSN-26`) places each event
-  and today. Below 42rem of its own width the month shows a count per day
+  and today. With no `now`, a calendar left open turns to the new day within a
+  minute of the team's midnight: Today, its mark and `shadePast` follow, and
+  the dates shown stay where they are until the reader moves. Below 42rem of its own width the month shows a count per day
   (hidden from assistive tech, which reads the day's label) and lists the
   focused day's events under the grid (`DSN-21`). `empty` words the empty
   state; `loading` on new dates holds the grid's place and, once the wait

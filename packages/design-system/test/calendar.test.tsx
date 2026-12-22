@@ -389,6 +389,45 @@ describe("Calendar states and views", () => {
     }).toThrow(DesignSystemRefusal);
   });
 
+  // Catches a calendar left open that keeps calling yesterday today, sends Today back to it, or moves the dates under the reader.
+  it("turns to the new day at the team's midnight: Today, its mark and the shaded days", () => {
+    vi.useFakeTimers();
+    try {
+      // 23:58 on Monday 30 November in New York.
+      vi.setSystemTime(new Date("2026-12-01T04:58:00Z"));
+      render(calendar({ now: undefined, shadePast: true }));
+      const said = (day: string) => cell(day)?.querySelector("button")?.getAttribute("aria-label");
+      expect(said("2026-11-30")).toBe("Monday, November 30, 2026, no events, today");
+      act(() => {
+        vi.advanceTimersByTime(3 * 60_000);
+      });
+      expect(title()).toBe("November 2026");
+      expect(said("2026-11-30")).toBe("Monday, November 30, 2026, no events");
+      expect(said("2026-12-01")).toBe("Tuesday, December 1, 2026, no events, today");
+      expect(cell("2026-11-30")?.classList.contains("as-ds-calendar__day--past")).toBe(true);
+      act(() => {
+        button("Today")?.click();
+      });
+      expect(title()).toBe("December 2026");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  // Catches a grid drawn on a move that takes its now from the instant the calendar opened: its now line goes back to that hour.
+  it("reads the clock again on each move", () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-11-20T04:59:50Z") });
+    try {
+      render(calendar({ now: undefined }));
+      vi.setSystemTime(new Date("2026-11-20T05:00:10Z"));
+      key("]");
+      key("[");
+      expect(cell("2026-11-20")?.querySelector("button")?.getAttribute("aria-label")).toBe("Friday, November 20, 2026, no events, today");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   // Catches past days drawn like the days to come when the app asked for them shaded, or shaded when it did not.
   it("tints the days before today only when shadePast is asked", () => {
     render(calendar({ shadePast: true }));
@@ -914,6 +953,54 @@ describe("Calendar event faces", () => {
     expect(review?.textContent).toContain(", Wednesday, November 18, 9:00 AM to 12:00 PM, Repeats");
     expect(off?.querySelector(".as-ds-calendar__event-time")).toBeNull();
     expect(off?.textContent).toBe("Offsite, Wednesday, November 18, all day");
+  });
+
+  // Catches an event that says it is a button and does nothing when pressed, and one whose hint only a pointer can then reach.
+  it("draws an event nothing answers as a note, its hint still shown on keyboard focus, and as a button once the app listens", () => {
+    const events: CalendarEvent[] = [
+      { id: "review", title: "Design review", hint: "Bring the mockups", start: "2026-11-18T14:00:00Z", end: "2026-11-18T15:00:00Z" },
+      { id: "plan", title: "Plan", href: "/plans/1", start: "2026-11-19T14:00:00Z", end: "2026-11-19T15:00:00Z" },
+    ];
+    render(calendar({ events }));
+    expect(container.querySelector('.as-ds-calendar__grid [data-event-id="review"][role="button"]')).toBeNull();
+    expect(container.querySelector('.as-ds-calendar__grid a[href="/plans/1"]')).not.toBeNull();
+    const note = container.querySelector('.as-ds-calendar__grid [role="note"][tabindex="0"]') as Control | null;
+    expect(note?.textContent).toContain("Design review");
+    act(() => {
+      note?.focus();
+    });
+    expect(container.querySelector(".as-ds-calendar__hint")?.textContent).toBe("Bring the mockups");
+    act(() => {
+      root?.render(calendar({ events, onEventSelect: () => undefined }));
+    });
+    expect(container.querySelector('.as-ds-calendar__grid [data-event-id="review"][role="button"]')).not.toBeNull();
+    expect(container.querySelector('.as-ds-calendar__grid [role="note"]')).toBeNull();
+  });
+
+  // Catches a hint only moving the pointer can put away, and one that goes as the pointer reaches it to read or scroll (WCAG 1.4.13).
+  it("puts a hovered hint away on Escape wherever focus is, and keeps it under the pointer and as it scrolls", () => {
+    render(calendar({ events: [{ id: "review", title: "Design review", hint: "Bring the mockups", start: "2026-11-18T14:00:00Z", end: "2026-11-18T15:00:00Z" }] }));
+    const hint = (): Element | null => container.querySelector(".as-ds-calendar__hint");
+    const over = (on: Element | null): void => {
+      act(() => {
+        on?.dispatchEvent(new page.PointerEvent("pointerover", { bubbles: true }));
+      });
+    };
+    const review = container.querySelector('.as-ds-calendar__grid [data-event-id="review"]');
+    over(review);
+    over(hint());
+    expect(hint()?.textContent).toBe("Bring the mockups");
+    act(() => {
+      hint()?.closest(".cds--popover-content")?.dispatchEvent(new page.Event("scroll"));
+    });
+    expect(hint()).not.toBeNull();
+    act(() => {
+      document.body.dispatchEvent(new page.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    });
+    expect(hint()).toBeNull();
+    over(review);
+    over(container.querySelector(".as-ds-calendar__title"));
+    expect(hint()).toBeNull();
   });
 
   // Catches a hint left to the browser's own title tooltip, which waits before it shows and never shows on keyboard focus: the calendar shows it at once, on hover and on focus, and leaves no native title behind.

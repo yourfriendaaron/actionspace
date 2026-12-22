@@ -200,6 +200,11 @@ function hintRoom(event: { top: number; bottom: number }, height: number, gap: n
   return { align: height <= top ? "top" : height <= bottom || bottom > top ? "bottom" : "top", top, bottom };
 }
 
+/** Whether `element` is in the hint's bubble. */
+function inHint(element: Drawn | null): boolean {
+  return element !== null && typeof element.closest === "function" && element.closest(".as-ds-calendar__hint-anchor") !== null;
+}
+
 /**
  * An event's hint, shown at once in Carbon's tooltip over the event the
  * pointer rests on or focus is in. The browser's own `title` is not used: its
@@ -251,14 +256,20 @@ function CalendarHint({ showRef }: { showRef: { current: (next: Hinted | null) =
     if (shift !== 0) content.style.translate = `${String(Math.round(shift))}px 0`;
   }, [hinted, align]);
   // The bubble is laid over where its event was drawn: a resize moves the event, so the hint goes until the next hover.
+  // Escape puts it away wherever focus is, without moving the pointer or focus.
   useEffect(() => {
     if (hinted === null) return;
     const hide = (): void => {
       setHinted(null);
     };
+    const onKey = (event: { key: string }): void => {
+      if (event.key === "Escape") hide();
+    };
     page.addEventListener?.("resize", hide);
+    page.document?.addEventListener("keydown", onKey, true);
     return () => {
       page.removeEventListener?.("resize", hide);
+      page.document?.removeEventListener("keydown", onKey, true);
     };
   }, [hinted]);
   if (hinted === null) return null;
@@ -267,7 +278,7 @@ function CalendarHint({ showRef }: { showRef: { current: (next: Hinted | null) =
       ref={(element) => {
         anchorRef.current = element as unknown as HintBox | null;
       }}
-      className="as-ds-calendar__popup-anchor"
+      className="as-ds-calendar__popup-anchor as-ds-calendar__hint-anchor"
       style={{ left: hinted.box.left, top: hinted.box.top, width: hinted.box.width, height: hinted.box.height }}
       // The event's name already says the hint, so a screen reader does not hear it twice.
       aria-hidden="true"
@@ -592,9 +603,25 @@ export function Calendar(props: CalendarProps): ReactNode {
   const announce = useAnnounce();
   const announcePlace = useHeldKeyAnnounce(announce);
 
-  const [nowAtMount] = useState(() => new Date());
-  const now = props.now ?? nowAtMount;
+  // The clock as last read: again on each move, as FullCalendar counts its now line on from the instant each new grid is given, and once the team's date turns.
+  const [clock, setClock] = useState(() => new Date());
+  const [openedAt] = useState(clock);
+  const now = props.now ?? clock;
   const today = teamDate(now, timeZone);
+  const ownClock = props.now === undefined;
+  useEffect(() => {
+    if (!ownClock) return;
+    const turn = (): void => {
+      setClock((read) => (teamDate(read, timeZone) === teamDate(new Date(), timeZone) ? read : new Date()));
+    };
+    // By the minute, as a timer set for midnight comes late on a machine that slept through part of the wait.
+    const timer = globalThis.setInterval(turn, 60_000);
+    page.document?.addEventListener("visibilitychange", turn);
+    return () => {
+      globalThis.clearInterval(timer);
+      page.document?.removeEventListener("visibilitychange", turn);
+    };
+  }, [ownClock, timeZone]);
 
   const wanted = featuresFor(props, repeated);
   const features = useLoadedFeatures(wanted);
@@ -635,7 +662,8 @@ export function Calendar(props: CalendarProps): ReactNode {
   // A view whose feature failed to load is not drawn: the calendar opens as it would without it.
   const view = owner !== undefined && features.failed.has(owner) ? openingView(available, undefined, today, workingHours) : asked;
   const held = !ready(view);
-  const day = props.date ?? ownDate ?? today;
+  // The day it opened on until the reader moves: the date turning never changes the dates under them.
+  const day = props.date ?? ownDate ?? teamDate(props.now ?? openedAt, timeZone);
   const days = useMemo(() => viewDays(view, day, weekStart, workingHours.days), [view, day, weekStart, workingHours.days]);
   const first = days[0] ?? day;
   const last = days[days.length - 1] ?? day;
@@ -699,6 +727,7 @@ export function Calendar(props: CalendarProps): ReactNode {
       if (props.view === undefined) setOwnView(next.view);
       if (props.date === undefined) setOwnDate(next.date);
       setNavigated(true);
+      setClock(new Date());
       props.onNavigate?.(next);
       then?.();
     };
@@ -873,6 +902,8 @@ function CalendarDrawing({ core, frame }: { core: CalendarCore; frame: FeatureFr
     (target: unknown, pressed = false): void => {
       const element = target as Drawn | null;
       let next: Hinted | null = null;
+      // The hint stays while the pointer is on it, to be read or scrolled.
+      if (!pressed && inHint(element)) return;
       // Not while a button is down (a drag), nor inside the open event's popup.
       if (!pressed && element !== null && typeof element.closest === "function" && element.closest(".as-ds-calendar__popup") === null) {
         const over = element.closest(`.${EVENT_BOX}, .as-ds-calendar__day-list-item`) ?? element.closest("[data-event-key]");
@@ -1200,6 +1231,15 @@ function CalendarDrawing({ core, frame }: { core: CalendarCore; frame: FeatureFr
     );
   };
 
+  // The events nothing answers: no link, popup or listener, nor a move the app takes. Each is drawn as a note, never a button that does nothing.
+  const inertKey =
+    onEventSelect !== undefined || eventPanel !== undefined
+      ? ""
+      : events
+          .filter((event) => event.href === undefined && !(props.onEventChange !== undefined && event.editable !== false) && !opensPopup(event))
+          .map(keyOf)
+          .join("\n");
+  const inert = useMemo(() => new Set(inertKey === "" ? [] : inertKey.split("\n")), [inertKey]);
   const fcEvents = useMemo<EventInput[]>(
     () =>
       events.map((event) => ({
@@ -1209,6 +1249,7 @@ function CalendarDrawing({ core, frame }: { core: CalendarCore; frame: FeatureFr
         end: event.end,
         allDay: isAllDay(event),
         ...(event.href === undefined ? {} : { url: event.href }),
+        ...(inert.has(keyOf(event)) ? { interactive: false } : {}),
         // An event that is not editable, or one that opens a link, never drags; every other leaves FullCalendar's own default.
         ...(event.editable === false || event.href !== undefined ? { editable: false } : {}),
         // A Carbon tag's pair, so the fill and its text hold their contrast in every theme.
@@ -1216,7 +1257,7 @@ function CalendarDrawing({ core, frame }: { core: CalendarCore; frame: FeatureFr
           ? {}
           : { color: `var(--cds-tag-color-${event.color})`, textColor: `var(--cds-tag-background-${event.color})` }),
       })),
-    [events],
+    [events, inert],
   );
 
   const startTime = (event: CalendarEvent): string =>
@@ -1228,6 +1269,8 @@ function CalendarDrawing({ core, frame }: { core: CalendarCore; frame: FeatureFr
     if (event === undefined) return null;
     const allDay = isAllDay(event);
     const full = view !== "month" && !allDay && info.isShort !== true;
+    // A note keeps its tab stop, so a hint a pointer sees is reached by keyboard too.
+    const note = inert.has(info.event.id) ? { role: "note", tabIndex: 0 } : {};
     // The name is the words the block shows, then what it leaves unsaid: the
     // day and time, and the series its icon marks (WCAG 2.5.3).
     const unseen = [whenLabel(event, timeZone)];
@@ -1248,7 +1291,7 @@ function CalendarDrawing({ core, frame }: { core: CalendarCore; frame: FeatureFr
     const begun = info.isStart === false ? eventSpan(event, timeZone).start : null;
     if (!full) {
       return (
-        <span className="as-ds-calendar__event as-ds-calendar__event--short" data-event-key={info.event.id}>
+        <span className="as-ds-calendar__event as-ds-calendar__event--short" data-event-key={info.event.id} {...note}>
           {dot}
           {repeat}
           {begun !== null ? (
@@ -1263,7 +1306,7 @@ function CalendarDrawing({ core, frame }: { core: CalendarCore; frame: FeatureFr
       );
     }
     return (
-      <span className="as-ds-calendar__event as-ds-calendar__event--full" data-event-key={info.event.id}>
+      <span className="as-ds-calendar__event as-ds-calendar__event--full" data-event-key={info.event.id} {...note}>
         {dot === null ? (
           <span className="as-ds-calendar__event-title">{event.title}</span>
         ) : (
@@ -1521,11 +1564,7 @@ function CalendarDrawing({ core, frame }: { core: CalendarCore; frame: FeatureFr
       className="as-ds-calendar"
       data-view={view}
       aria-label={label}
-      onKeyDown={(event) => {
-        // Escape puts the hint away without moving the pointer or focus.
-        if (event.key === "Escape") showHintRef.current(null);
-        onRootKeyDown(event);
-      }}
+      onKeyDown={onRootKeyDown}
       onFocus={(event) => {
         core.setFocusInside(true);
         // Shown for keyboard focus, as its ring is: focus a pointer put there (a click, a drop) has the pointer's hint.
@@ -1546,8 +1585,8 @@ function CalendarDrawing({ core, frame }: { core: CalendarCore; frame: FeatureFr
         showHintRef.current(null);
       }}
       // The hint is laid where its event was: once the grid scrolls, it is put away.
-      onScrollCapture={() => {
-        showHintRef.current(null);
+      onScrollCapture={(event) => {
+        if (!inHint(event.target as unknown as Drawn)) showHintRef.current(null);
       }}
     >
       <div className="as-ds-calendar__toolbar">

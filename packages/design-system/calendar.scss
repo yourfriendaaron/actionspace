@@ -539,6 +539,17 @@ $category-dark: (
   overflow-wrap: break-word;
 }
 
+// The pointer can rest on the bubble, and cross the gap to it, to read or
+// scroll it (WCAG 1.4.13); a press on it goes to nothing beneath and puts it away.
+.as-ds-calendar__hint-anchor .cds--popover-content {
+  pointer-events: auto;
+}
+
+.as-ds-calendar__event:focus-visible {
+  outline: 2px solid var(--cds-focus);
+  outline-offset: -2px;
+}
+
 .as-ds-calendar__popup {
   @include type.type-style('body-compact-01');
 

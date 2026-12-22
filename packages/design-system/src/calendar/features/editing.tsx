@@ -553,7 +553,7 @@ function Editing({ context, frame, next }: FeatureProps): ReactNode {
         const onCreate = props.onCreate;
         if (onCreate === undefined) return;
         const [hours = 9, minutes = 0] = context.workingHours.start.split(":").map(Number);
-        const startMinutes = context.day === context.today ? (Math.floor(wallOf(context.now.getTime(), timeZone).minutes / 60) + 1) * 60 : hours * 60 + minutes;
+        const startMinutes = context.day === context.today ? (Math.floor(wallOf((props.now ?? new Date()).getTime(), timeZone).minutes / 60) + 1) * 60 : hours * 60 + minutes;
         const start = instantAt(context.day, startMinutes, timeZone);
         onCreate({ start: isoAt(start, timeZone), end: isoAt(start + HOUR_MS, timeZone), allDay: false });
       },
