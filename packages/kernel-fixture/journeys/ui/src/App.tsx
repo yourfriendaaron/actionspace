@@ -1,9 +1,9 @@
 /// <reference lib="dom" />
 /** The fixture's one SPA: the invoices list and the create form, the display screen at `/display`, or an agent task's live view at `/agent-tasks/<task id>`; a person's pages under the shared header. */
 
-import { QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-query";
+import { QueryClient, useQuery } from "@tanstack/react-query";
 import { AppHeader, pollWhenVisible, type PollResult } from "@yourfriendaaron/design-system";
-import { createLiveClient, LiveClientProvider, useDraft, useHoldReload, useLiveFetch, type LiveClient } from "@yourfriendaaron/design-system/live";
+import { LiveProvider, useDraft, useHoldReload, useLiveFetch } from "@yourfriendaaron/design-system/live";
 import { useEffect, useRef, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
 import { AgentTask } from "./AgentTask.js";
@@ -252,18 +252,11 @@ interface DisplayAnswer {
  */
 const KEPT_UNANSWERED_MS = 5 * 60_000;
 
-function Display({ live }: { live: LiveClient }) {
+function Display() {
   const [display, setDisplay] = useState<DisplayState>({ state: "loading" });
   /** The session poll's cadence, from the enrollment's interval and never under five seconds. */
   const [cadenceMs, setCadenceMs] = useState(5_000);
   const liveFetch = useLiveFetch();
-
-  // The live layer's change reads were refused until this screen had a session, each refusal lengthening its wait:
-  // the first is asked for as the list mounts, or a write would go unseen for as long as that wait.
-  const readsInvoices = display.state === "enrolled" && display.scopes.includes(READ_SCOPE);
-  useEffect(() => {
-    if (readsInvoices) live.pollNow();
-  }, [live, readsInvoices]);
 
   // Each answer is a new state, which starts the wait again.
   useEffect(() => {
@@ -321,7 +314,7 @@ function Display({ live }: { live: LiveClient }) {
         {/* The session poll re-renders this screen; only the live layer refetches the list.
             The list mounts once the granted role's read scope reaches the token, so it
             never takes a change read the kernel refuses. */}
-        {readsInvoices ? (
+        {display.scopes.includes(READ_SCOPE) ? (
           <Invoices create={false} />
         ) : (
           <p data-testid="display-waiting">
@@ -376,14 +369,14 @@ function PersonHeader({ path }: { path: string }) {
   return <AppHeader brand={{ name: "invoices", href: "/" }} tabs={[{ label: "Invoices", href: "/", current: path === "/" }]} signOutAction="/auth/logout" />;
 }
 
-function Screen({ live }: { live: LiveClient }) {
+function Screen() {
   const path = window.location.pathname;
   const task = /^\/agent-tasks\/([^/]+)$/.exec(path);
   const title = path === "/display" ? "Invoices screen" : task === null ? "Invoices" : "Agent task";
   useEffect(() => {
     document.title = `${title} · Fixture app`;
   }, [title]);
-  if (path === "/display") return <Display live={live} />;
+  if (path === "/display") return <Display />;
   return (
     <>
       <PersonHeader path={path} />
@@ -400,12 +393,9 @@ function Screen({ live }: { live: LiveClient }) {
 
 export function App(): ReactNode {
   const [queryClient] = useState(() => new QueryClient());
-  const [live] = useState(() => createLiveClient({ queryClient, build: BUILD, compat: COMPAT, resourceTypes: RESOURCE_TYPES }));
   return (
-    <LiveClientProvider client={live}>
-      <QueryClientProvider client={queryClient}>
-        <Screen live={live} />
-      </QueryClientProvider>
-    </LiveClientProvider>
+    <LiveProvider queryClient={queryClient} build={BUILD} compat={COMPAT} resourceTypes={RESOURCE_TYPES}>
+      <Screen />
+    </LiveProvider>
   );
 }

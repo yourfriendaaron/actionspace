@@ -16,7 +16,10 @@
  *   hidden, or the read failed) reads the mounted screens again, whose
  *   answers may be older than it. A failed read (a 5xx, a 429, an expired session, a
  *   timeout) backs off with full jitter and waits out the answer's
- *   `Retry-After`, both capped at five minutes.
+ *   `Retry-After`, both capped at five minutes. While it is answered 401, the
+ *   app's own reads tell it the page gained a session: a `GET` answered 2xx
+ *   while a watched query is mounted reads changes at once, one extra read
+ *   per watched query until a change read is answered.
  * - A build reload waits while a write is in flight (a non-GET through its
  *   fetch, or the slice's `isMutating()`) and while the app holds it
  *   (`holdReload`); see `reload.ts` for the moments it takes.
@@ -429,6 +432,10 @@ export function createLiveClient(options: LiveClientOptions): LiveClient {
   // LIVE_REFUSED_RETRY_MS, so a grant made while the page is open is read.
   let startRefusedAt: number | undefined;
   let watchedRefused: { signature: string; at: number } | undefined;
+  // Whether the last change read answered was a 401, and the watched queries that have asked for a read since:
+  // each asks once, so a server that answers lists and still refuses the change read is not asked in a loop.
+  let withoutSession = false;
+  const askedWithoutSession = new Set<string>();
   let unsubscribeMutations: (() => void) | undefined;
   let unsubscribeSession: (() => void) | undefined;
   const bound: {
@@ -492,21 +499,19 @@ export function createLiveClient(options: LiveClientOptions): LiveClient {
   });
   draftSaved = () => scheduler.saved();
 
-  function watchTypes(): string[] {
-    const watched = new Set<string>();
+  /** The keys of the active queries whose type is watchable. */
+  function watchedKeys(): (readonly unknown[])[] {
     const allowed = new Set(options.resourceTypes);
     const keys = [
       ...(options.queryClient?.getQueryCache().getAll() ?? []).filter((query) => query.isActive()).map((query) => query.queryKey),
       // The keyed useResource reads a mounted screen holds are active queries too.
       ...resourceKeysRead(),
     ];
-    for (const key of keys) {
-      const first = key[0];
-      if (typeof first !== "string" || first === "") continue;
-      if (!allowed.has(first)) continue;
-      watched.add(first);
-    }
-    return [...watched].sort();
+    return keys.filter(([first]) => typeof first === "string" && first !== "" && allowed.has(first));
+  }
+
+  function watchTypes(): string[] {
+    return [...new Set(watchedKeys().map(([first]) => first as string))].sort();
   }
 
   function invalidate(changed: readonly string[]): void {
@@ -570,6 +575,15 @@ export function createLiveClient(options: LiveClientOptions): LiveClient {
     poller?.readNow();
   }
 
+  /** One of the app's reads answered: while change reads are refused with 401, a watched query not yet counted reads changes now. */
+  function sessionMayAnswer(): void {
+    if (!withoutSession) return;
+    const before = askedWithoutSession.size;
+    // A key an app hashes its own way may hold a bigint, which JSON refuses.
+    for (const key of watchedKeys()) askedWithoutSession.add(JSON.stringify(key, (_name, value: unknown) => (typeof value === "bigint" ? String(value) : value)));
+    if (askedWithoutSession.size > before) pollNow();
+  }
+
   type ReadResult = { kind: "ok" } | { kind: "refused" } | { kind: "failed"; retryAfterMs?: number };
 
   /** What the poll does next: a refusal is no failure, so it keeps the interval and its own lapse. */
@@ -591,6 +605,8 @@ export function createLiveClient(options: LiveClientOptions): LiveClient {
       );
       // A superseded read's answer is older than the read that replaced it.
       if (signal.aborted) return { kind: "failed" };
+      withoutSession = response.status === 401;
+      if (response.ok) askedWithoutSession.clear();
       if (!response.ok) {
         // A 426 keeps its own reload path. A rate limit (`CAP-17`), an expired
         // session or a 5xx fails, so the poll backs off and waits out its
@@ -833,6 +849,7 @@ export function createLiveClient(options: LiveClientOptions): LiveClient {
       // A hidden or stopped page reads no changes now, and holds no read for them.
       if (changeReadsRunning > 0) writeAwaitsChanges = true;
     }
+    if (response.ok && !write && !changeRead) sessionMayAnswer();
     return response;
   }
 

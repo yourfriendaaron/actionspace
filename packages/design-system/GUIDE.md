@@ -1407,7 +1407,11 @@ The engine owns the rest, whichever data layer drives it:
   visible, on regaining network and after the app's write, nothing while
   hidden. A failure waits a full-jitter draw, a random 0 up to 10 s doubled
   per failure in a row, capped at 5 min, or the answer's `Retry-After` when
-  that is longer, capped the same. `pollNow()` asks for one read.
+  that is longer, capped the same. A page whose change reads are answered
+  401 and that gains a session without loading again (a screen just
+  enrolled) reads changes at once when a `GET` through the client's fetch is
+  answered 2xx with a watched query mounted; each watched query asks once
+  until a change read is answered. `pollNow()` asks for one read.
 - **A build reload**: an answer stamped with another build makes one
   reload pending. It runs after 30 s with no keydown, pointerdown or input
   and no dirty draft, at the next navigation (`notifyNavigation()`, or a
