@@ -428,6 +428,33 @@ describe("the agent ledger across two apps (as-fsy.5)", () => {
     expect(await bucket()).toMatchObject({ reserved_micro: BigInt(CEILING) });
   });
 
+  it("holds a retried round until an hour past the retry's own deadline", async () => {
+    await resetLedger();
+    await setBudget(BUDGET);
+    const reserveAt = (at: Date) =>
+      inTransaction(kernelDb, (tx) =>
+        reserveAgentModelSpend(tx, {
+          operation_id: "op_retried",
+          agent_sub: AGENT,
+          envelope_id: ENVELOPE,
+          app: "crm",
+          amount_micro: CEILING,
+          currency: "USD",
+          round_deadline: new Date(at.getTime() + 120_000),
+          correlation_id: "cor_retried",
+          now: at,
+        }),
+      );
+    const horizonOf = (at: Date) => at.getTime() + 120_000 + AGENT_LEDGER_RECOVERY.window_seconds * 1000;
+    const first = await reserveAt(NOW);
+    const retriedAt = new Date(horizonOf(NOW) - 1_000);
+    expect(await reserveAt(retriedAt)).toEqual(first);
+    // The retried call is running: its hold still counts against the budget.
+    expect(await recoverAgentModelSpend(kernelDb, { now: new Date(horizonOf(NOW)) })).toBe(0);
+    expect(await bucket()).toMatchObject({ reserved_micro: BigInt(CEILING) });
+    expect(await recoverAgentModelSpend(kernelDb, { now: new Date(horizonOf(retriedAt)) })).toBe(1);
+  });
+
   it("releases by recovery an hour past the round's deadline, never before, and a late settle still counts", async () => {
     await resetLedger();
     await setBudget(BUDGET);

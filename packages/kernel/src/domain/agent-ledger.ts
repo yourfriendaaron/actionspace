@@ -393,7 +393,8 @@ function reservationColumns(input: ReserveInput): {
 /**
  * Books the reservation against every bucket it touches, or refuses. A repeat
  * of an `operation_id` answers the reservation it booked: concurrent repeats
- * wait on one advisory lock, so only one books. A repeat with another payload
+ * wait on one advisory lock, so only one books. A repeat holds until an hour
+ * past its own deadline, since its call runs after it. A repeat with another payload
  * (an act's payload hash; another kind's agent, app, currency, amount or
  * count; another task) is `409 conflict`, never a second reservation
  * (`CAP-31a`). A repeat of one that settled is `409 conflict` too: the
@@ -406,9 +407,10 @@ export async function reserveAgentModelSpend(client: SqlClient, input: ReserveIn
   // Held to the end of the caller's transaction: a concurrent repeat reads the committed row.
   await client.query(`SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`, [`agent_ledger:${input.operation_id}`]);
   const columns = reservationColumns(input);
+  const releaseAfter = new Date(columns.deadline.getTime() + AGENT_LEDGER_RECOVERY.window_seconds * 1000);
   const prior = await client.query(
     `SELECT id, kind, agent_sub, app, task_id, currency, amount_micro::text AS amount_micro, count::text AS count, payload_hash, state
-       FROM kernel.agent_ledger_reservation WHERE operation_id = $1`,
+       FROM kernel.agent_ledger_reservation WHERE operation_id = $1 FOR UPDATE`,
     [input.operation_id],
   );
   const found = prior.rows[0];
@@ -427,7 +429,13 @@ export async function reserveAgentModelSpend(client: SqlClient, input: ReserveIn
       throw new Conflict("operation_reused", "this operation id was reserved with another payload");
     }
     if (found["state"] === "settled") throw new Conflict("operation_settled", "this business operation already took effect");
-    if (found["state"] === "reserved") return { ok: true, reservation_id: String(found["id"]) };
+    if (found["state"] === "reserved") {
+      await client.query(
+        `UPDATE kernel.agent_ledger_reservation SET round_deadline = $2, release_after = $3 WHERE id = $1 AND round_deadline < $2`,
+        [found["id"], columns.deadline, releaseAfter],
+      );
+      return { ok: true, reservation_id: String(found["id"]) };
+    }
   }
   const rebooked = found === undefined ? undefined : String(found["id"]);
 
@@ -510,7 +518,7 @@ export async function reserveAgentModelSpend(client: SqlClient, input: ReserveIn
       columns.currency,
       String(columns.amount_micro),
       columns.deadline,
-      new Date(columns.deadline.getTime() + AGENT_LEDGER_RECOVERY.window_seconds * 1000),
+      releaseAfter,
       input.correlation_id,
       input.now,
       columns.kind,
