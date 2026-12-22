@@ -191,6 +191,7 @@ describe("redactSecrets", () => {
   ])("reads a megabyte of %s in time that grows with its length", (_name, piece) => {
     const long = piece.repeat(Math.ceil(2 ** 20 / piece.length));
     const short = long.slice(0, long.length / 16);
+    // real time: the subject is how the work grows with the text, compared with itself.
     const took = (text: string, times: number) => {
       const from = performance.now();
       for (let n = 0; n < times; n += 1) redactSecrets(text);
