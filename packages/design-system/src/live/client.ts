@@ -899,7 +899,7 @@ export function createLiveClient(options: LiveClientOptions): LiveClient {
       forgetAnswers();
       if (readAgain) readBlanked();
     });
-    // Visibility is the poll's own trigger; the network's return is the client's, through `pollNow`.
+    // Visibility is the poll's own trigger; the network's return is the client's, through `pollNow`, so the poll hears no window.
     poller = pollWhenVisible(readChanges, {
       intervalMs: LIVE_POLL_MS,
       jitterMs: LIVE_POLL_JITTER_MS,
@@ -908,6 +908,7 @@ export function createLiveClient(options: LiveClientOptions): LiveClient {
       random,
       isVisible,
       ...(documentTarget === undefined ? {} : { documentTarget }),
+      windowTarget: { addEventListener: () => undefined, removeEventListener: () => undefined },
     });
   }
 

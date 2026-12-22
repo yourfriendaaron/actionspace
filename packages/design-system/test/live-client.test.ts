@@ -1997,6 +1997,46 @@ describe("a superseded change read (DSN-20)", () => {
     client.stop();
   });
 
+  // Catches the poll hearing the page's own window beside the client: it aborts the horizon read, or sends a second change read.
+  it("reads once when the network returns to a page on its own window", async () => {
+    const page = new FakeTarget();
+    vi.stubGlobal("window", page);
+    try {
+      const held = heldFetch();
+      const client = createLiveClient({
+        queryClient: fakeQueryClient([query(["billing.invoices"])]).client,
+        fetch: held.fetch,
+        build: BUILD,
+        compat: COMPAT,
+        resourceTypes: ["billing.invoices"],
+        storage: memoryStorage(),
+        random: () => 0,
+        isVisible: () => true,
+        documentTarget: new FakeTarget(),
+      });
+      client.start();
+      await settle();
+      page.dispatch("online");
+      await settle();
+      expect(held.calls).toHaveLength(1);
+      expect(held.calls[0]?.signal?.aborted).toBe(false);
+
+      held.calls[0]?.answer({ cursor: "11", changed: [] });
+      await settle();
+      held.calls[1]?.answer({ cursor: "11", changed: [] });
+      await settle();
+      expect(held.calls).toHaveLength(2);
+
+      page.dispatch("online");
+      await settle();
+      expect(held.calls).toHaveLength(3);
+      client.stop();
+      expect(page.count("online")).toBe(0);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("is aborted when the page is hidden or the client stops", async () => {
     const parts = heldSetup([query(["billing.invoices"])]);
     parts.client.start();
