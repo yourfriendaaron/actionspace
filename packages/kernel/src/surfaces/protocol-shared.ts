@@ -13,7 +13,7 @@
 
 import type { Context } from "hono";
 import { randomUUID } from "node:crypto";
-import { InvalidToken, logAuthFailure, securityHeaders } from "@yourfriendaaron/capability";
+import { InvalidToken, codeFor, errorLogFields, logAuthFailure, securityHeaders } from "@yourfriendaaron/capability";
 import type { Logger, RateLimiter } from "@yourfriendaaron/capability";
 import { APP_NAME_PATTERN, kernelIdentity, KernelConfigError, KERNEL_CONFIG_ERROR } from "../identity/policy.js";
 import type { SignInResult } from "../identity/sign-in.js";
@@ -24,6 +24,7 @@ import {
   STATE_TTL_SECONDS,
   newPkcePair,
   newStateNonce,
+  oauthErrorStatus,
   signState,
   verifyState,
 } from "../protocol/oauth.js";
@@ -458,9 +459,11 @@ export function beginStepUp(
 export async function parseFormBody(c: Context): Promise<Record<string, string>> {
   try {
     const form = await c.req.parseBody();
-    return Object.fromEntries(
+    const fields = Object.fromEntries(
       Object.entries(form).map(([name, value]) => [name, typeof value === "string" ? value : ""]),
     );
+    formValues.set(c, Object.values(fields));
+    return fields;
   } catch {
     throw new OAuthError("invalid_request", "The request body could not be parsed.");
   }
@@ -470,6 +473,54 @@ export function asOAuthError(error: unknown): OAuthError {
   return error instanceof OAuthError
     ? error
     : new OAuthError("server_error", "The authorization server could not complete the request.");
+}
+
+/** The form values each request sent, for `withoutPresented`. */
+const formValues = new WeakMap<Context, string[]>();
+
+/** The protocol's own fixed words: a caller sends them on every request, and an error naming one says nothing of the caller. */
+const PROTOCOL_WORDS = new Set(["authorization_code", "code", "refresh_token", "S256"]);
+
+/**
+ * `message` with every value the request presented taken out: the query, the
+ * form, the cookies and the credential. The log's redaction knows a secret by
+ * its shape, and a bare authorization code or refresh token has none (`SEC-05`).
+ */
+function withoutPresented(c: Context, message: string): string {
+  const credential = c.req.header("authorization")?.split(/\s+/)[1] ?? "";
+  const presented = [
+    ...Object.values(c.req.query()),
+    ...(formValues.get(c) ?? []),
+    ...presentedCookies(c).map(([, value]) => value),
+    credential,
+    ...Buffer.from(credential, "base64").toString("utf8").split(":"),
+  ].filter((value) => value !== "" && !PROTOCOL_WORDS.has(value));
+  let text = message;
+  for (const value of new Set([...presented, ...presented.map(encodeURIComponent)].sort((a, b) => b.length - a.length))) {
+    if (!text.includes(value)) continue;
+    const literal = value.replace(/[\\^$.*+?()[\]{}|/-]/g, "\\$&");
+    text = text.replace(new RegExp(`(?<![A-Za-z0-9_-])${literal}(?![A-Za-z0-9_-])`, "g"), "[REDACTED]");
+  }
+  return text;
+}
+
+/**
+ * The operator's line for a failure the protocol answers as `server_error`
+ * (`OBS-06`, `ERR-11`), beside its `kernel.protocol.refused`. A refusal, one
+ * the kernel decided or a token the verifier refused, writes none.
+ */
+export function logUnexpected(c: Context, error: unknown, correlationId: string, log: Logger): void {
+  if (error instanceof OAuthError || error instanceof InvalidToken) return;
+  const { error_name } = errorLogFields(error);
+  log.internal("surface_error", {
+    surface: "protocol",
+    correlation_id: correlationId,
+    status: oauthErrorStatus("server_error"),
+    error_code: codeFor(error),
+    // The presented values go before the shape redaction, whose cut could split one.
+    ...errorLogFields(withoutPresented(c, error instanceof Error ? error.message : String(error))),
+    error_name,
+  });
 }
 
 export function setCookie(c: Context, name: string, value: string, maxAgeSeconds: number): void {
@@ -486,14 +537,16 @@ export function clearCookie(c: Context, name: string): void {
   });
 }
 
+/** The request's cookies in the order it sent them. */
+function presentedCookies(c: Context): [name: string, value: string][] {
+  return (c.req.header("cookie") ?? "").split(";").map((part) => {
+    const [name = "", ...rest] = part.trim().split("=");
+    return [name, rest.join("=")];
+  });
+}
+
 export function readCookie(c: Context, name: string): string | undefined {
-  const header = c.req.header("cookie");
-  if (header === undefined) return undefined;
-  for (const part of header.split(";")) {
-    const [key, ...rest] = part.trim().split("=");
-    if (key === name) return rest.join("=");
-  }
-  return undefined;
+  return presentedCookies(c).find(([key]) => key === name)?.[1];
 }
 
 /**

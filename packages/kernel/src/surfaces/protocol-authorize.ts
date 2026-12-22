@@ -29,7 +29,7 @@
 import type { Context } from "hono";
 import type { Hono } from "hono";
 import { clientIp } from "@yourfriendaaron/capability/rest";
-import { OutboundResponseTooLarge, fetchWithDeadline } from "@yourfriendaaron/capability";
+import { InvalidToken, OutboundResponseTooLarge, codeFor, errorLogFields, fetchWithDeadline, isErrorCode } from "@yourfriendaaron/capability";
 import type { Logger } from "@yourfriendaaron/capability";
 import {
   SignInRefused,
@@ -76,6 +76,7 @@ import {
   PROVIDER_EXCHANGE_DEADLINE_MS,
   SESSION_TTL_SECONDS,
   asOAuthError,
+  logUnexpected,
   beginProtocolRequest,
   beginProviderSignIn,
   clearCookie,
@@ -229,6 +230,25 @@ function sessionFailureReason(error: unknown): SignInFailureReason {
     }
   }
   return "unknown";
+}
+
+/**
+ * The operator's line for a sign-in the kernel itself failed, beside the
+ * refusal's fixed reason: the failure's class alone, because its message can
+ * quote the person's address (`OBS-09`). A sign-in the kernel refused writes none.
+ */
+function logSignInFailure(error: unknown, correlationId: string, log: Logger): void {
+  if (error instanceof SignInRefused || error instanceof InvalidToken) return;
+  const cause = error instanceof SignInSessionFailed ? error.cause : error;
+  if (cause === undefined) return;
+  const code = codeFor(cause);
+  log.internal("admin_page_failed", {
+    page: "sign_in",
+    stage: sessionFailureReason(error),
+    code: isErrorCode(code) ? code : "internal_error",
+    correlation_id: correlationId,
+    error_name: errorLogFields(cause).error_name,
+  });
 }
 
 function unreachableRefusalReason(value: never): SignInFailureReason {
@@ -420,6 +440,7 @@ export function mountAuthorizeSurface(app: Hono, deps: ProtocolSurfaceDeps): voi
     if (error instanceof AuthorizeThrottled || error instanceof ClientMetadataThrottled) {
       return authorizeThrottled(c, error, correlationId, refusalLog);
     }
+    logUnexpected(c, error, correlationId, refusalLog);
     return protocolError(
       c,
       asOAuthError(error),
@@ -655,6 +676,7 @@ export function mountAuthorizeSurface(app: Hono, deps: ProtocolSurfaceDeps): voi
         );
         if (restarted !== undefined) return restarted;
       }
+      logSignInFailure(error, correlationId, log);
       // Fixed `access_denied`; the reason goes only to the log (`JWT-07`, `SEC-05`).
       return callbackRefusal(
         c,

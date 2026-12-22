@@ -17,7 +17,7 @@ import { signState, verifyState } from "../src/protocol/oauth.js";
 import { configureKernelSurfaces, kernelSurfaces, resetKernelSurfaces } from "../src/surfaces/config.js";
 import { createProtocolSurface } from "../src/surfaces/protocol-surface.js";
 import type { ProtocolSurfaceDeps } from "../src/surfaces/protocol-surface.js";
-import { countingLimiter, fixtureSurfacesConfig } from "./client-metadata-fixture.js";
+import { countingLimiter, fixtureSessionCookie, fixtureSurfacesConfig } from "./client-metadata-fixture.js";
 import { ISSUER, configureFixtureIdentity } from "./identity-fixture.js";
 
 const STATE_SECRET = Buffer.alloc(32, 9);
@@ -29,11 +29,11 @@ const PROVIDER = {
   redirectUri: `${ISSUER}/authorize/callback`,
 };
 
-function surface(establish: () => Promise<SignInResult>, logger?: Logger) {
+function surface(establish: () => Promise<SignInResult>, logger?: Logger, clients?: { findById(id: string): Promise<unknown> }) {
   return createProtocolSurface({
     ...(logger === undefined ? {} : { logger }),
     signingKeys: { jwks: async () => ({ keys: [] }) },
-    authorize: {},
+    authorize: { clients },
     token: { users: { findBySubject: async () => undefined } },
     stateSecret: STATE_SECRET,
     authorizeLimit: { limiter: countingLimiter(), trustedProxyHops: 0 },
@@ -181,6 +181,44 @@ describe("a refused callback's auth_failed (OBS-05b)", () => {
     );
     expect(response.status).toBe(400);
     expect(fields(log)).toEqual([{ surface: "protocol", correlation_id: response.headers.get("x-correlation-id"), reason: "expired" }]);
+  });
+
+  it("logs a sign-in the kernel failed with the failure's class, never its message, and a refused one with neither", async () => {
+    class StoreDown extends Error {
+      override name = "StoreDown";
+    }
+    const log = captureLogger({ events: KERNEL_LOG_EVENTS });
+    const failing = surface(async () => {
+      throw new SignInSessionFailed("upsert_failed", new StoreDown("no row for person@fixture.test"));
+    }, log);
+    const response = await callback(failing, { returnTo: "/authorize", params: {} });
+    expect(response.status).toBe(400);
+    expect(log.events("admin_page_failed").map((line) => line.fields)).toEqual([
+      { page: "sign_in", stage: "upsert_failed", code: "internal_error", correlation_id: response.headers.get("x-correlation-id"), error_name: "StoreDown" },
+    ]);
+    const refused = captureLogger({ events: KERNEL_LOG_EVENTS });
+    await callback(surface(async () => { throw new SignInVerificationFailed("token_expired"); }, refused), { returnTo: "/authorize", params: {} });
+    await callback(surface(notFresh, refused), { returnTo: "/authorize", params: {}, freshLogin: true });
+    expect(refused.events("admin_page_failed")).toEqual([]);
+  });
+
+  it("logs a failure behind /authorize once, with its class and none of the request's values (OBS-06, SEC-05)", async () => {
+    const log = captureLogger({ events: KERNEL_LOG_EVENTS });
+    const state = "Zk3-state with spaces-9Qx";
+    const session = fixtureSessionCookie(STATE_SECRET, "usr_person");
+    const app = surface(notFresh, log, {
+      findById: async () => {
+        throw new TypeError(`no answer for /authorize?state=${encodeURIComponent(state)} or ${state} under ${session}`);
+      },
+    });
+    const query = new URLSearchParams({ client_id: "app_notes", redirect_uri: "https://notes.fixture.test/cb", response_type: "code", state });
+    const response = await app.request(`/authorize?${query.toString()}`, { headers: { cookie: session } });
+    expect(await response.json()).toMatchObject({ error: "server_error" });
+    const name = kernelSurfaces().cookieNames.session;
+    expect(log.events("surface_error").map((line) => line.fields)).toEqual([
+      expect.objectContaining({ surface: "protocol", error_name: "TypeError", error_message: `no answer for /authorize?state=[REDACTED] or [REDACTED] under ${name}=[REDACTED]` }),
+    ]);
+    expect(log.events("kernel.protocol.refused")).toHaveLength(1);
   });
 
   it("writes one for a fresh leg that still brings no fresh login", async () => {

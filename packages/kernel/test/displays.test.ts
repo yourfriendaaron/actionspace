@@ -486,6 +486,18 @@ describe("the device-code grant", () => {
     expect(await (await poll(pair.device_code)).json()).toMatchObject({ error: "invalid_grant" });
   });
 
+  it("logs a failure behind /device_authorization once, with its class (OBS-06)", async () => {
+    store.insertCode = async () => {
+      throw new TypeError(`no row for ${CLIENT_ID}`);
+    };
+    const response = await post("/device_authorization", { client_id: CLIENT_ID });
+    expect(await response.json()).toMatchObject({ error: "server_error" });
+    expect(log.events("surface_error").map((line) => line.fields)).toEqual([
+      expect.objectContaining({ surface: "protocol", status: 500, error_name: "TypeError", error_message: "no row for [REDACTED]" }),
+    ]);
+    expect(log.events("kernel.protocol.refused")).toHaveLength(1);
+  });
+
   it("answers expired_token after ten minutes", async () => {
     const pair = await authorizeDevice();
     now = new Date(now.getTime() + 600_001);
