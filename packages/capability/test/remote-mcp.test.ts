@@ -197,6 +197,30 @@ describe("where the refresh token goes", () => {
     expect(elsewhere.bodies).toEqual([]);
     expect(rows.size).toBe(0);
   });
+
+  const VENDOR = "https://mcp.vendor.test";
+  const PLAIN = "http://169.254.1.1";
+  it.each([
+    ["authorization endpoint", { authorization_endpoint: `${PLAIN}/authorize` }, VENDOR],
+    ["token endpoint", { token_endpoint: `${PLAIN}/token` }, VENDOR],
+    ["revocation endpoint", { revocation_endpoint: `${PLAIN}/revoke` }, VENDOR],
+    ["authorization server", {}, PLAIN],
+  ])("refuses an https server's metadata that names an http %s, and still removes the row on disconnect (SEC-05)", async (_named, change, server) => {
+    const asked: URL[] = [];
+    const { built, user, rows } = connected(`${VENDOR}/mcp`, async (input) => {
+      const url = new URL(input instanceof Request ? input.url : String(input));
+      asked.push(url);
+      return url.pathname.startsWith("/.well-known/") ? discovery(url.pathname, VENDOR, change, server) : new Response(null, { status: 200 });
+    });
+    const refused = { code: "connector_oauth_invalid" };
+    await expect(built.beginConnection(user, REDIRECT_URI)).rejects.toMatchObject(refused);
+    await expect(built.getDelegatedToken(user.acting_for.sub)).rejects.toMatchObject(refused);
+    expect(rows.size).toBe(1);
+    await built.disconnect(user);
+    expect(rows.size).toBe(0);
+    // Nothing but discovery left, and nothing of it over http.
+    expect(asked.filter((url) => url.protocol !== "https:" || !url.pathname.startsWith("/.well-known/"))).toEqual([]);
+  });
 });
 
 describe("runRemoteMcpConnectorKit fails a connector that breaks a promise", () => {

@@ -11,7 +11,8 @@
  * metadata (RFC 9728) found from the MCP URL, authorization-server metadata
  * (RFC 8414), PKCE S256 (RFC 7636) for a public client with no secret, and
  * `resource` set to the MCP URL on every request (RFC 8707), so the access
- * token's audience is the MCP server alone. A refresh writes compare-and-set
+ * token's audience is the MCP server alone. An `https` MCP URL's discovery is
+ * refused where it names an address that is not `https`. A refresh writes compare-and-set
  * on the row it read and stores the rotated refresh token (`CONN-03` 3b); a
  * refused grant marks the row reconnect-needed and erases nothing; a
  * transient failure writes nothing. Any `id_token` is dropped unread
@@ -260,6 +261,17 @@ export function createRemoteMcpConnector<Tools extends RemoteMcpTools>(deps: Rem
     return new RemoteMcpError("connector_oauth_invalid", "The remote MCP server returned data the connector cannot read.");
   }
 
+  /**
+   * An `https` server's metadata names `https` addresses alone (RFC 8414 §2),
+   * so no token, code or user leaves in the clear. An `http` resource, a
+   * server on the developer's own machine, may name either.
+   */
+  function requireHttps(...named: (string | undefined)[]): void {
+    if (resource.protocol !== "https:") return;
+    if (named.every((url) => url === undefined || (URL.canParse(url) && new URL(url).protocol === "https:"))) return;
+    throw new RemoteMcpError("connector_oauth_invalid", "The MCP server's metadata names an address that is not https.");
+  }
+
   let discovery: Promise<Discovered> | undefined;
   /** RFC 9728 then RFC 8414, once per connector: refresh and revocation read the same metadata. */
   function discover(): Promise<Discovered> {
@@ -273,10 +285,12 @@ export function createRemoteMcpConnector<Tools extends RemoteMcpTools>(deps: Rem
         if (!sameUrl(resourceMetadata.resource, resource) || authorizationServerUrl === undefined) {
           throw new RemoteMcpError("connector_oauth_invalid", "The MCP server's resource metadata does not name this resource and an authorization server.");
         }
+        requireHttps(authorizationServerUrl);
         const metadata = await discoverAuthorizationServerMetadata(authorizationServerUrl, { fetchFn });
         if (metadata === undefined) {
           throw new RemoteMcpError("connector_oauth_invalid", "The authorization server publishes no metadata.");
         }
+        requireHttps(metadata.authorization_endpoint, metadata.token_endpoint, revocationEndpoint(metadata));
         return { authorizationServerUrl, metadata };
       } catch (error) {
         discovery = undefined;
@@ -491,9 +505,8 @@ export function createRemoteMcpConnector<Tools extends RemoteMcpTools>(deps: Rem
       const seen: { status?: number } = {};
       try {
         const { metadata } = await discover();
-        // OpenID provider metadata types no revocation endpoint, though RFC 8414 §2 lets either kind advertise one.
-        const endpoint = (metadata as { revocation_endpoint?: unknown }).revocation_endpoint;
-        if (typeof endpoint === "string") {
+        const endpoint = revocationEndpoint(metadata);
+        if (endpoint !== undefined) {
           // RFC 7009 §2.1: revoking the refresh token ends the grant; a public client names itself by client_id.
           const response = await bounded("revoke_token", TOKEN_DEADLINE_MS, seen)(endpoint, {
             method: "POST",
@@ -527,6 +540,12 @@ function requireInteractiveUser(ctx: AuthzContext): void {
   if (ctx.principal.type !== "user" || ctx.principal.sub !== ctx.acting_for.sub) {
     throw new RemoteMcpError("connector_oauth_invalid", "A connection requires an interactive kernel user session.");
   }
+}
+
+/** OpenID provider metadata types no revocation endpoint, though RFC 8414 §2 lets either kind advertise one. */
+function revocationEndpoint(metadata: AuthorizationServerMetadata): string | undefined {
+  const endpoint = (metadata as { revocation_endpoint?: unknown }).revocation_endpoint;
+  return typeof endpoint === "string" ? endpoint : undefined;
 }
 
 function sameUrl(a: string | URL, b: URL): boolean {
