@@ -134,6 +134,27 @@ describe("a send that times out (CNT-07, ERR-12)", () => {
     expect(world.provider.sends).toHaveLength(2);
   });
 
+  it("keeps the message id a timed-out send came back with, so the next run asks for its status and never sends again", async () => {
+    const world = contactsWorld();
+    const { run } = drainOf(world);
+    const contact_id = await world.tenant();
+    const row = await insertRow(world, contact_id, { id: "cmsg_timeout_1" });
+    let sends = 0;
+    Object.assign(world.provider, {
+      send: async () => {
+        sends += 1;
+        return { outcome: "timeout", provider_message_id: "scm_vendor_9" };
+      },
+    });
+    world.provider.setStatus("scm_vendor_9", "delivered");
+    await run();
+    expect(rowOf(world, row.id)).toMatchObject({ status: "indeterminate", provider_message_id: "scm_vendor_9" });
+    advance(world, 2 * MINUTE);
+    expect(await run()).toMatchObject({ reconciled: 1 });
+    expect(rowOf(world, row.id)).toMatchObject({ status: "sent", delivery_outcome: "delivered" });
+    expect(sends).toBe(1);
+  });
+
   it("asks ChannelProvider.status first for one naming its provider message id, and settles it without a send", async () => {
     const world = contactsWorld();
     const { run } = drainOf(world);

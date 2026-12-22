@@ -834,7 +834,11 @@ export function createContactEffects(config: ContactEffectsConfig): ContactEffec
         return settle("pending", { next_attempt_at: new Date(at.getTime() + wait) }, "contact_message_retry");
       }
       default:
-        await settle("indeterminate", { next_attempt_at: new Date(at.getTime() + backoff) }, "contact_message_indeterminate");
+        await settle(
+          "indeterminate",
+          { next_attempt_at: new Date(at.getTime() + backoff), ...(result.provider_message_id === undefined ? {} : { provider_message_id: result.provider_message_id }) },
+          "contact_message_indeterminate",
+        );
         throw new Indeterminate({ provider: provider.name, idempotency_key: row.idempotency_key });
     }
   }
