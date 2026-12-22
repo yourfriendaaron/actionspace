@@ -254,11 +254,7 @@ export interface LiveClient {
    * stops neither the others nor the reload.
    */
   onEvent(listener: LiveClientListener): () => void;
-  /**
-   * Runs one change read now, if the page is visible and started. A page that
-   * gains its session without loading again (an enrolled screen) calls it then:
-   * the reads refused until that moment have lengthened the poll's wait.
-   */
+  /** Runs one change read now, if the page is visible and started. */
   pollNow(): void;
   start(): void;
   stop(): void;
