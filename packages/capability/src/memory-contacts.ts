@@ -213,13 +213,13 @@ export function createMemoryContacts(options: { readonly newId?: () => string } 
     async recordInbound(tx, write) {
       if (await contactsStore.inboundRecorded(tx, write)) throw new Error("memory contacts: inbound_deliveries is unique on (provider, delivery_id).");
       const ref = `ind_${String((inboundIds += 1))}`;
-      const row = structuredClone(write);
+      const row = storedText(write);
       undoable(tx, () => inbound.set(ref, row), () => inbound.delete(ref));
       return ref;
     },
     async recordUnmatched(tx, write) {
       const ref = `unm_${String((inboundIds += 1))}`;
-      const row = structuredClone(write);
+      const row = storedText(write);
       undoable(tx, () => unmatched.set(ref, row), () => unmatched.delete(ref));
       return ref;
     },

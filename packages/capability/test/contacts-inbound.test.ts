@@ -404,6 +404,13 @@ describe("inbound messages (CNT-08)", () => {
     expect(w.world.memory.state.messages.size).toBe(0);
   });
 
+  it("keeps an inbound's text as PostgreSQL does, with U+0000 replaced", async () => {
+    const w = inboundWorld();
+    await routedTenant(w);
+    expect((await w.post(await w.provider.inboundMessage({ from: STRANGER, channel: "sms", text: "who\u0000 is this?" }))).status).toBe(200);
+    expect([...w.world.memory.state.unmatched.values()].map((row) => row.body)).toEqual(["who\ufffd is this?"]);
+  });
+
   it("starts or resumes a recorded sender's subscribed task once, as a contact_message trigger, with the body only on its row", async () => {
     const w = inboundWorld();
     const contact_id = await routedTenant(w, { addresses: { whatsapp: ADDRESSES.whatsapp } });
