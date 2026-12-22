@@ -240,6 +240,24 @@ describe("dates, fields and yes or no", () => {
       .resolves.toMatchObject({ answer: { kind: "fields", values: { note: null, copies: 2, due: "2026-12-03", urgent: true, to: "ctc_odo" } } });
   });
 
+  it("reads a field the action leaves out as blank, one keyed by a name every object inherits included", async () => {
+    const { store, record } = await issued({
+      kind: "fields",
+      input: {
+        question: "The site?",
+        fields: [
+          { key: "constructor", label: "Builder", kind: "text", required: false },
+          { key: "note", label: "Note", kind: "text", required: false },
+          { key: "site", label: "Site", kind: "text", required: true },
+        ],
+      },
+    });
+    await expect(answerInteraction({ store, unit, subject: ALICE, message: action(record, { note: "Gate 2" }), now: later(1) }))
+      .rejects.toMatchObject({ status: 422, issues: [{ path: "context.site", code: "required" }] });
+    const { answer } = await answerInteraction({ store, unit, subject: ALICE, message: action(record, { site: "Mill Lane" }), now: later(1) });
+    expect(answer).toEqual({ kind: "fields", values: { constructor: null, note: null, site: "Mill Lane" } });
+  });
+
   it("answers yes or no with submit or cancel", async () => {
     const { store, record } = await issued({ kind: "confirm", input: { question: "Send it now?" } });
     await expect(answerInteraction({ store, unit, subject: ALICE, message: action(record, {}, "cancel"), now: later(1) }))
@@ -257,6 +275,17 @@ describe("dates, fields and yes or no", () => {
       if (ask.kind === "choice") expect(wire).toContain("Rowan Brannoch: Q3 figures");
     },
   );
+
+  it.each([
+    ["control characters", "Q3\u0000figures\r", "Q3 figures "],
+    ["a whole character at the cut", `${"a".repeat(298)}\u{1F4C4}${"b".repeat(9)}`, `${"a".repeat(298)}…`],
+  ])("offers a record whose own label holds %s", async (_what, held, shown) => {
+    const store = createMemoryInteractionStore();
+    const record = await issueInteraction({
+      store, unit, subject: ALICE, context_id: "cnv_1", ...askArgs(choice), records: new Map([["msg_1", held], ["msg_2", "Payroll"]]), now: T0,
+    });
+    expect(JSON.stringify(record.spec.surface)).toContain(`"label":${JSON.stringify(shown)}`);
+  });
 
   it("refuses an ask that names a record the app holds no label for, and stores nothing", async () => {
     const store = createMemoryInteractionStore();
@@ -295,6 +324,18 @@ describe("a staged act as a surface (DSN-30)", () => {
     const line = JSON.stringify(messages).match(/"text":"(Forward[^"]*)"/)?.[1] ?? "";
     expect(line).toHaveLength(2000);
     expect(line.endsWith("…")).toBe(true);
+  });
+
+  it("cuts a preview line on a whole character", () => {
+    const messages = composeStagedAct({ ...view, preview: [`${"a".repeat(1998)}\u{1F4C4}${"b".repeat(50)}`] });
+    expect(JSON.stringify(messages)).toContain(`"text":"${"a".repeat(1998)}…"`);
+  });
+
+  it("draws a preview whose lines hold control characters or nothing, one line for each that says something", () => {
+    const messages = composeStagedAct({ ...view, preview: ["Forward: Q3\u0000figures\r", "", " \r", "To: Ilsa\nMarrow"] });
+    expect(admits(messages)).toBe(true);
+    expect([...JSON.stringify(messages).matchAll(/"id":"line_\d+","component":"Text","text":"([^"]*)"/g)].map((match) => match[1]))
+      .toEqual(["Forward: Q3 figures ", "To: Ilsa\\nMarrow"]);
   });
 
   // Catches a card or ceiling change leaking into the default surface every adopter already renders.
