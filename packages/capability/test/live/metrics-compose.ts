@@ -49,6 +49,7 @@ import {
 } from "../../../runtime-pg/src/index.js";
 import type { Queryable } from "../../../runtime-pg/src/index.js";
 import type { IsolatedDatabase } from "../../../runtime-pg/src/test-support/index.js";
+import { runRoles } from "../../../runtime-pg/test/live/run-roles.js";
 import { connectAs, queryAs } from "../../../runtime-pg/test/live/support.js";
 
 const invoices = fileURLToPath(new URL("../../src/examples/invoice-approval/", import.meta.url));
@@ -59,24 +60,20 @@ export const AUDIENCE = "https://billing.test";
 /** The seeded people the address lookup knows (`NTF-11`). */
 const PEOPLE = [ALICE, BOB, "usr_carol"] as const;
 
-/** The roles `role-split.sql` creates, under `prefix`: roles are cluster-global, so each live file takes a prefix of its own. */
-export function rolesOf(prefix: string) {
-  return {
-    owner: `${prefix}_migration_owner`,
-    invocation: `${prefix}_app_invocation`,
-    runtime: `${prefix}_runtime`,
-    reader: `${prefix}_reader`,
-    drain: `${prefix}_outbox_drain`,
-    prune: `${prefix}_runtime_prune`,
-    notifications: `${prefix}_notifications`,
-    notificationsReader: `${prefix}_notifications_reader`,
-    notificationDrain: `${prefix}_notification_drain`,
-    notificationPrune: `${prefix}_notification_prune`,
-  } as const;
-}
-export type Roles = ReturnType<typeof rolesOf>;
-/** As the example's `role-split.sql` spells them. */
-export const ROLES = rolesOf("metrics");
+/** The roles `role-split.sql` creates, under names of this run's own. */
+const run = runRoles({
+  owner: "metrics_migration_owner",
+  invocation: "metrics_app_invocation",
+  runtime: "metrics_runtime",
+  reader: "metrics_reader",
+  drain: "metrics_outbox_drain",
+  prune: "metrics_runtime_prune",
+  notifications: "metrics_notifications",
+  notificationsReader: "metrics_notifications_reader",
+  notificationDrain: "metrics_notification_drain",
+  notificationPrune: "metrics_notification_prune",
+});
+export const ROLES = run.roles;
 
 /**
  * Applies runtime-pg's migrations, then the example's: invoice-approval's
@@ -84,16 +81,16 @@ export const ROLES = rolesOf("metrics");
  * role split, copied side by side as an adopter lays out a migrations
  * directory. Returns the directory, which the caller removes.
  */
-export async function applyExample(db: IsolatedDatabase, roles: Roles = ROLES): Promise<string> {
+export async function applyExample(db: IsolatedDatabase): Promise<string> {
   const dir = mkdtempSync(join(tmpdir(), "actionspace-metrics-"));
   for (const name of ["0000_invoices.sql", "0001_files.sql"]) copyFileSync(join(invoices, "migrations", name), join(dir, name));
   for (const name of readdirSync(join(example, "migrations"))) copyFileSync(join(example, "migrations", name), join(dir, name));
   const split = readFileSync(join(example, "role-split.sql"), "utf8");
-  writeFileSync(join(dir, "role-split.sql"), split.replaceAll("metrics_", roles.owner.replace(/_migration_owner$/, "_")));
+  writeFileSync(join(dir, "role-split.sql"), run.rename(split));
   const connection = await db.connect();
   try {
     await applyMigrations(connection, { app: "metrics-runtime", dir: RUNTIME_PG_MIGRATIONS, roleSplit: false });
-    await applyMigrations(connection, { app: APP, dir, owner: roles.owner });
+    await applyMigrations(connection, { app: APP, dir, owner: ROLES.owner });
   } catch (error) {
     rmSync(dir, { recursive: true, force: true });
     throw error;
@@ -119,21 +116,20 @@ export interface Composed {
 export const ORIGIN = "https://billing.test";
 
 export interface ComposeOptions {
-  roles?: Roles;
   /** The clock the subscriptions, the dashboard's presets, the drain and the tick read; the metric's own `now()` is the database's. */
   now?: () => Date;
 }
 
-export async function composeMetrics(db: IsolatedDatabase, options: Roles | ComposeOptions = {}): Promise<Composed> {
-  const { roles = ROLES, now = () => new Date() } = "owner" in options ? { roles: options } : options;
+export async function composeMetrics(db: IsolatedDatabase, options: ComposeOptions = {}): Promise<Composed> {
+  const { now = () => new Date() } = options;
   const connect = () => db.connect();
-  const invocation = async (): Promise<Queryable> => queryAs(connect, roles.invocation);
+  const invocation = async (): Promise<Queryable> => queryAs(connect, ROLES.invocation);
   const tables = RUNTIME_PG_TABLES;
   // `DATA-05`: the notifications domain's units run as its own roles; every other domain's as the runtime's.
   const handles = createPgDomainHandles({
     connect,
     roleFor: ({ domain, read_only }) =>
-      domain === "notifications" ? (read_only ? roles.notificationsReader : roles.notifications) : read_only ? roles.reader : roles.runtime,
+      domain === "notifications" ? (read_only ? ROLES.notificationsReader : ROLES.notifications) : read_only ? ROLES.reader : ROLES.runtime,
   });
   const visibilitySession = createPgVisibilitySession({ handleOf: pgHandleOf });
   const logger = createLogger({ app: APP, build: "abc123def456.lock.reg", write: () => undefined });
@@ -147,10 +143,10 @@ export async function composeMetrics(db: IsolatedDatabase, options: Roles | Comp
     due: (tx, read) => readDueMetricSubscriptions({ handleOf: pgHandleOf }, tx, read),
     erasure: {
       subscriptions: (tx, sub) => eraseMetricSubscriptionSubject({ handleOf: pgHandleOf }, tx, sub),
-      notifications: (tx, sub) => eraseNotificationSubject({ handleOf: pgHandleOf, role: roles.notificationPrune }, tx, sub),
+      notifications: (tx, sub) => eraseNotificationSubject({ handleOf: pgHandleOf, role: ROLES.notificationPrune }, tx, sub),
     },
     notifications: {
-      store: createPgNotificationDrainStore({ client: async () => queryAs(connect, roles.notificationDrain) }),
+      store: createPgNotificationDrainStore({ client: async () => queryAs(connect, ROLES.notificationDrain) }),
       provider: capture,
       addresses,
       origin: ORIGIN,
@@ -163,7 +159,7 @@ export async function composeMetrics(db: IsolatedDatabase, options: Roles | Comp
     app: APP,
     build_stamp: "9f2c8d1a4b7e0c3f6a9d2b5e8c1f4a7d0b3e6c92.4b8e12c0d3f9.7a1de99c04b2",
     freeze: createMemoryFreezeStore(),
-    limiter: createPgRateLimiter({ client: invocation, connect: () => connectAs(connect, roles.invocation), handleOf: pgHandleOf, tables }),
+    limiter: createPgRateLimiter({ client: invocation, connect: () => connectAs(connect, ROLES.invocation), handleOf: pgHandleOf, tables }),
     budget: createPgBudgetLedger({ client: invocation, handleOf: pgHandleOf, tables }),
     effects: { stage: async () => undefined, send: async () => undefined, record: async () => undefined },
     audit: { emit: async () => undefined },

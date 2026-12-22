@@ -22,14 +22,15 @@ import { resetKernelIdentity } from "../../src/identity/policy.js";
 import { KERNEL_SCOPES } from "../../src/identity/scopes.js";
 import { ISSUER, configureFixtureIdentity } from "../identity-fixture.js";
 import { liveDbConfig } from "../../../runtime-pg/test/live/env.js";
+import { runRoles } from "../../../runtime-pg/test/live/run-roles.js";
 import { runtimeDatabase } from "./runtime-database.js";
 
-const ROLES: KernelDatabaseRoles = {
+const ROLES: KernelDatabaseRoles = runRoles({
   owner: "kernel_mcred_live_owner",
   runtime: "kernel_mcred_live_runtime",
   operator: "kernel_mcred_live_operator",
   readOnly: "kernel_mcred_live_readonly",
-};
+}).roles;
 
 const ADMIN = "usr_01KMCREDLIVEADM1N0000000A";
 const SERVICE = "svc_mcred_notes";
@@ -85,7 +86,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   resetKernelIdentity();
-  await db?.close();
+  await db?.close({ dropRoles: Object.values(ROLES) });
 });
 
 describe("the model credential area, as the runtime role", () => {

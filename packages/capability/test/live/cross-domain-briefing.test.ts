@@ -76,6 +76,7 @@ import { ERASED_RESPONSE_WINDOW_SECONDS, PRUNE_IDEMPOTENCY, runPruneIdempotency 
 import { createRelationStore } from "../../src/examples/cross-domain-briefing/authz/visibility.js";
 import { personStore } from "../../src/examples/cross-domain-briefing/db/contacts/people.js";
 import type { PersonFilters } from "../../src/examples/cross-domain-briefing/db/contacts/people.js";
+import { ROLES as EXAMPLE_ROLES, roleFor } from "../../src/examples/cross-domain-briefing/db/roles.js";
 import { firmStore } from "../../src/examples/cross-domain-briefing/db/investors/firms.js";
 import { APP, SCOPES } from "../../src/examples/cross-domain-briefing/scopes.js";
 import { SEED, SEED_USERS, loadSeed } from "../../src/examples/cross-domain-briefing/seed.js";
@@ -108,11 +109,11 @@ import type { Queryable, VectorIndexKind } from "../../../runtime-pg/src/index.j
 import { createIsolatedDatabase } from "../../../runtime-pg/src/test-support/index.js";
 import type { IsolatedDatabase } from "../../../runtime-pg/src/test-support/index.js";
 import { liveDbConfig } from "../../../runtime-pg/test/live/env.js";
+import { runRoles } from "../../../runtime-pg/test/live/run-roles.js";
 import { canManageRoles, connectAs, NEEDS_SUPERUSER, queryAs } from "../../../runtime-pg/test/live/support.js";
 import { GOLDEN_DEPTH, GOLDEN_RECALL_AT_TEN, runGoldenSet } from "../../../conformance/src/golden-set.js";
 import type { GoldenCase } from "../../../conformance/src/golden-set.js";
 import { CROWD } from "./cross-domain-briefing.golden-crowd.js";
-import { runRoles } from "./cross-domain-briefing.roles.js";
 import { GOLDEN_AGES, GOLDEN_PREFIX_SET, GOLDEN_SET, GOLDEN_TOPICS, GOLDEN_VECTOR_SET } from "./cross-domain-briefing.golden-set.js";
 
 const example = fileURLToPath(new URL("../../src/examples/cross-domain-briefing/", import.meta.url));
@@ -122,7 +123,7 @@ const FIRM = SEED.firm_in_three_domains;
 let db: IsolatedDatabase;
 let dir: string | undefined;
 let rolesAvailable = false;
-const { roles: ROLES, roleFor, rename } = runRoles();
+const { roles: ROLES, named, rename } = runRoles(EXAMPLE_ROLES);
 let tokens: TestTokens;
 let rest: Hono;
 let restByMeaning: Hono;
@@ -230,7 +231,7 @@ function compose(
   const connect = () => db.connect();
   const invocation = async (): Promise<Queryable> => queryAs(connect, ROLES.invocation);
   const tables = RUNTIME_PG_TABLES;
-  const handles = createPgDomainHandles({ connect, roleFor });
+  const handles = createPgDomainHandles({ connect, roleFor: (unit) => named(roleFor(unit)) });
   const visibilitySession = createPgVisibilitySession({ handleOf: pgHandleOf });
   const logger = createLogger({ app: APP, build: "abc123def456.lock.reg", write: () => undefined });
   // The one ledger: the pipeline records each reported spend on it, and a briefing asks it for room before each model call.

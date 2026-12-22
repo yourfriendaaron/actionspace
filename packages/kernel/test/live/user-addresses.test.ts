@@ -35,14 +35,15 @@ import type { ProviderTokenVerifier } from "../../src/identity/provider.js";
 import { KERNEL_SCOPES } from "../../src/identity/scopes.js";
 import { ISSUER } from "../identity-fixture.js";
 import { liveDbConfig } from "../../../runtime-pg/test/live/env.js";
+import { runRoles } from "../../../runtime-pg/test/live/run-roles.js";
 import { runtimeDatabase } from "./runtime-database.js";
 
-const ROLES: KernelDatabaseRoles = {
+const ROLES: KernelDatabaseRoles = runRoles({
   owner: "kernel_addr_live_owner",
   runtime: "kernel_addr_live_runtime",
   operator: "kernel_addr_live_operator",
   readOnly: "kernel_addr_live_readonly",
-};
+}).roles;
 
 const DOMAIN = "fixture.test";
 const JWKS_URI = "https://keys.fixture.test/certs";
@@ -198,7 +199,7 @@ beforeAll(async () => {
 }, 120_000);
 
 afterAll(async () => {
-  await db?.close();
+  await db?.close({ dropRoles: Object.values(ROLES) });
 });
 
 describe("the people a verified address names, as the runtime role", () => {

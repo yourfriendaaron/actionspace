@@ -113,10 +113,11 @@ describe("CAP-17, the window is genuinely sliding per capability and acting prin
     expect((await limiter.take({ capability: "c", principalSub: "usr_a", limit: "1/minute" })).allowed).toBe(false);
   });
 
-  // This key's lock only: concurrent live files take advisory locks too.
+  // This key's lock in this database only: concurrent live files take advisory locks too, and another run takes this one.
   const HELD_KEY = `SELECT count(*)::int AS n FROM pg_locks
     WHERE locktype = 'advisory' AND granted AND objsubid = 1
-      AND ((classid::bigint << 32) | objid::bigint) = hashtextextended($1, 0::bigint)`;
+      AND ((classid::bigint << 32) | objid::bigint) = hashtextextended($1, 0::bigint)
+      AND database = (SELECT oid FROM pg_database WHERE datname = current_database())`;
 
   it("takes the transaction-scoped advisory lock, and holds nothing after the commit", async () => {
     const db = createLocalDb();

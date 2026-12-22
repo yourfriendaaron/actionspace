@@ -17,13 +17,14 @@ import { createFeedStore } from "../../src/db/audit/feed.js";
 import { appendAuditEntry, fitOwnRow } from "../../src/domain/audit.js";
 import { readBackgroundCounts, readFeed } from "../../src/domain/audit-feed.js";
 import { liveDbConfig } from "../../../runtime-pg/test/live/env.js";
+import { runRoles } from "../../../runtime-pg/test/live/run-roles.js";
 
-const ROLES: KernelDatabaseRoles = {
+const ROLES: KernelDatabaseRoles = runRoles({
   owner: "kernel_feed_live_owner",
   runtime: "kernel_feed_live_runtime",
   operator: "kernel_feed_live_operator",
   readOnly: "kernel_feed_live_readonly",
-};
+}).roles;
 
 const ADMIN = "usr_01FEEDLIVEADMIN";
 
@@ -74,7 +75,7 @@ beforeAll(async () => {
 afterAll(async () => {
   await runtime?.query("RESET ROLE").catch(() => undefined);
   await runtime?.release();
-  await db?.close();
+  await db?.close({ dropRoles: Object.values(ROLES) });
 });
 
 describe("the activity feed on PostgreSQL", () => {

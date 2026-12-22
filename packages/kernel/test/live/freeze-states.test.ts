@@ -11,14 +11,15 @@ import type { KernelDatabaseRoles } from "../../src/commands/role-split.js";
 import type { KernelDatabase } from "../../src/db-client.js";
 import { createFreezeStates, createFreezeStore } from "../../src/db/runtime/freeze.js";
 import { liveDbConfig } from "../../../runtime-pg/test/live/env.js";
+import { runRoles } from "../../../runtime-pg/test/live/run-roles.js";
 import { runtimeDatabase } from "./runtime-database.js";
 
-const ROLES: KernelDatabaseRoles = {
+const ROLES: KernelDatabaseRoles = runRoles({
   owner: "kernel_freeze_live_owner",
   runtime: "kernel_freeze_live_runtime",
   operator: "kernel_freeze_live_operator",
   readOnly: "kernel_freeze_live_readonly",
-};
+}).roles;
 
 let db: IsolatedDatabase;
 let kernelDb: KernelDatabase;
@@ -35,7 +36,7 @@ beforeAll(async () => {
 }, 120_000);
 
 afterAll(async () => {
-  await db?.close();
+  await db?.close({ dropRoles: Object.values(ROLES) });
 });
 
 describe("createFreezeStates, as the runtime role", () => {

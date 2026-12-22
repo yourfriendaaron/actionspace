@@ -8,6 +8,9 @@ import { afterAll, describe, expect, it, vi } from "vitest";
 import { assertIdentifier, createIsolatedDatabase, LiveDbConfigError } from "../../src/test-support/index.js";
 import type { IsolatedDatabase } from "../../src/test-support/index.js";
 import { liveDbConfig } from "./env.js";
+import { runRoles } from "./run-roles.js";
+
+const { RETRY, GUARD } = runRoles({ RETRY: "as_oim_retry_role", GUARD: "as_oim_guard_role" }).roles;
 
 const opened: IsolatedDatabase[] = [];
 
@@ -210,13 +213,13 @@ describe("cleanup failure is loud and the handle retries", () => {
     const subject = await createIsolatedDatabase(liveDbConfig);
     const database = assertIdentifier(liveDbConfig.database);
     try {
-      await observer.raw("DROP ROLE IF EXISTS as_oim_retry_role");
-      await observer.raw("CREATE ROLE as_oim_retry_role NOLOGIN");
+      await observer.raw(`DROP ROLE IF EXISTS ${RETRY}`);
+      await observer.raw(`CREATE ROLE ${RETRY} NOLOGIN`);
       // A grant in the CONFIGURED database (never dropped) blocks `DROP ROLE`
       // after the isolated database is gone.
-      await observer.raw(`GRANT CONNECT ON DATABASE ${database} TO as_oim_retry_role`);
+      await observer.raw(`GRANT CONNECT ON DATABASE ${database} TO ${RETRY}`);
 
-      await expect(subject.close({ dropRoles: ["as_oim_retry_role"] })).rejects.toThrow(
+      await expect(subject.close({ dropRoles: [RETRY] })).rejects.toThrow(
         /cannot be dropped because some objects depend on it/,
       );
       const gone = await observer.raw("SELECT count(*)::int AS n FROM pg_database WHERE datname = $1", [
@@ -224,13 +227,13 @@ describe("cleanup failure is loud and the handle retries", () => {
       ]);
       expect(Number(gone.rows[0]?.["n"])).toBe(0);
 
-      await observer.raw(`REVOKE CONNECT ON DATABASE ${database} FROM as_oim_retry_role`);
-      await subject.close({ dropRoles: ["as_oim_retry_role"] });
-      const roleGone = await observer.raw("SELECT count(*)::int AS n FROM pg_roles WHERE rolname = 'as_oim_retry_role'");
+      await observer.raw(`REVOKE CONNECT ON DATABASE ${database} FROM ${RETRY}`);
+      await subject.close({ dropRoles: [RETRY] });
+      const roleGone = await observer.raw(`SELECT count(*)::int AS n FROM pg_roles WHERE rolname = '${RETRY}'`);
       expect(Number(roleGone.rows[0]?.["n"])).toBe(0);
     } finally {
-      await observer.raw(`REVOKE CONNECT ON DATABASE ${database} FROM as_oim_retry_role`).catch(() => undefined);
-      await observer.raw("DROP ROLE IF EXISTS as_oim_retry_role").catch(() => undefined);
+      await observer.raw(`REVOKE CONNECT ON DATABASE ${database} FROM ${RETRY}`).catch(() => undefined);
+      await observer.raw(`DROP ROLE IF EXISTS ${RETRY}`).catch(() => undefined);
       await subject.close().catch(() => undefined);
     }
   });
@@ -250,12 +253,12 @@ describe("the role list refuses targets nobody may drop", () => {
   it("refuses the configured role before dropping anything, and still removes the database", async () => {
     const observer = await open();
     const subject = await createIsolatedDatabase(liveDbConfig);
-    await observer.raw("DROP ROLE IF EXISTS as_oim_guard_role");
-    await observer.raw("CREATE ROLE as_oim_guard_role NOLOGIN");
+    await observer.raw(`DROP ROLE IF EXISTS ${GUARD}`);
+    await observer.raw(`CREATE ROLE ${GUARD} NOLOGIN`);
     try {
       // Droppable entry FIRST: proves the whole list is validated before any drop.
       await expect(
-        subject.close({ dropRoles: ["as_oim_guard_role", liveDbConfig.user] }),
+        subject.close({ dropRoles: [GUARD, liveDbConfig.user] }),
       ).rejects.toThrow(LiveDbConfigError);
 
       // The database is removed before the role list is examined.
@@ -264,19 +267,19 @@ describe("the role list refuses targets nobody may drop", () => {
       ]);
       expect(Number(database.rows[0]?.["n"])).toBe(0);
 
-      const guard = await observer.raw("SELECT count(*)::int AS n FROM pg_roles WHERE rolname = 'as_oim_guard_role'");
+      const guard = await observer.raw(`SELECT count(*)::int AS n FROM pg_roles WHERE rolname = '${GUARD}'`);
       expect(Number(guard.rows[0]?.["n"])).toBe(1);
       const configured = await observer.raw("SELECT count(*)::int AS n FROM pg_roles WHERE rolname = $1", [
         liveDbConfig.user,
       ]);
       expect(Number(configured.rows[0]?.["n"])).toBe(1);
 
-      await subject.close({ dropRoles: ["as_oim_guard_role"] });
-      const after = await observer.raw("SELECT count(*)::int AS n FROM pg_roles WHERE rolname = 'as_oim_guard_role'");
+      await subject.close({ dropRoles: [GUARD] });
+      const after = await observer.raw(`SELECT count(*)::int AS n FROM pg_roles WHERE rolname = '${GUARD}'`);
       expect(Number(after.rows[0]?.["n"])).toBe(0);
     } finally {
       await subject.close().catch(() => undefined);
-      await observer.raw("DROP ROLE IF EXISTS as_oim_guard_role").catch(() => undefined);
+      await observer.raw(`DROP ROLE IF EXISTS ${GUARD}`).catch(() => undefined);
     }
   });
 

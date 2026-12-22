@@ -42,14 +42,15 @@ import type { ProtocolSurfaceDeps } from "../../src/surfaces/protocol-surface.js
 import { APP_AUDIENCE, ISSUER, configureFixtureIdentity } from "../identity-fixture.js";
 import { fixtureSigningKey } from "../client-metadata-fixture.js";
 import { liveDbConfig } from "../../../runtime-pg/test/live/env.js";
+import { runRoles } from "../../../runtime-pg/test/live/run-roles.js";
 import { runtimeDatabase } from "./runtime-database.js";
 
-const ROLES: KernelDatabaseRoles = {
+const ROLES: KernelDatabaseRoles = runRoles({
   owner: "kernel_display_live_owner",
   runtime: "kernel_display_live_runtime",
   operator: "kernel_display_live_operator",
   readOnly: "kernel_display_live_readonly",
-};
+}).roles;
 
 const PERSON = "usr_01DISPLAYLIVEADMIN";
 const CLIENT_ID = "app_01DISPLAYLIVENOTES";
@@ -226,7 +227,7 @@ afterAll(async () => {
   resetKernelIdentity();
   await runtime?.query("RESET ROLE").catch(() => undefined);
   await runtime?.release();
-  await db?.close();
+  await db?.close({ dropRoles: Object.values(ROLES) });
 });
 
 describe("the display migration", () => {
@@ -498,7 +499,7 @@ describe("a stopped or replaced display's codes and families over the real store
       });
       // Held until the second rebind waits on this one, or finished without waiting.
       await expect
-        .poll(async () => settled || (await handle.query(`SELECT 1 FROM pg_locks WHERE NOT granted AND locktype IN ('transactionid', 'tuple')`)).rows.length > 0)
+        .poll(async () => settled || (await handle.query(`SELECT 1 FROM pg_locks l JOIN pg_stat_activity a ON a.pid = l.pid WHERE NOT l.granted AND l.locktype IN ('transactionid', 'tuple') AND a.datname = current_database()`)).rows.length > 0)
         .toBe(true);
     });
     await second;

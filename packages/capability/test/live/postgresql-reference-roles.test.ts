@@ -5,7 +5,7 @@
  * skip (counted by the live guard); the first test renames roles to the login
  * so the SQL is proved on any tier.
  */
-import { copyFileSync, mkdtempSync, mkdirSync, readFileSync, rmSync } from "node:fs";
+import { copyFileSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -31,12 +31,13 @@ import type { MigrateReport, Queryable } from "../../../runtime-pg/src/index.js"
 import { createIsolatedDatabase } from "../../../runtime-pg/src/test-support/index.js";
 import type { IsolatedDatabase } from "../../../runtime-pg/src/test-support/index.js";
 import { liveDbConfig } from "../../../runtime-pg/test/live/env.js";
+import { runRoles } from "../../../runtime-pg/test/live/run-roles.js";
 import { canManageRoles, connectAs, NEEDS_SUPERUSER, queryAs } from "../../../runtime-pg/test/live/support.js";
 import type { AuditEnvelope } from "../../src/index.js";
 
 const reference = fileURLToPath(new URL("../../src/examples/postgresql-app/", import.meta.url));
 
-const ROLES = {
+const { roles: ROLES, rename } = runRoles({
   owner: "example_migration_owner",
   invocation: "example_app_invocation",
   billing: "example_billing_runtime",
@@ -45,7 +46,7 @@ const ROLES = {
   purchasingReader: "example_purchasing_reader",
   drain: "example_outbox_drain",
   prune: "example_runtime_prune",
-} as const;
+});
 
 const tables = RUNTIME_PG_TABLES;
 const DENIED = /permission denied/;
@@ -62,7 +63,7 @@ function adopterLayout(): string {
     copyFileSync(join(reference, "migrations", name), join(made, name));
   }
   mkdirSync(join(made, "meta"));
-  copyFileSync(join(reference, "role-split.sql"), join(made, "role-split.sql"));
+  writeFileSync(join(made, "role-split.sql"), rename(readFileSync(join(reference, "role-split.sql"), "utf8")));
   return made;
 }
 

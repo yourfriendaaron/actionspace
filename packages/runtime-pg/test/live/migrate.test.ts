@@ -17,7 +17,10 @@ import {
   splitOnBreakpoints,
 } from "../../src/index.js";
 import { closeLocalDb, createLocalDb, createPooledDb } from "./support.js";
+import { runRoles } from "./run-roles.js";
 import type { RawQuery } from "./support.js";
+
+const { OWNER } = runRoles({ OWNER: "fixture_migration_owner" }).roles;
 
 const made: string[] = [];
 
@@ -26,7 +29,7 @@ afterEach(() => {
 });
 
 // The role-split tests' cluster-global role is dropped after the database, when it owns nothing.
-afterAll(() => closeLocalDb({ dropRoles: ["fixture_migration_owner"] }));
+afterAll(() => closeLocalDb({ dropRoles: [OWNER] }));
 
 function migrationsDir(files: Record<string, string>): string {
   const dir = mkdtempSync(join(tmpdir(), "actionspace-migrate-"));
@@ -76,7 +79,7 @@ describe("readMigrations: filename order is the sequence (DATA-06)", () => {
     const dir = migrationsDir({
       "0001_second.sql": SECOND,
       "0000_first.sql": FIRST,
-      "role-split.sql": "CREATE ROLE fixture_migration_owner NOLOGIN;",
+      "role-split.sql": `CREATE ROLE ${OWNER} NOLOGIN;`,
       "notes.txt": "not sql",
     });
     expect(readMigrations(dir).map((file) => file.name)).toEqual(["0000_first.sql", "0001_second.sql"]);
@@ -249,13 +252,13 @@ describe("the four refusals", () => {
 
 describe("the role split is ordered around the numbered files, not among them", () => {
   const ROLE_SPLIT = `-- prose with a semicolon; and another;
-CREATE ROLE fixture_migration_owner NOLOGIN;
-GRANT USAGE, CREATE ON SCHEMA fixture TO fixture_migration_owner;
-ALTER TABLE fixture.one OWNER TO fixture_migration_owner;`;
+CREATE ROLE ${OWNER} NOLOGIN;
+GRANT USAGE, CREATE ON SCHEMA fixture TO ${OWNER};
+ALTER TABLE fixture.one OWNER TO ${OWNER};`;
 
   it("is never tracked, and runs on every run — including the run that applies nothing", async () => {
     const db = await freshDb();
-    await db.raw("DROP ROLE IF EXISTS fixture_migration_owner");
+    await db.raw(`DROP ROLE IF EXISTS ${OWNER}`);
     const dir = migrationsDir({ "0000_first.sql": FIRST, "role-split.sql": ROLE_SPLIT });
 
     const first = await applyMigrations(db.client, { app: "fixture", dir });
@@ -269,7 +272,7 @@ ALTER TABLE fixture.one OWNER TO fixture_migration_owner;`;
     expect(second.roleSplitStatements).toBe(3);
 
     const owner = await db.raw("SELECT tableowner FROM pg_tables WHERE schemaname = 'fixture' AND tablename = 'one'");
-    expect(owner.rows[0]?.["tableowner"]).toBe("fixture_migration_owner");
+    expect(owner.rows[0]?.["tableowner"]).toBe(OWNER);
   });
 
   it("tolerates only CREATE ROLE: a failing GRANT is an error, never a silent no-op", async () => {
@@ -283,22 +286,22 @@ ALTER TABLE fixture.one OWNER TO fixture_migration_owner;`;
 
   it("assumes the migration owner once the split has created it, and still records the run", async () => {
     const db = await freshDb();
-    await db.raw("DROP ROLE IF EXISTS fixture_migration_owner");
+    await db.raw(`DROP ROLE IF EXISTS ${OWNER}`);
     const dir = migrationsDir({ "0000_first.sql": FIRST, "role-split.sql": ROLE_SPLIT });
 
-    const first = await applyMigrations(db.client, { app: "fixture", dir, owner: "fixture_migration_owner" });
+    const first = await applyMigrations(db.client, { app: "fixture", dir, owner: OWNER });
     expect(first.ranAs).toBeUndefined();
 
     // Now the role exists: the new table is the owner's (DATA-05), and the
     // ledger row still lands because RESET ROLE precedes it.
     writeFileSync(join(dir, "0001_owned.sql"), "CREATE TABLE fixture.owned (id text PRIMARY KEY);");
-    const second = await applyMigrations(db.client, { app: "fixture", dir, owner: "fixture_migration_owner" });
-    expect(second.ranAs).toBe("fixture_migration_owner");
+    const second = await applyMigrations(db.client, { app: "fixture", dir, owner: OWNER });
+    expect(second.ranAs).toBe(OWNER);
     expect(second.applied).toEqual(["0001_owned.sql"]);
     expect(await ledger(db.raw)).toEqual(["0000_first.sql", "0001_owned.sql"]);
 
     const owner = await db.raw("SELECT tableowner FROM pg_tables WHERE schemaname = 'fixture' AND tablename = 'owned'");
-    expect(owner.rows[0]?.["tableowner"]).toBe("fixture_migration_owner");
+    expect(owner.rows[0]?.["tableowner"]).toBe(OWNER);
   });
 
   it("refuses a role name it would have to interpolate blindly", async () => {
