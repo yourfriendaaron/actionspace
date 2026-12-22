@@ -934,7 +934,7 @@ export function readSql(sources: readonly MigrationSource[]): SqlModel {
           const key = resolve(name);
           holder(key).delete(key);
           model.foreignKeys = model.foreignKeys.filter((fk) => fk.from !== key);
-          for (const objects of model.grantOptions.values()) objects.delete(`TABLE ${key}`);
+          for (const granted of model.grantOptions.values()) granted.delete(`TABLE ${key}`);
         }
         continue;
       }
