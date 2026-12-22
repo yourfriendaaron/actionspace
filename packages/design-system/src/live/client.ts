@@ -24,11 +24,11 @@
  *   that type, and the keyed `useResource` reads (`resources.ts`) the same
  *   way; their refetch is the app's ordinary authenticated read. A mounted
  *   keyed read's type is watched as an active query's is. A change read
- *   answered 401 ends the session's keyed reads (`resources.ts`
+ *   answered 401 ends the session's reads (`resources.ts`
  *   `endSession`): every kept answer is dropped, here and in the origin's
- *   other tabs, and the mounted keyed readers read again. The app's query
- *   cache is emptied the same way: a mounted TanStack query goes back to its
- *   loading state before any render and reads again.
+ *   other tabs, and every mounted `useResource` goes back to its loading state
+ *   and reads again. The app's query cache is emptied the same way, a mounted
+ *   TanStack query's answer going before any render.
  * - Every request carries `withDeadline`'s per-wait deadline joined to the
  *   caller's signal (`DSN-20`). TanStack Query aborts a query's signal when
  *   its key moves on or its last observer goes, so a `queryFn` that passes
@@ -60,7 +60,7 @@ import {
   type ReloadReason,
   type ReloadScheduler,
 } from "./reload.js";
-import { endSession, invalidateResources, onSessionEnd, resourceKeysRead } from "./resources.js";
+import { endSession, invalidateResources, onSessionEnd, readStopped, resourceKeysRead } from "./resources.js";
 import {
   BUILD_HEADER,
   CHANGES_PATH,
@@ -601,6 +601,7 @@ export function createLiveClient(options: LiveClientOptions): LiveClient {
           // The session ended, perhaps in another tab: no answer read under it stays, and the screens read again.
           endSession();
           invalidateResources(() => true);
+          readStopped();
           readBlanked();
         }
         const wait = retryAfterMs(response.headers.get("Retry-After"), clock.now());
@@ -613,6 +614,7 @@ export function createLiveClient(options: LiveClientOptions): LiveClient {
       cursor = body.cursor;
       invalidate(unreported ? watched : body.changed.filter((type) => watched.includes(type)));
       // The session answers after all: a Sign out the browser never sent, or one signed in again.
+      readStopped();
       readBlanked();
       return { kind: "ok" };
     } catch {
