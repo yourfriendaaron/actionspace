@@ -8,6 +8,9 @@
  * Each sign-in and step-up holds its own flow cookie, so tabs do not end each other's.
  */
 
+import { createServer } from "node:http";
+import type { Server } from "node:http";
+import type { AddressInfo } from "node:net";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { captureLogger } from "@yourfriendaaron/capability/testing";
 import type { Logger } from "@yourfriendaaron/capability";
@@ -31,7 +34,7 @@ const PROVIDER = {
   redirectUri: `${ISSUER}/authorize/callback`,
 };
 
-function surface(establish: () => Promise<SignInResult>, logger?: Logger, clients?: { findById(id: string): Promise<unknown> }) {
+function surface(establish: () => Promise<SignInResult>, logger?: Logger, clients?: { findById(id: string): Promise<unknown> }, provider = PROVIDER) {
   return createProtocolSurface({
     ...(logger === undefined ? {} : { logger }),
     signingKeys: { jwks: async () => ({ keys: [] }) },
@@ -39,7 +42,7 @@ function surface(establish: () => Promise<SignInResult>, logger?: Logger, client
     token: { users: { findBySubject: async () => undefined } },
     stateSecret: STATE_SECRET,
     authorizeLimit: { limiter: countingLimiter(), trustedProxyHops: 0 },
-    provider: PROVIDER,
+    provider,
     establishSession: establish,
   } as unknown as ProtocolSurfaceDeps);
 }
@@ -110,6 +113,46 @@ describe("the provider callback after the person's sessions ended", () => {
     expect(response.status).toBe(302);
     expect(response.headers.get("location")).toBe(`${ISSUER}/apps/notes`);
     expect(response.headers.getSetCookie().some((line) => line.startsWith(`${kernelSurfaces().cookieNames.session}=`))).toBe(true);
+  });
+});
+
+describe("the code exchange at the identity provider", () => {
+  beforeEach(() => {
+    configureFixtureIdentity();
+    configureKernelSurfaces(fixtureSurfacesConfig(ISSUER));
+  });
+  afterEach(() => resetKernelSurfaces());
+
+  it("follows no redirect, so the client secret reaches no other origin", async () => {
+    const received: string[] = [];
+    const elsewhere = createServer((req, res) => {
+      req.on("data", (chunk: Buffer) => received.push(chunk.toString()));
+      req.on("end", () => res.end(JSON.stringify({ id_token: "elsewhere" })));
+      received.push(req.url ?? "");
+    });
+    const listen = (server: Server) =>
+      new Promise<string>((resolve) => server.listen(0, "127.0.0.1", () => resolve(`http://127.0.0.1:${String((server.address() as AddressInfo).port)}`)));
+    const target = await listen(elsewhere);
+    let exchanged = 0;
+    const provider = createServer((req, res) => {
+      exchanged += 1;
+      req.resume();
+      res.writeHead(307, { location: `${target}/token` }).end();
+    });
+    try {
+      const tokenEndpoint = `${await listen(provider)}/token`;
+      const establish = vi.fn(async (): Promise<SignInResult> => ({ subject: "usr_person", email: "person@fixture.test", displayName: undefined, created: false }));
+      const response = await callback(surface(establish, undefined, undefined, { ...PROVIDER, tokenEndpoint }), { returnTo: "/inbox", params: {} });
+      expect(response.status).toBe(400);
+      expect(establish).not.toHaveBeenCalled();
+      expect(exchanged).toBe(1);
+      expect(received).toEqual([]);
+    } finally {
+      for (const server of [provider, elsewhere]) {
+        server.closeAllConnections();
+        await new Promise((resolve) => server.close(resolve));
+      }
+    }
   });
 });
 
