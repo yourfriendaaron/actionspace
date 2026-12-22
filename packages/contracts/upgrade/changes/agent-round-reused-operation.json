@@ -1,0 +1,7 @@
+{
+  "traps": [
+    {
+      "what": "createNativeHarness counts a model round the ledger refuses as operation_reused as a failed attempt, and the next attempt books a new operation id. A round rerun after an erasure shortened its history no longer waits for the task's wall clock. The log event agent_model_call_failed names operation_reused, and a hold the first run left stays on the budget until the kernel's recovery releases it."
+    }
+  ]
+}

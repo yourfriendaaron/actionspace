@@ -21,7 +21,7 @@ import { Worker } from "@temporalio/worker";
 import type { WorkflowBundle } from "@temporalio/worker";
 import { DeterminismViolationError } from "@temporalio/workflow";
 import { beforeAll, describe, expect, it } from "vitest";
-import { ACT_OVER_CAP_PATCH, CLOSING_ROUND_PATCH, NO_CONSENT_PATCH, PAYEE_MISMATCH_PATCH, TRANSCRIPT_STORE_PATCH } from "../src/workflow-core.js";
+import { ACT_OVER_CAP_PATCH, BOUNDED_ROUND_PATCH, CLOSING_ROUND_PATCH, LATE_TRIGGER_PATCH, NO_CONSENT_PATCH, PAYEE_MISMATCH_PATCH, TRANSCRIPT_STORE_PATCH } from "../src/workflow-core.js";
 import { WORKFLOWS, bundle, fixturePath, installQuietRuntime } from "./support/temporal.js";
 
 const dir = fileURLToPath(new URL("./histories/", import.meta.url));
@@ -64,6 +64,8 @@ describe("the replay check over committed histories", () => {
       "lab-waited-past-mandate.json",
       "lab-waiting-review.json",
       "lab-worker-second-writer.json",
+      // A trigger that arrived while the model gave its finish, read in another round (`LATE_TRIGGER_PATCH`).
+      "late-trigger.json",
       // A list read's first page, the act over its set refused, the last page, the act (`MCP-32`).
       "list-read.json",
       // J8 (as-cvg.6): a payout the cumulative cap refused, a payout retried across its worker's kill, an over-cap payout staged and confirmed, a payee changed after signing.
@@ -76,6 +78,8 @@ describe("the replay check over committed histories", () => {
       "repair-waited-resumed.json",
       // A task at its round bound before `CLOSING_ROUND_PATCH`, whose last round ran the tool it proposed.
       "round-limit-before-closing.json",
+      // A person's stop while the model round was retried (`BOUNDED_ROUND_PATCH`).
+      "stopped-mid-round.json",
       "taken-over.json",
       // Past `transcript-store-v1`: a read, a wait, a note and a finish, by id only.
       "transcript-store-v1.json",
@@ -96,6 +100,7 @@ describe("the replay check over committed histories", () => {
         .map((h) => h.name);
     expect(markedWith(TRANSCRIPT_STORE_PATCH)).toEqual([
       "closing-round.json",
+      "late-trigger.json",
       "list-read.json",
       "purchase-cumulative-cap.json",
       "purchase-killed-mid-payout.json",
@@ -104,8 +109,12 @@ describe("the replay check over committed histories", () => {
       "repair-no-consent.json",
       "repair-waited-resumed.json",
       "round-limit-before-closing.json",
+      "stopped-mid-round.json",
       "transcript-store-v1.json",
     ]);
+    // The bounded round's marker is in every history recorded past it, and the late trigger's in the task that read one alone.
+    expect(markedWith(BOUNDED_ROUND_PATCH)).toEqual(["late-trigger.json", "stopped-mid-round.json"]);
+    expect(markedWith(LATE_TRIGGER_PATCH)).toEqual(["late-trigger.json"]);
     // The consent handoff's marker is in the history of the reply refused for consent alone.
     expect(markedWith(NO_CONSENT_PATCH)).toEqual(["repair-no-consent.json"]);
     // The payee check's handoff marker is in the history of the payout refused for a changed payee alone.

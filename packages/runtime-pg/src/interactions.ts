@@ -15,6 +15,7 @@ import { InteractionRecord } from "@yourfriendaaron/capability";
 import type { InteractionStore, UnitHandle } from "@yourfriendaaron/capability";
 import { assertIdentifier, assertTableName } from "./identifier.js";
 import { renderTemplate } from "./render-template.js";
+import { storedJson } from "./stored-json.js";
 import type { Queryable } from "./types.js";
 
 export const INTERACTIONS_MIGRATION_TEMPLATE: string = fileURLToPath(
@@ -82,12 +83,12 @@ export function createPgInteractions(config: PgInteractionsConfig): InteractionS
           record.subject,
           record.context_id,
           record.tool,
-          JSON.stringify(record.spec),
+          storedJson(record.spec),
           record.status,
           record.issued_at,
           record.expires_at,
           record.answered_at,
-          record.answer === null ? null : JSON.stringify(record.answer),
+          record.answer === null ? null : storedJson(record.answer),
         ],
       );
     },
@@ -110,7 +111,7 @@ export function createPgInteractions(config: PgInteractionsConfig): InteractionS
         `UPDATE ${table} SET state = 'answered', answered_at = $3, answer = $4::jsonb
           WHERE id = $1 AND subject = $2 AND state = 'issued' AND expires_at > $3
           RETURNING id`,
-        [id, subject, now, JSON.stringify(answer)],
+        [id, subject, now, storedJson(answer)],
       );
       return rows.length === 1;
     },

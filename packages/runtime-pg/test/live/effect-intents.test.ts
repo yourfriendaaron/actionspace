@@ -93,6 +93,22 @@ describe("CAP-35, recording and reading an outcome", () => {
     expect(await intents.read(MAIL)).toEqual({ outcome: "sent", result: { message_id: "msg-canary" }, payload: MAIL.payload, actor: ACTOR });
   });
 
+  // Catches: a provider answer jsonb refuses, which leaves a sent effect with no outcome and its next run sending again.
+  it("records a sent effect whose payload or result holds a NUL or half a surrogate pair", async () => {
+    const db = createLocalDb();
+    const { intents } = intentsOn(db.runtime.client);
+    const effect = { ...MAIL, payload: { note: "a\u0000b" } };
+    await intents.stage({ effect, actor: ACTOR });
+    await intents.record({ effect, outcome: "sent", result: { message_id: "msg-canary", "k\ud83d": "c:\\u0000 \ud83d\ude00 \ude00" } });
+    expect(await intents.read(effect)).toEqual({
+      outcome: "sent",
+      // A written-out backslash-u0000 and a whole pair stay as they came.
+      result: { message_id: "msg-canary", "k\ufffd": "c:\\u0000 \ud83d\ude00 \ufffd" },
+      payload: { note: "a\ufffdb" },
+      actor: ACTOR,
+    });
+  });
+
   it("records a held effect's send over held, and a refusal with failed", async () => {
     const db = createLocalDb();
     const { intents } = intentsOn(db.runtime.client);
@@ -128,6 +144,27 @@ describe("CONN-19, a kept intent", () => {
     clock.advance(3600);
     expect(await claim()).toEqual([]);
     expect(await intents.read(MAIL)).toMatchObject({ outcome: "sent", result: { message_id: "msg-canary" } });
+  });
+
+  // Catches: one person's bulk action filling every run while another person's one unknown effect waits out its window.
+  it("is claimed in turns by the actor it was staged for, oldest first within each (ARCH-22k)", async () => {
+    const db = createLocalDb();
+    const { intents, clock } = intentsOn(db.runtime.client);
+    const keep = async (key: string, sub: string) => {
+      const effect = { provider: "mailer", target: key, idempotency_key: key };
+      await intents.stage({ effect, actor: { sub, type: "user" } });
+      await intents.record({ effect, outcome: "indeterminate" });
+      const at = clock.now();
+      await intents.keep({ effect, capability: "create_firm", correlation_id: "cor_01", at, reconcile_until: new Date(at.getTime() + 24 * 3600 * 1000) });
+      clock.advance(1);
+    };
+    for (const key of ["alice_1", "alice_2", "alice_3"]) await keep(key, "usr_alice");
+    await keep("bob_1", "usr_bob");
+
+    const claim = async () => (await intents.dueReconcile({ now: clock.now(), limit: 2, retry_seconds: 3600 })).map((row) => row.effect.idempotency_key);
+    expect(await claim()).toEqual(["alice_1", "bob_1"]);
+    expect(await claim()).toEqual(["alice_2", "alice_3"]);
+    expect(await claim()).toEqual([]);
   });
 });
 

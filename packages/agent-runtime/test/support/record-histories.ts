@@ -43,6 +43,8 @@ interface Scenario {
   workflows?: string;
   /** `MCP-32`: read_grant lists this many grants through the real pipeline, and record_note is the act over that set. */
   grant_list?: number;
+  /** Changes the app before its worker starts; `signal` sends a trigger to the task. */
+  prepare?: (app: ReturnType<typeof appFixture>, signal: (one: TriggerRef) => Promise<void>) => void;
   /** What happens once the task started; resolves when the history should be taken. */
   drive: (handle: { signal: (name: string, arg: unknown) => Promise<void>; result: () => Promise<unknown> }) => Promise<void>;
 }
@@ -135,6 +137,36 @@ const scenarios: Scenario[] = [
       await h.result();
     },
   },
+  {
+    // Past `BOUNDED_ROUND_PATCH`: a person stops the task while its model round is retried against a kernel that never answers.
+    name: "stopped-mid-round",
+    rounds: [{ output: { finish: "Watched." } }],
+    prepare: (app) => {
+      app.authority.ledger.unreachable = true;
+    },
+    drive: async (h) => {
+      await env.sleep("1 minute");
+      await h.signal(AGENT_RUNTIME_NAMES.signal_stop, { by_sub: "usr_finance_officer" });
+      await h.result();
+    },
+  },
+  {
+    // Past `LATE_TRIGGER_PATCH`: a trigger arrives while the model gives its finish, and the task reads it in another round.
+    name: "late-trigger",
+    rounds: [{ output: { finish: "Watched." } }, { output: { finish: "Read the change." } }],
+    prepare: (app, signal) => {
+      const settle = app.authority.ledger.settle.bind(app.authority.ledger);
+      let sent = false;
+      app.authority.ledger.settle = async (args) => {
+        if (!sent) await signal(trigger("v2"));
+        sent = true;
+        await settle(args);
+      };
+    },
+    drive: async (h) => {
+      await h.result();
+    },
+  },
 ];
 
 // Named scenarios only: a history committed before a patch is never recorded again by the code after
@@ -161,8 +193,9 @@ for (const scenario of scenarios.filter((one) => only.includes(one.name))) {
   const listing = { set_acts: { record_note: "read_grant" }, set_key: "set-key-for-the-recorded-history" };
   const activities = createAgentTaskActivities({ ...app.deps, ...(scenario.grant_list === undefined ? { invoke } : listing) });
   const taskQueue = freshQueue();
-  const worker = await startWorker({ env, taskQueue, workflowBundle: current, activities });
   const spec = taskSpec({ task_id: `tsk_history_${scenario.name}`, correlation_id: `cor_history_${scenario.name.replaceAll("-", "_")}`, ...scenario.spec });
+  scenario.prepare?.(app, (one) => env.client.workflow.getHandle(spec.task_id).signal(AGENT_RUNTIME_NAMES.signal_trigger, one));
+  const worker = await startWorker({ env, taskQueue, workflowBundle: current, activities });
   const handle = await env.client.workflow.signalWithStart(AGENT_RUNTIME_NAMES.workflow, {
     workflowId: spec.task_id,
     taskQueue,

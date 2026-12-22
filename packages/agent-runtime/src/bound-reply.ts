@@ -13,7 +13,7 @@
  */
 import type { HandoffRecord } from "@yourfriendaaron/capability";
 import { TOOL_NAME_SHAPE, toolNameOf } from "./harness.js";
-import type { AgentTaskSpec, HandoffReason, TaskHistoryEntry, ToolResult } from "./types.js";
+import type { AgentTaskSpec, HandoffReason, TaskHistoryEntry, ToolResult, TriggerRef } from "./types.js";
 
 /** What the model reads on the round at its bound, after the history. */
 export const CLOSING_ROUND_NOTE =
@@ -137,6 +137,23 @@ export function boundReply(spec: Pick<AgentTaskSpec, "app" | "plan">, reason: Ha
     found: "What each step found is in the agent task's steps.",
     why_stopped: WHY[reason],
     recommended_step: NEXT[reason],
+  };
+}
+
+/** The most unread triggers a handoff names; the rest are counted. */
+const UNREAD_MAX_NAMED = 8;
+
+/** `handoff` with the triggers that reached the task too late for it to read, by ids only, so the person does not lose them. */
+export function withUnreadTriggers(handoff: HandoffRecord, unread: readonly TriggerRef[]): HandoffRecord {
+  if (unread.length === 0) return handoff;
+  const named = unread
+    .slice(0, UNREAD_MAX_NAMED)
+    .map(({ trigger_id, source }) => ("resource_type" in source ? `${source.resource_type} ${source.id}` : `trigger ${trigger_id}`));
+  if (unread.length > UNREAD_MAX_NAMED) named.push(`${String(unread.length - UNREAD_MAX_NAMED)} more`);
+  return {
+    ...handoff,
+    why_stopped: `${handoff.why_stopped} News that arrived while it worked was not read: ${named.join(", ")}.`,
+    recommended_step: `Check the unread news first. ${handoff.recommended_step}`,
   };
 }
 

@@ -1,0 +1,7 @@
+{
+  "fixtures": [
+    {
+      "what": "The PostgreSQL stores for agent tasks, interactions, idempotency, effect intents, notifications and contact messages, and the in-memory agent task store, keep text holding U+0000 or half a surrogate pair with each such code point replaced by U+FFFD, in JSON keys and values. PostgreSQL refuses those code points, so the write used to fail. A test that expected the failure expects the stored text."
+    }
+  ]
+}

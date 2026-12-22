@@ -68,54 +68,78 @@ export class MigrationError extends Error {
   }
 }
 
-/** Drops comment-only chunks PostgreSQL would accept silently. */
+/** The tokens whose text is not code: a `--` comment, an `E'…'`, `'…'`, `"…"` or `$tag$…$tag$` literal, and a block comment's opening. */
+const TOKEN =
+  /--[^\n]*|(?<![\w$\u0080-\uffff])[Ee]'[^'\\]*(?:(?:\\[\s\S]|'')[^'\\]*)*'|'[^']*'|"[^"]*"|(?<![\w$\u0080-\uffff])\$((?:[A-Za-z_\u0080-\uffff][\w\u0080-\uffff]*)?)\$[\s\S]*?\$\1\$|\/\*/g;
+
+/** Where the block comment opened at `from` ends; PostgreSQL nests them. */
+function blockCommentEnd(sql: string, from: number): number {
+  let depth = 0;
+  for (const edge of sql.slice(from).matchAll(/\/\*|\*\//g)) {
+    depth += edge[0] === "/*" ? 1 : -1;
+    if (depth === 0) return from + edge.index + 2;
+  }
+  return sql.length;
+}
+
+/**
+ * `sql` with every character of a literal, a quoted identifier or a block
+ * comment as `x`, newlines included, at the same length. A `--`, a `;` or a
+ * line end found in the mask is the file's own, never a literal's.
+ */
+function maskOf(sql: string): string {
+  const token = new RegExp(TOKEN);
+  let mask = "";
+  let at = 0;
+  for (let found = token.exec(sql); found !== null; found = token.exec(sql)) {
+    if (found[0].startsWith("--")) continue;
+    const end = found[0] === "/*" ? blockCommentEnd(sql, found.index) : token.lastIndex;
+    mask += sql.slice(at, found.index) + "x".repeat(end - found.index);
+    at = end;
+    token.lastIndex = end;
+  }
+  return mask + sql.slice(at);
+}
+
+/** A stretch of SQL beside its mask. */
+interface Masked {
+  text: string;
+  mask: string;
+}
+
+function cut({ text, mask }: Masked, separator: string): Masked[] {
+  let at = 0;
+  return mask.split(separator).map((piece) => {
+    const from = at;
+    at += piece.length + separator.length;
+    return { text: text.slice(from, from + piece.length), mask: piece };
+  });
+}
+
+function joinLines(pieces: readonly Masked[]): Masked {
+  return { text: pieces.map((piece) => piece.text).join("\n"), mask: pieces.map((piece) => piece.mask).join("\n") };
+}
+
+/** Drops whole-line comments, and with them the comment-only chunks PostgreSQL would accept silently. */
 export function splitOnBreakpoints(sql: string): string[] {
   return sql.split("--> statement-breakpoint").flatMap((chunk) => {
-    const code = chunk
-      .split("\n")
-      .filter((line) => !line.trim().startsWith("--"))
-      .join("\n")
-      .trim();
+    const lines = cut({ text: chunk, mask: maskOf(chunk) }, "\n").filter((line) => !line.mask.trim().startsWith("--"));
+    const code = joinLines(lines).text.trim();
     return code.length > 0 ? [code] : [];
   });
 }
 
 /**
- * The line's code: the line less any `--` comment, which cannot start inside a
- * single-quoted string. Inside an `E'…'` string a backslash escapes the next
- * character, so `\'` closes nothing.
- */
-function codeOfLine(line: string): string {
-  let quoted = false;
-  let escapes = false;
-  for (let index = 0; index < line.length - 1; index += 1) {
-    const char = line[index];
-    if (quoted && escapes && char === "\\") {
-      index += 1;
-      continue;
-    }
-    if (char === "'") {
-      if (!quoted) escapes = /(^|[^A-Za-z0-9_$])[Ee]$/.test(line.slice(0, index));
-      quoted = !quoted;
-    }
-    if (!quoted && char === "-" && line[index + 1] === "-") return line.slice(0, index);
-  }
-  return line;
-}
-
-/**
- * Drops comments first: their prose has semicolons. A comment that trails code
- * on its own line is stripped too, outside single quotes, so its semicolons
- * cut nothing.
+ * Drops comments first, a comment that trails code on its own line included:
+ * their prose has semicolons. A semicolon inside a literal or a block comment
+ * cuts nothing.
  */
 export function splitOnSemicolons(sql: string): string[] {
-  return sql
-    .split("\n")
-    .map((line) => codeOfLine(line))
-    .filter((line) => line.trim() !== "")
-    .join("\n")
-    .split(";")
-    .map((statement) => statement.trim())
+  const lines = cut({ text: sql, mask: maskOf(sql) }, "\n")
+    .map((line) => cut(line, "--")[0] ?? line)
+    .filter((line) => line.mask.trim() !== "");
+  return cut(joinLines(lines), ";")
+    .map((statement) => statement.text.trim())
     .filter((statement) => statement.length > 0);
 }
 

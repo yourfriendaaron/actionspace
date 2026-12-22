@@ -6,6 +6,7 @@
  * cost per reservation, a transcript row per id, and a second create of one
  * task id changes nothing.
  */
+import { wellFormedAuditText } from "@yourfriendaaron/capability";
 import type { AgentTaskStatus, AgentTaskStore, AuthorityMode, ExecutionProfile, HandoffRecord } from "@yourfriendaaron/capability";
 import { mergeReadSet } from "./read-set.js";
 import type { ArmedTimer, TimerKey, TimerStore, TriggerRecord, TriggerStore } from "./triggers.js";
@@ -14,6 +15,19 @@ import type { ReadSetEntry, TranscriptRow, TranscriptStore } from "./types.js";
 /** Code-unit order, the tie-break the PostgreSQL stores' `ORDER BY` gives identifiers of one case and charset. */
 function compare(a: string, b: string): number {
   return a < b ? -1 : a > b ? 1 : 0;
+}
+
+/**
+ * Every string in `value`, keys included, with the code points PostgreSQL
+ * `jsonb` refuses replaced, as the PostgreSQL store keeps model and vendor text.
+ */
+function storable<T>(value: T): T {
+  if (typeof value === "string") return wellFormedAuditText(value) as T;
+  if (Array.isArray(value)) return value.map((item: unknown) => storable(item)) as T;
+  if (value !== null && typeof value === "object" && !(value instanceof Date)) {
+    return Object.fromEntries(Object.entries(value).map(([key, item]) => [wellFormedAuditText(key), storable(item)])) as T;
+  }
+  return value;
 }
 
 export interface MemoryTriggerStore extends TriggerStore {
@@ -150,7 +164,7 @@ export function createMemoryAgentTaskStore(): MemoryAgentTaskStore {
     transcript,
     async create(args) {
       if (tasks.has(args.task_id)) return;
-      tasks.set(args.task_id, { ...args, status: "pending", steps: [], acts: [], costs: [], read_set: [] });
+      tasks.set(args.task_id, { ...args, plan: wellFormedAuditText(args.plan), status: "pending", steps: [], acts: [], costs: [], read_set: [] });
     },
     async growReadSet({ task_id, entries }) {
       const row = task(task_id);
@@ -168,7 +182,7 @@ export function createMemoryAgentTaskStore(): MemoryAgentTaskStore {
         return stored;
       }
       // A copy with its lineage deduplicated and sorted as the read set is, as a row read back from the database is.
-      const written: TranscriptRow = structuredClone({ ...row, lineage: mergeReadSet([], row.lineage), created_at: at });
+      const written: TranscriptRow = structuredClone({ ...row, body: storable(row.body), lineage: mergeReadSet([], row.lineage), created_at: at });
       transcript.set(row.id, written);
       return written;
     },
@@ -184,7 +198,7 @@ export function createMemoryAgentTaskStore(): MemoryAgentTaskStore {
     },
     async recordAct({ task_id, ...act }) {
       const row = task(task_id);
-      if (!row.acts.some((a) => a.operation_id === act.operation_id)) row.acts.push(act);
+      if (!row.acts.some((a) => a.operation_id === act.operation_id)) row.acts.push({ ...act, capability: wellFormedAuditText(act.capability) });
     },
     async recordCost({ task_id, ...cost }) {
       const row = task(task_id);
@@ -194,7 +208,7 @@ export function createMemoryAgentTaskStore(): MemoryAgentTaskStore {
       const row = task(task_id);
       row.status = status;
       row.status_at = at;
-      if (handoff !== undefined) row.handoff = handoff;
+      if (handoff !== undefined) row.handoff = storable(handoff);
     },
   };
 }
