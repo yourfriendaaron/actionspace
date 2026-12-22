@@ -87,7 +87,7 @@ export interface MandateStore {
   /** Active past `not_after`, or a draft past its challenge, to expired; at most `limit`. */
   expireDue(now: Date, limit: number): Promise<MandateRow[]>;
   list(scope: MandateListScope, filter: { states?: readonly MandateState[] }, page: { limit: number; offset: number }): Promise<{ items: MandateRow[]; total: number }>;
-  /** Records the grantor's review of an active mandate and sets the next. */
+  /** Records the grantor's review of an active mandate, sets the next and closes the open review items as confirmed. */
   completeReview(id: string, at: Date, nextDueAt: Date): Promise<MandateRow | undefined>;
   /** Active mandates whose review is due and not yet posted. */
   reviewsDue(now: Date, limit: number): Promise<MandateRow[]>;
@@ -150,6 +150,21 @@ export function createMandateStore(client: SqlClient): MandateStore {
   };
   const many = async (sql: string, values: readonly unknown[]): Promise<MandateRow[]> =>
     (await client.query(sql, values)).rows.map((raw) => toMandate(raw));
+  /**
+   * Closes the open review items of these mandates, whoever they were posted
+   * to: read by the mandate, since its agents' sponsors change after a post.
+   * A statement of its own, after the one that moved the mandate: a tick that
+   * posted under the mandate's row lock is then in view.
+   */
+  const closeReviews = async (ids: readonly string[], status: "confirmed" | "refused" | "lapsed", by: string, at: Date): Promise<void> => {
+    if (ids.length === 0) return;
+    await client.query(
+      `UPDATE kernel.inbox_item
+          SET status = $2, resolved_by = $3, resolved_at = $4::timestamptz, next_delivery_at = $4::timestamptz
+        WHERE app_name = 'kernel' AND kind = 'mandate_review' AND status = 'open' AND split_part(ref_id, ':', 1) = ANY($1::text[])`,
+      [[...ids], status, by, at.toISOString()],
+    );
+  };
   const changed = async (sql: string, values: readonly unknown[]): Promise<boolean> =>
     (await client.query(sql, values)).rows.length === 1;
 
@@ -251,13 +266,17 @@ export function createMandateStore(client: SqlClient): MandateStore {
       return { items, total: Number(counted.rows[0]?.["n"] ?? 0) };
     },
 
-    completeReview: (id, at, nextDueAt) =>
-      one(
+    async completeReview(id, at, nextDueAt) {
+      const row = await one(
         `UPDATE kernel.mandate
             SET last_reviewed_at = $2::timestamptz, review_due_at = $3::timestamptz, review_overdue_at = NULL
           WHERE id = $1 AND state = 'active' RETURNING ${COLUMNS}`,
         [id, at.toISOString(), nextDueAt.toISOString()],
-      ),
+      );
+      // Only a mandate's grantor confirms its review.
+      if (row !== undefined) await closeReviews([id], "confirmed", row.grantorSub, at);
+      return row;
+    },
 
     reviewsDue: (now, limit) =>
       many(
