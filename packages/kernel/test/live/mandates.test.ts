@@ -265,6 +265,9 @@ describe("the mandate table as the runtime role (as-8wp.3)", () => {
     expect((await mandates.digestsDue(at, day, 50)).map((r) => r.id)).not.toContain(row.id);
     const tomorrow = new Date(day.getTime() + DAY);
     expect((await mandates.digestsDue(tomorrow, tomorrow, 50)).map((r) => r.id)).toContain(row.id);
+    // Revoked after the tick listed it: no digest goes out for it.
+    await mandates.revoke(row.id, GRANTOR, tomorrow);
+    expect(await mandates.markDigestPosted(row.id, tomorrow)).toBe(false);
   });
 
   it("takes the new inbox kinds", async () => {
