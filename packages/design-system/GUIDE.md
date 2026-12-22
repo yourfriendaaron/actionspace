@@ -718,7 +718,7 @@ Carbon lacks follows the same split (`DSN-01`).
   or a toast and a status line, speak over each other, and Carbon ships no app
   announcer. `AnnouncerProvider` holds the app's one polite region (Carbon's
   `cds--visually-hidden`), `useAnnounce` speaks through it, messages given
-  close together said in turn, `ANNOUNCE_HOLD_MS` each, and `Toast` is
+  close together said in turn, half a second each, and `Toast` is
   Carbon's toast with `aria-live="off"` that announces through it (`DSN-24`).
   Carbon's toast also appears and goes in one frame, so `Toast` moves on
   `usePresence` (`_presence.scss`): it slides up over `$duration-moderate-02`

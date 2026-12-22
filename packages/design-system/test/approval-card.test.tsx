@@ -17,7 +17,6 @@ import type { Window } from "happy-dom";
 
 import {
   ANNOUNCE_CLEAR_MS,
-  ANNOUNCE_HOLD_MS,
   AnnouncerProvider,
   ApprovalCard,
   DesignSystemRefusal,
@@ -25,6 +24,7 @@ import {
   type ApprovalCardProps,
   type ApprovalState,
 } from "../src/index.js";
+import { ANNOUNCE_HOLD_MS } from "../src/announce.js";
 
 (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 

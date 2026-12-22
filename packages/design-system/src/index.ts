@@ -161,7 +161,6 @@ export { useFocusOnceRendered, type FocusOnceRendered } from "./focus.js";
 
 export {
   ANNOUNCE_CLEAR_MS,
-  ANNOUNCE_HOLD_MS,
   AnnouncerProvider,
   Toast,
   useAnnounce,
