@@ -56,6 +56,17 @@ describe("checkRowLevelSecurity", () => {
     expect(verdict.findings).toEqual([]);
   });
 
+  it.each([
+    ["an escape string", String.raw`COMMENT ON TABLE billing.invoices IS E'the firm\'s`, "';"],
+    ["a nested comment", "/* outer /* inner */", "*/"],
+  ])("reads row-level security after %s, and none inside it", (_label, open, close) => {
+    const disable = "ALTER TABLE billing.invoices DISABLE ROW LEVEL SECURITY;";
+    expect(check(`${open} ${close}\n${ENABLE}\n${POLICY}`).findings).toEqual([]);
+    expect(kinds(check(`${open} ${ENABLE}\n${close}`))).not.toEqual([]);
+    expect(kinds(check(`${ENABLE}\n${POLICY}\n${open} ${close}\n${disable}`))).not.toEqual([]);
+    expect(check(`${ENABLE}\n${POLICY}\n${open} ${disable} ${close}`).findings).toEqual([]);
+  });
+
   it("reports nothing owed where no capability declares visibility", () => {
     const verdict = checkRowLevelSecurity({ snapshot: JSON.stringify([row(null)]), roleSplit: { file: "role-split.sql", sql: ROLE_SPLIT }, migrations: MIGRATIONS });
     expect(verdict.findings).toEqual([]);

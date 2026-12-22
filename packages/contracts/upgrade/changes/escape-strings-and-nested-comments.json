@@ -1,0 +1,7 @@
+{
+  "traps": [
+    {
+      "what": "The SQL checks (checkMigrations, checkRoleSplit, checkRowLevelSecurity, checkGrantSufficiency and the migrations-through-runner rule) read E'...' strings and nested block comments as PostgreSQL does. In a file holding either, a statement after it that was unread is now judged, so an existing violation can surface with no warning first, and one reported on SQL inside the string or comment goes. checkRoleSplit and checkRowLevelSecurity no longer refuse a file for holding an E'...' string."
+    }
+  ]
+}

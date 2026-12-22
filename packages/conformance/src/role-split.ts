@@ -129,8 +129,7 @@
  * It refuses, naming the file, what it cannot decide: a missing file, one with
  * no `GRANT`, a `GRANT` or `REVOKE` it cannot parse, a grantee such as
  * `CURRENT_USER`, a database owner it cannot read, a `DO` with a
- * single-quoted body, an `E'...'` literal,
- * whose backslash escapes are not read, and a dollar-quoted body that grants,
+ * single-quoted body, and a dollar-quoted body that grants,
  * revokes, changes an owner, a policy or row-level security, creates a
  * materialized view, or names `SUPERUSER` or `BYPASSRLS`.
  *
