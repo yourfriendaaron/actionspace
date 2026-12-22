@@ -39,6 +39,7 @@ import { kernelRoleSplit } from "../../src/commands/role-split.js";
 import type { KernelDatabaseRoles } from "../../src/commands/role-split.js";
 import { createStaticCredential } from "../../src/adapters/static-credential/credential.js";
 import { openPool } from "../../src/database.js";
+import { inTransaction } from "../../src/db-client.js";
 import type { KernelConnection } from "../../src/db-client.js";
 import { createSpendPolicyStore } from "../../src/db/policy/policy.js";
 import { createKernelLogger } from "../../src/log-events.js";
@@ -823,6 +824,29 @@ describe("a kernel pool session", () => {
       } finally {
         await held.release();
       }
+    } finally {
+      await pool.close();
+    }
+  });
+
+  it("reports a unit that swallowed a failed statement, whose COMMIT PostgreSQL answers with a rollback", async () => {
+    const db = await emptyDb();
+    await migrateKernel(db.client, { roles: ROLES });
+    await runtimeLogin(db);
+
+    const pool = openPool({
+      url: loginUrl(db.name),
+      credential: createStaticCredential(),
+      logger: createKernelLogger({ write: () => undefined }),
+    });
+    try {
+      const swallowing = inTransaction(pool.db, async (tx) => {
+        await tx.query("INSERT INTO kernel.rate_limit_admit (capability, principal_sub, admitted_at) VALUES ('test.swallowed', 'usr_swallowed', now())");
+        await tx.query("SELECT 1 / 0").catch(() => undefined);
+      });
+      await expect(swallowing).rejects.toThrow("rolled the transaction back at COMMIT");
+      const kept = await pool.db.query("SELECT 1 FROM kernel.rate_limit_admit WHERE capability = 'test.swallowed'");
+      expect(kept.rows).toEqual([]);
     } finally {
       await pool.close();
     }
