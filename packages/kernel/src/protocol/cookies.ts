@@ -1,5 +1,5 @@
 /**
- * The names of the two cookies the protocol surface sets: the signed session
+ * The names of the two kinds of cookie the protocol surface sets: the signed session
  * that names the signed-in person, and the signed flow state that carries a
  * sign-in through the provider leg. Both are live identifiers: a browser holds
  * them under the name it was given, so an adopter whose sessions exist passes
@@ -9,7 +9,7 @@
 export interface KernelCookieNames {
   /** The signed session cookie (`readKernelSession`). */
   session: string;
-  /** The signed flow cookie of an in-progress sign-in. */
+  /** The signed flow cookie of an in-progress sign-in: each is set as this name, a dot and the start of its state nonce. */
   flow: string;
 }
 

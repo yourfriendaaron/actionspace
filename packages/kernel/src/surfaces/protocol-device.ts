@@ -39,6 +39,7 @@ import type { ClientRow } from "../db/identity/protocol.js";
 import { kernelSurfaces } from "./config.js";
 import {
   asOAuthError,
+  logUnexpected,
   beginProtocolRequest,
   logRefusal,
   nowOf,
@@ -221,6 +222,7 @@ export function mountDeviceSurface(app: Hono, deps: ProtocolSurfaceDeps): void {
         return deviceThrottledResponse(c, error, correlationId, log);
       }
       const oauth = asOAuthError(error);
+      logUnexpected(c, error, correlationId, log);
       logRefusal("device", oauth.code, correlationId, log);
       return c.json(oauthErrorBody(oauth), oauthErrorStatus(oauth.code) as 400);
     }

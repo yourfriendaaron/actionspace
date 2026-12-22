@@ -13,7 +13,7 @@
 
 import type { Context } from "hono";
 import { randomUUID } from "node:crypto";
-import { InvalidToken, logAuthFailure, securityHeaders } from "@yourfriendaaron/capability";
+import { InvalidToken, codeFor, errorLogFields, logAuthFailure, securityHeaders } from "@yourfriendaaron/capability";
 import type { Logger, RateLimiter } from "@yourfriendaaron/capability";
 import { APP_NAME_PATTERN, kernelIdentity, KernelConfigError, KERNEL_CONFIG_ERROR } from "../identity/policy.js";
 import type { SignInResult } from "../identity/sign-in.js";
@@ -24,6 +24,7 @@ import {
   STATE_TTL_SECONDS,
   newPkcePair,
   newStateNonce,
+  oauthErrorStatus,
   signState,
   verifyState,
 } from "../protocol/oauth.js";
@@ -160,6 +161,52 @@ export function sessionCookieName(): string {
 
 export function flowCookieName(): string {
   return kernelSurfaces().cookieNames.flow;
+}
+
+/** How much of the state nonce names its cookie; the rest is still compared in constant time. */
+const FLOW_ID_LENGTH = 16;
+
+const FLOW_ID = new RegExp(`^[A-Za-z0-9_-]{${FLOW_ID_LENGTH}}$`);
+
+/**
+ * The sign-ins one browser may have in flight. A flow cookie is about 1 KB
+ * with an agent client's whole request in it and every one rides each request,
+ * so five and the session stay inside the 8 KB a common proxy allows a header
+ * line.
+ */
+export const MAX_SIGN_IN_FLOWS = 5;
+
+/** The flow cookie of the sign-in `state` names: one each, so two tabs signing in at once both complete. */
+export function flowCookieFor(state: string): string {
+  return `${flowCookieName()}.${state.slice(0, FLOW_ID_LENGTH)}`;
+}
+
+/** The names of the flow cookies the request holds, in the order sent; the bare name is one too, so a sign-in begun by a release that sets it completes. */
+export function heldFlowCookies(c: Context): string[] {
+  const bare = flowCookieName();
+  const names = presentedCookies(c)
+    .map(([name]) => name)
+    .filter((name) => name === bare || (name.startsWith(`${bare}.`) && FLOW_ID.test(name.slice(bare.length + 1))));
+  return [...new Set(names)];
+}
+
+/** Set a sign-in's flow cookie, clearing the oldest others past `MAX_SIGN_IN_FLOWS`. */
+function setFlowCookie(c: Context, deps: ProtocolSurfaceDeps, stateNonce: string, signed: string): void {
+  const now = nowOf(deps);
+  const issuedAt = (name: string): number => {
+    try {
+      return Number(verifyState(deps.stateSecret, readCookie(c, name) ?? "", { now })["iat"]);
+    // eslint-disable-next-line actionspace/require-log-in-fallback-catch -- an expired or altered cookie is an expected answer: it counts as the oldest
+    } catch {
+      return 0;
+    }
+  };
+  // A browser sends the older cookie first, which settles two begun in one second.
+  const oldestFirst = heldFlowCookies(c)
+    .map((name) => ({ name, at: issuedAt(name) }))
+    .sort((a, b) => a.at - b.at);
+  for (const { name } of oldestFirst.slice(0, Math.max(0, oldestFirst.length - (MAX_SIGN_IN_FLOWS - 1)))) clearCookie(c, name);
+  setCookie(c, flowCookieFor(stateNonce), signed, STATE_TTL_SECONDS);
 }
 
 export function kernelIssuer(): string {
@@ -411,7 +458,7 @@ export function beginProviderSignIn(
     { kind: "provider", returnTo, verifier, stateNonce, params, ...(fresh ? { freshLogin: true } : {}) },
     { now: nowOf(deps) },
   );
-  setCookie(c, flowCookieName(), flow, STATE_TTL_SECONDS);
+  setFlowCookie(c, deps, stateNonce, flow);
   setSecurityHeaders(c);
   const url = new URL(providerAuthorizeUrl(deps.provider, stateNonce, challenge));
   if (fresh) for (const [name, value] of Object.entries(freshLogin())) url.searchParams.set(name, value);
@@ -441,7 +488,7 @@ export function beginStepUp(
     { ...flow, kind: "step_up", verifier, stateNonce, oidcNonce: nonce, startedAt: now.toISOString() },
     { now },
   );
-  setCookie(c, flowCookieName(), signed, STATE_TTL_SECONDS);
+  setFlowCookie(c, deps, stateNonce, signed);
   setSecurityHeaders(c);
   const url = new URL(providerAuthorizeUrl(provider, stateNonce, challenge));
   for (const [name, value] of Object.entries(stepUp({ maxAge: 0, acrValues: provider.stepUp.acrValues }))) {
@@ -458,9 +505,11 @@ export function beginStepUp(
 export async function parseFormBody(c: Context): Promise<Record<string, string>> {
   try {
     const form = await c.req.parseBody();
-    return Object.fromEntries(
+    const fields = Object.fromEntries(
       Object.entries(form).map(([name, value]) => [name, typeof value === "string" ? value : ""]),
     );
+    formValues.set(c, Object.values(fields));
+    return fields;
   } catch {
     throw new OAuthError("invalid_request", "The request body could not be parsed.");
   }
@@ -470,6 +519,54 @@ export function asOAuthError(error: unknown): OAuthError {
   return error instanceof OAuthError
     ? error
     : new OAuthError("server_error", "The authorization server could not complete the request.");
+}
+
+/** The form values each request sent, for `withoutPresented`. */
+const formValues = new WeakMap<Context, string[]>();
+
+/** The protocol's own fixed words: a caller sends them on every request, and an error naming one says nothing of the caller. */
+const PROTOCOL_WORDS = new Set(["authorization_code", "code", "refresh_token", "S256"]);
+
+/**
+ * `message` with every value the request presented taken out: the query, the
+ * form, the cookies and the credential. The log's redaction knows a secret by
+ * its shape, and a bare authorization code or refresh token has none (`SEC-05`).
+ */
+function withoutPresented(c: Context, message: string): string {
+  const credential = c.req.header("authorization")?.split(/\s+/)[1] ?? "";
+  const presented = [
+    ...Object.values(c.req.query()),
+    ...(formValues.get(c) ?? []),
+    ...presentedCookies(c).map(([, value]) => value),
+    credential,
+    ...Buffer.from(credential, "base64").toString("utf8").split(":"),
+  ].filter((value) => value !== "" && !PROTOCOL_WORDS.has(value));
+  let text = message;
+  for (const value of new Set([...presented, ...presented.map(encodeURIComponent)].sort((a, b) => b.length - a.length))) {
+    if (!text.includes(value)) continue;
+    const literal = value.replace(/[\\^$.*+?()[\]{}|/-]/g, "\\$&");
+    text = text.replace(new RegExp(`(?<![A-Za-z0-9_-])${literal}(?![A-Za-z0-9_-])`, "g"), "[REDACTED]");
+  }
+  return text;
+}
+
+/**
+ * The operator's line for a failure the protocol answers as `server_error`
+ * (`OBS-06`, `ERR-11`), beside its `kernel.protocol.refused`. A refusal, one
+ * the kernel decided or a token the verifier refused, writes none.
+ */
+export function logUnexpected(c: Context, error: unknown, correlationId: string, log: Logger): void {
+  if (error instanceof OAuthError || error instanceof InvalidToken) return;
+  const { error_name } = errorLogFields(error);
+  log.internal("surface_error", {
+    surface: "protocol",
+    correlation_id: correlationId,
+    status: oauthErrorStatus("server_error"),
+    error_code: codeFor(error),
+    // The presented values go before the shape redaction, whose cut could split one.
+    ...errorLogFields(withoutPresented(c, error instanceof Error ? error.message : String(error))),
+    error_name,
+  });
 }
 
 export function setCookie(c: Context, name: string, value: string, maxAgeSeconds: number): void {
@@ -486,14 +583,16 @@ export function clearCookie(c: Context, name: string): void {
   });
 }
 
+/** The request's cookies in the order it sent them. */
+function presentedCookies(c: Context): [name: string, value: string][] {
+  return (c.req.header("cookie") ?? "").split(";").map((part) => {
+    const [name = "", ...rest] = part.trim().split("=");
+    return [name, rest.join("=")];
+  });
+}
+
 export function readCookie(c: Context, name: string): string | undefined {
-  const header = c.req.header("cookie");
-  if (header === undefined) return undefined;
-  for (const part of header.split(";")) {
-    const [key, ...rest] = part.trim().split("=");
-    if (key === name) return rest.join("=");
-  }
-  return undefined;
+  return presentedCookies(c).find(([key]) => key === name)?.[1];
 }
 
 /**
