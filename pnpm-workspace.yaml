@@ -103,20 +103,13 @@ overrides:
   # higher than it, so an adopter on the wrapper gets no peer warning
   # (packages/contracts/test/peer-floors.test.ts).
   "@typescript/typescript6>@typescript/old": "npm:typescript@6.0.3"
-  # Clear the audit's zod (high: memory exhaustion validating oversized
-  # constrained collections), glob (moderate: unbounded brace expansion in
-  # ignore patterns) and minimatch (high: quadratic compile time; moderate:
-  # ReDoS, escape() mismatch, unbounded pattern cache) advisories.
-  # Every copy sits under dev tooling (the Storybook docgen plugin, eslint),
-  # never in a published package. The range
-  # selectors lift only the affected versions; the consumers call
-  # minimatch(), new Minimatch().match() and globSync(), which minimatch 11
-  # and glob 14 keep.
-  "zod@<4.6.6": "^4.6.7"
+  # Clear the audit's glob (moderate: unbounded brace expansion in ignore
+  # patterns) and minimatch (moderate: ReDoS, escape() mismatch, unbounded
+  # pattern cache) advisories, where a consumer's own range stops below the
+  # patched major. Every copy sits under dev tooling (the Storybook docgen
+  # plugin, eslint), never in a published package. The range selectors lift
+  # only the affected versions; the consumers call minimatch(),
+  # new Minimatch().match() and globSync(), which minimatch 11 and glob 14
+  # keep.
   "glob@>=9.0.0 <14.0.6": "^14.0.6"
   "minimatch@>=7.0.0 <11.0.8": "^11.0.8"
-  # Clear the audit's cross-spawn advisory (critical: command injection when
-  # spawning batch files on Windows). Its copies sit under eslint and the MCP
-  # SDK this workspace installs as a peer; 7.1 keeps the spawn() and sync()
-  # calls they make.
-  "cross-spawn@>=7.0.0 <7.1.0": "^7.1.0"

@@ -217,6 +217,26 @@ describe("the wall display", () => {
     expect(text("invoices")).toContain("PO-WALL");
   });
 
+  it("reads the changes as soon as it is granted the list, however long it waited without a session", async () => {
+    let granted = false;
+    let changeReads = 0;
+    routes["GET /v1/changes"] = () => {
+      if (!granted) return json(401, {});
+      changeReads += 1;
+      return json(200, { cursor: "7", changed: [] });
+    };
+    routes["GET /api/display/session"] = () =>
+      granted ? enrolled() : json(200, { state: "pending", user_code: "WXYZ-1234", interval: 5 });
+    await open("/display");
+    // Each refused change read lengthens the live layer's wait, up to five minutes.
+    await pass(20 * 60_000);
+    expect(text("display-user-code")).toBe("WXYZ-1234");
+    granted = true;
+    await pass(7_000);
+    expect(text("invoices")).toBeDefined();
+    expect(changeReads).toBeGreaterThan(0);
+  });
+
   it("shows a new code at once when its session ended", async () => {
     routes["GET /api/display/session"] = enrolled;
     await open("/display");
