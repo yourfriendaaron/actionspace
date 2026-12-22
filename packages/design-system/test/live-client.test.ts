@@ -30,6 +30,7 @@ import {
   type DraftStorage,
 } from "../src/live/drafts.js";
 import * as live from "../src/live/index.js";
+import { onReadAgain, onSessionEnd, readStopped } from "../src/live/resources.js";
 import { CHUNK_RELOAD_COOLDOWN_MS, LIVE_IDLE_MS, LIVE_RELOAD_JITTER_MS } from "../src/live/reload.js";
 
 const BUILD = "7f3a.20260101.9";
@@ -1664,6 +1665,66 @@ describe("one read asked several times at once", () => {
     await settle();
     expect(readsOf(parts.held, "/v1/invoices")).toHaveLength(2);
     parts.client.stop();
+  });
+
+  // Catches a client that was not started as the session ended handing the next person the read from before.
+  it("sends its own reads when the session ended before it started, or while it was stopped", async () => {
+    const parts = heldSetup([]);
+    void parts.client.fetch("/v1/invoices");
+    await settle();
+    live.endSession();
+    parts.client.start();
+    void parts.client.fetch("/v1/invoices");
+    await settle();
+    expect(readsOf(parts.held, "/v1/invoices")).toHaveLength(2);
+    parts.client.stop();
+    live.endSession();
+    parts.client.start();
+    void parts.client.fetch("/v1/invoices");
+    await settle();
+    expect(readsOf(parts.held, "/v1/invoices")).toHaveLength(3);
+    parts.client.stop();
+  });
+
+  // Catches a rescued draft that names no person left for whoever signs in next.
+  it("removes the drafts that name no person when the session ends", () => {
+    const { sessionStorage } = new Window();
+    sessionStorage.setItem("as-live:draft:invoice", JSON.stringify([{ name: "payee", value: "Marsh Lane Ltd" }]));
+    const client = createLiveClient({ fetch: heldFetch().fetch, build: BUILD, compat: COMPAT, resourceTypes: [], storage: sessionStorage, documentTarget: new FakeTarget(), windowTarget: new FakeTarget() });
+    client.start();
+    expect(sessionStorage.length).toBe(1);
+    live.endSession();
+    client.stop();
+    expect(sessionStorage.length).toBe(0);
+  });
+
+  // Catches a reader that starts to listen after its read may run again waiting for good.
+  it("tells a late listener at once that a stopped read may run", () => {
+    const heard = vi.fn();
+    live.endSession();
+    onReadAgain(heard)();
+    expect(heard).not.toHaveBeenCalled();
+    readStopped();
+    onReadAgain(heard)();
+    expect(heard).toHaveBeenCalledOnce();
+  });
+
+  // Catches one app cache that throws at the session's end keeping every holder after it from letting go.
+  it("tells every listener of the end when one throws", () => {
+    const reported = vi.fn();
+    vi.stubGlobal("reportError", reported);
+    const heard = vi.fn();
+    const leave = [
+      onSessionEnd(() => {
+        throw new Error("adapter");
+      }),
+      onSessionEnd(heard),
+    ];
+    live.endSession();
+    for (const each of leave) each();
+    vi.unstubAllGlobals();
+    expect(heard).toHaveBeenCalledOnce();
+    expect(reported).toHaveBeenCalledOnce();
   });
 
   /** A started client past its first change read, whose query client re-reads `/v1/invoices` on each invalidation. */

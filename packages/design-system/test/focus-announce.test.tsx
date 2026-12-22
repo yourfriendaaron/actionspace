@@ -5,7 +5,7 @@
  * through it.
  */
 
-import { act, StrictMode, useState, type ReactNode } from "react";
+import { act, StrictMode, useEffect, useState, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -16,6 +16,7 @@ import { ANNOUNCE_CLEAR_MS, ANNOUNCE_HOLD_MS, AnnouncerProvider, Toast, useAnnou
 import { SignInRedirect } from "../src/app/api.js";
 import { useFocusOnceRendered } from "../src/focus.js";
 import { useHeldTimeout } from "../src/held-timeout.js";
+import { endSession } from "../src/live/index.js";
 import { DesignSystemRefusal } from "../src/refusals.js";
 import { holdAnimation } from "../src/testing/index.js";
 
@@ -190,6 +191,34 @@ describe("AnnouncerProvider", () => {
   }
 
   // Catches a message lost to the one after it, said out of order, replaced before a screen reader read it, or said twice for one wait.
+  // Catches what was announced about one person's data still read in the region by the next.
+  it("empties the region, and what waits for it, when the session ends", () => {
+    vi.useFakeTimers();
+    let announce: (message: string) => void = () => undefined;
+    function Speaker(): ReactNode {
+      const say = useAnnounce();
+      useEffect(() => {
+        announce = say;
+      }, [say]);
+      return null;
+    }
+    render(<AnnouncerProvider><Speaker /></AnnouncerProvider>);
+    act(() => {
+      announce("Moved Payroll review");
+      announce("Moved Board call");
+      vi.advanceTimersByTime(ANNOUNCE_CLEAR_MS);
+    });
+    expect(container.textContent).toBe("Moved Payroll review");
+    act(() => {
+      endSession();
+    });
+    expect(container.textContent).toBe("");
+    act(() => {
+      vi.advanceTimersByTime(ANNOUNCE_HOLD_MS + ANNOUNCE_CLEAR_MS);
+    });
+    expect(container.textContent).toBe("");
+  });
+
   it("says messages given together in order, each held, and one already waiting once", () => {
     vi.useFakeTimers();
     function Three(): ReactNode {

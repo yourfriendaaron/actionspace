@@ -1,0 +1,22 @@
+{
+  "steps": [
+    {
+      "when": "a page uses useDraft or client.drafts and is not rendered by renderShellHtml with a person",
+      "do": "Put the signed-in person's id on the page's #root element as data-person-id. A draft rescued before a reload is then given back after that person signs in again; without the id it is removed when the page is told the session ended, and a session that lapsed untold can still leave it to the next person at the browser."
+    }
+  ],
+  "traps": [
+    {
+      "what": "A draft rescued before a reload is restored only on a page of the person who typed it. Another person signed in on the same tab was given it before. Its sessionStorage value is now {\"person\", \"entries\"} on a page that names its person: a test that reads the raw value as a list reads entries. A page left open past its session restores no draft until it is loaded again. An app or test that implements DraftRegistry itself adds sessionEnded()."
+    },
+    {
+      "what": "A session that ends while a screen is mounting, while the live client is not started, or while LiveProvider is unmounted now clears what they hold, as one that ends later does. A test that ends the session before it starts a live client sees that client blank its query cache and send its own reads."
+    },
+    {
+      "what": "When the session ends the Calendar closes its series dialog, move handle and Undo toast and puts an undecided move back, a change the app answers afterwards is neither drawn nor announced, and AnnouncerProvider empties its live region and drops what was waiting to be said. Announce a sign-out after calling endSession(), not before."
+    },
+    {
+      "what": "After a sign-out that never left the page, blanked queries are read again at the first poll 10 seconds or more after it, also when the change read is refused (400, 403, 404) or the live client has no resource type to ask about. They stayed loading before in those two cases, and were read at once, under the session still being ended, in the others."
+    }
+  ]
+}

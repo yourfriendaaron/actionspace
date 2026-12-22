@@ -76,7 +76,7 @@ type Listener = () => void;
 type Passes = (thrown: unknown) => boolean;
 
 /** Told the session ended; `readAgain` when it ended in another tab, so this page stays and its screens read again. */
-type SessionEndListener = (readAgain: boolean) => void;
+export type SessionEndListener = (readAgain: boolean) => void;
 
 /** The page's `BroadcastChannel`, as the cache uses it. */
 interface SessionChannel {
@@ -173,13 +173,27 @@ let ends = 0;
 
 /** How many times the session has ended: what `onSessionEnd` takes as `since`. */
 export function sessionEnds(): number {
+  // From the first count taken, another tab's notice is heard too.
+  watchPage();
   return ends;
 }
 
 function tellSessionEnded(readAgain: boolean): void {
   ends += 1;
   stopped = !readAgain;
-  for (const listener of [...sessionEndListeners]) listener(readAgain);
+  for (const listener of [...sessionEndListeners]) {
+    try {
+      listener(readAgain);
+    } catch (error) {
+      // An app's own cache that throws keeps no other holder from letting go; reported as the page reports an uncaught error.
+      const report = (globalThis as { reportError?: (error: unknown) => void }).reportError;
+      if (report !== undefined) report(error);
+      else
+        setTimeout(() => {
+          throw error;
+        }, 0);
+    }
+  }
 }
 
 /**
@@ -198,10 +212,11 @@ export function onSessionEnd(listener: SessionEndListener, since = ends): () => 
   };
 }
 
-/** Tells `listener` when a read stopped at the session's end may run again; answers the unsubscribe. */
+/** Tells `listener` when a read stopped at the session's end may run again, at once when it may now; answers the unsubscribe. */
 export function onReadAgain(listener: Listener): () => void {
   const own: Listener = () => listener();
   readAgainListeners.add(own);
+  if (!stopped) own();
   return () => {
     readAgainListeners.delete(own);
   };

@@ -20,6 +20,7 @@ import type { DateSelectInfo, EventDisplayInfo, EventDropInfo, EventResizeDoneIn
 import { ANNOUNCE_CLEAR_MS, AnnouncerProvider } from "../src/announce.js";
 import { Calendar, type CalendarEvent, type CalendarEventChange, type CalendarProps } from "../src/calendar/index.js";
 import editing from "../src/calendar/features/editing.js";
+import { endSession } from "../src/live/index.js";
 import type { FeatureContext, FeatureFrame } from "../src/calendar/features/types.js";
 import { holdAnimation } from "../src/testing/index.js";
 import { baseFrame, featureContext, renderFeature, type RenderedFeature } from "./support/calendar-feature.js";
@@ -46,6 +47,10 @@ const WEEKLY: CalendarEvent = {
 };
 const EMPTY = { of: "meetings", firstStep: "Add a meeting to see it here." };
 
+interface Deferred {
+  resolve(value: boolean | void): void;
+  reject(error: Error): void;
+}
 type Change = (change: CalendarEventChange) => boolean | void | Promise<boolean | void>;
 
 let rendered: RenderedFeature | undefined;
@@ -281,6 +286,52 @@ describe("moving by pointer", () => {
     expect(drawn("standup")?.start).toBe("2026-11-17T15:30:00Z");
   });
 
+  // Catches an event's title left on screen, in the dialog or the toast, for whoever uses the tab after its session ended.
+  it("closes its dialog and its toast, and puts the event back, when the session ends", () => {
+    start({ onEventChange: vi.fn<Change>() }, [WEEKLY]);
+    drop("sync@2026-11-19T15:00:00Z", "2026-11-19T16:00:00Z", "2026-11-19T16:30:00Z");
+    expect(container().textContent).toContain("Move Team sync");
+    act(() => {
+      endSession();
+    });
+    expect(container().textContent).not.toContain("Team sync");
+    expect(drawn("sync")?.start).toBe(WEEKLY.start);
+    rendered?.unmount();
+    start({ onEventChange: vi.fn<Change>() });
+    drop("standup", "2026-11-17T14:45:00Z", "2026-11-17T15:00:00Z");
+    expect(button("Undo")).toBeDefined();
+    act(() => {
+      endSession();
+    });
+    expect(button("Undo")).toBeUndefined();
+  });
+
+  // Catches a change the app answers after the session ended showing or reading out the event's title to the next person.
+  it.each([
+    { answered: "accepted", settle: (deferred: Deferred) => deferred.resolve(undefined) },
+    { answered: "refused", settle: (deferred: Deferred) => deferred.resolve(false) },
+    { answered: "failed", settle: (deferred: Deferred) => deferred.reject(new Error("offline")) },
+  ])("says and draws nothing of a change $answered after the session ended", async ({ settle }) => {
+    let deferred: Deferred = { resolve: () => undefined, reject: () => undefined };
+    const answer = new Promise<boolean | void>((resolve, reject) => {
+      deferred = { resolve, reject };
+    });
+    const announce = vi.fn();
+    start({ onEventChange: () => answer }, [STANDUP], { announce });
+    drop("standup", "2026-11-17T14:45:00Z", "2026-11-17T15:00:00Z");
+    act(() => {
+      endSession();
+    });
+    await act(async () => {
+      settle(deferred);
+      await Promise.resolve();
+    });
+    expect(classOf("standup")).toBe("");
+    expect(drawn("standup")?.start).toBe(STANDUP.start);
+    expect(button("Undo")).toBeUndefined();
+    expect(announce).not.toHaveBeenCalled();
+  });
+
   // Catches a series changed without asking which events, a scope or occurrence sent wrong, or Escape that still sends the change.
   it("asks This event or All events for a series, sending the occurrence it was drawn as, and Escape puts it back", () => {
     const onEventChange = vi.fn<Change>();
@@ -365,6 +416,25 @@ describe("moving by keyboard", () => {
       grip?.dispatchEvent(new page.KeyboardEvent("keyup", { key: "ArrowDown", bubbles: true }));
     });
     expect(vi.mocked(context().announce).mock.calls.slice(1)).toEqual([["Standup, Tuesday 10:00 AM to 10:15 AM"]]);
+  });
+
+  // Catches the last person's event read out as a key held across the session's end comes up.
+  it("says nothing of a held move once the session ended", () => {
+    start({ onEventChange: vi.fn<Change>() });
+    act(() => {
+      frame().popupActions(STANDUP)[0]?.run(STANDUP);
+    });
+    const grip = container().querySelector('[role="application"]');
+    act(() => {
+      grip?.dispatchEvent(new page.KeyboardEvent("keydown", { key: "ArrowDown", repeat: true, bubbles: true, cancelable: true }));
+    });
+    act(() => {
+      endSession();
+    });
+    act(() => {
+      container().dispatchEvent(new page.KeyboardEvent("keyup", { key: "ArrowDown", bubbles: true }));
+    });
+    expect(context().announce).not.toHaveBeenCalled();
   });
 
   // Catches a move cancelled with its arrow still held saying the time it no longer has, once the arrow comes up.

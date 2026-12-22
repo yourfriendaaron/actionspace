@@ -12,7 +12,7 @@ import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { act, type ReactNode } from "react";
+import { useLayoutEffect, act, type ReactNode } from "react";
 import { createRoot, hydrateRoot, type Root } from "react-dom/client";
 import { renderToString } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -1163,6 +1163,22 @@ describe("Calendar event faces", () => {
     });
     act(() => {
       root?.render(calendar({ events: [], loading: true }));
+    });
+    expect(container.textContent).not.toContain("Payroll review");
+  });
+
+  // Catches a session ending between the calendar's first render, which keeps the events, and its listening for the end.
+  it("holds no events when the session ends as it mounts", () => {
+    const events: CalendarEvent[] = [{ id: "review", title: "Payroll review", start: "2026-11-18T14:00:00Z", end: "2026-11-18T15:00:00Z" }];
+    function End(): ReactNode {
+      useLayoutEffect(() => {
+        endSession();
+      }, []);
+      return null;
+    }
+    render(<><End />{calendar({ events })}</>);
+    act(() => {
+      root?.render(<><End />{calendar({ events: [], loading: true })}</>);
     });
     expect(container.textContent).not.toContain("Payroll review");
   });

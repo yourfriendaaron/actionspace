@@ -14,6 +14,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Window } from "happy-dom";
 
 import { endSession, LiveProvider, useLiveFetch, type LiveFetch } from "../src/live/index.js";
+import { LIVE_POLL_MS } from "../src/live/client.js";
 import { onSessionEnd } from "../src/live/resources.js";
 import { waitForRender } from "./support/wait-for-render.js";
 
@@ -64,6 +65,7 @@ describe("a mounted query as its session ends", () => {
     shown = [];
   });
   afterEach(() => {
+    vi.useRealTimers();
     act(() => root.unmount());
     container.remove();
     queryClient.clear();
@@ -111,6 +113,70 @@ describe("a mounted query as its session ends", () => {
     expect(old()).toEqual([]);
   });
 
+  // Catches another tab's sign-out lost on a page that has counted the ends and does not listen yet.
+  it("hears another tab's end from the first count it takes", async () => {
+    // A page that has done nothing else with its session yet: a fresh copy of the module.
+    vi.resetModules();
+    const { onSessionEnd, sessionEnds: countEnds } = await import("../src/live/resources.js");
+    const before = countEnds();
+    const tab = new BroadcastChannel("actionspace:resources:session-ended");
+    tab.postMessage("ended");
+    const heard = vi.fn();
+    await waitForRender(() => expect(countEnds()).toBeGreaterThan(before));
+    onSessionEnd(heard, before)();
+    expect(heard).toHaveBeenCalledWith(true);
+    tab.close();
+  });
+
+  // Catches a provider mounted only while someone is signed in drawing the last person's answer for the next.
+  it("shows none when its provider was gone as the session ended", async () => {
+    await show(<Show key="a" id="1" />);
+    await text("Ada's 1");
+    await act(async () => root.render(null));
+    endSession();
+    answer = () => "Ben's 1";
+    shown = [];
+    await show(<Show key="a" id="1" />);
+    await text("Ben's 1");
+    expect(old()).toEqual([]);
+  });
+
+  // Catches a screen loading for good after a sign-out that never left, or read again under the session a pending one is ending.
+  it.each([
+    { change: "has no type to ask about", resourceTypes: [], status: 403 },
+    { change: "is refused", resourceTypes: ["billing.invoices"], status: 403 },
+    { change: "is answered", resourceTypes: ["billing.invoices"], status: 200 },
+  ])("reads again a poll after a sign-out that never left the page, not before, when the change read $change", async ({ resourceTypes, status }) => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    let asked = 0;
+    const fetch: LiveFetch = async () => {
+      asked += 1;
+      return new Response(status === 200 ? JSON.stringify({ cursor: "1", changed: [] }) : null, { status });
+    };
+    const screen = (
+      <LiveProvider queryClient={queryClient} build="b1" compat={1} resourceTypes={resourceTypes} fetch={fetch}>
+        <Show id="1" />
+      </LiveProvider>
+    );
+    await act(async () => root.render(screen));
+    await text("Ada's 1");
+    let reads = 0;
+    answer = () => ((reads += 1), "Ada's again");
+    act(() => endSession());
+    await text("Loading");
+    const poll = () => act(async () => {
+      page.dispatchEvent(new page.Event("online"));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    await poll();
+    expect(container.textContent).toBe("Loading");
+    expect(reads).toBe(0);
+    vi.setSystemTime(Date.now() + LIVE_POLL_MS);
+    await poll();
+    await text("Ada's again");
+    expect(asked > 0).toBe(resourceTypes.length > 0);
+  });
+
   it("shows its error when it cannot be read again, and keeps it while the session stays ended", async () => {
     await show(<Show key="a" id="1" />);
     await text("Ada's 1");
@@ -150,19 +216,6 @@ describe("a mounted query as its session ends", () => {
     sessionEnds();
     await text("Loading");
     expect(old()).toEqual([]);
-  });
-
-  // Sign out submitted on this page: a read sent before the browser leaves could still be answered under the old session.
-  it("stays blank and unread while this page signs out, and reads again if it never left", async () => {
-    await show(<Show key="a" id="1" />);
-    await text("Ada's 1");
-    let reads = 0;
-    answer = () => `Ada's 1, read ${String((reads += 1))} more`;
-    act(() => endSession());
-    await text("Loading");
-    expect(reads).toBe(0);
-    page.dispatchEvent(new page.Event("online"));
-    await text("Ada's 1, read 1 more");
   });
 });
 

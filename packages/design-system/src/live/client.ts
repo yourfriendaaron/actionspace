@@ -63,7 +63,7 @@ import {
   type ReloadReason,
   type ReloadScheduler,
 } from "./reload.js";
-import { endSession, invalidateResources, onSessionEnd, readStopped, resourceKeysRead } from "./resources.js";
+import { endSession, invalidateResources, onSessionEnd, readStopped, resourceKeysRead, sessionEnds } from "./resources.js";
 import {
   BUILD_HEADER,
   CHANGES_PATH,
@@ -397,6 +397,9 @@ function readChangeSet(body: unknown): ChangeSet | undefined {
   };
 }
 
+/** The session ends each query client's answers were last cleared for: it outlives a live client made anew over the same cache. */
+const endsHeardByCache = new WeakMap<LiveQueryClient, number>();
+
 export function createLiveClient(options: LiveClientOptions): LiveClient {
   const build = bundleBuild(options.build);
   const compat = compatibilityLevel(options.compat);
@@ -438,6 +441,14 @@ export function createLiveClient(options: LiveClientOptions): LiveClient {
   const askedWithoutSession = new Set<string>();
   let unsubscribeMutations: (() => void) | undefined;
   let unsubscribeSession: (() => void) | undefined;
+  /** The session ends this client has acted on: one that fell before `start` or while stopped is made good at the next. */
+  let endsHeard = sessionEnds();
+  /** When a Sign out here began to leave the page: until it is answered, the session it ends still answers reads. */
+  let leavingSince: number | undefined;
+  function heardEnd(): void {
+    endsHeard = sessionEnds();
+    if (options.queryClient !== undefined) endsHeardByCache.set(options.queryClient, endsHeard);
+  }
   const bound: {
     target: LiveEventTarget;
     type: string;
@@ -629,9 +640,6 @@ export function createLiveClient(options: LiveClientOptions): LiveClient {
       const unreported = cursor === undefined && horizonLate;
       cursor = body.cursor;
       invalidate(unreported ? watched : body.changed.filter((type) => watched.includes(type)));
-      // The session answers after all: a Sign out the browser never sent, or one signed in again.
-      readStopped();
-      readBlanked();
       return { kind: "ok" };
     } catch {
       // A failed read backs off and is retried by the poll; it is never shown (`DSN-15`).
@@ -697,7 +705,15 @@ export function createLiveClient(options: LiveClientOptions): LiveClient {
   async function readChanges(signal: AbortSignal): Promise<PollResult> {
     changeReadsRunning += 1;
     try {
-      return await readChangesOnce(signal);
+      const result = await readChangesOnce(signal);
+      if (result.ok && !signal.aborted && (leavingSince === undefined || clock.now() - leavingSince >= LIVE_POLL_MS)) {
+        // Still here a poll later: a Sign out the browser never sent, or one signed in again. A refusal, or no type
+        // to ask about, says as much as there is to learn, so nothing waits for a later answer.
+        leavingSince = undefined;
+        readStopped();
+        readBlanked();
+      }
+      return result;
     } finally {
       changeReadsRunning -= 1;
       if (changeReadsRunning === 0) changesSettled();
@@ -915,11 +931,14 @@ export function createLiveClient(options: LiveClientOptions): LiveClient {
     });
     // Here the page is leaving for sign-in, and a read sent now could still be answered under the old session; a page another tab signed out stays and reads again.
     unsubscribeSession = onSessionEnd((readAgain) => {
+      heardEnd();
+      drafts.sessionEnded();
       // A read asked from here on never joins one sent under the session that ended.
       readsInFlight = new Map();
       forgetAnswers();
+      leavingSince = readAgain ? undefined : clock.now();
       if (readAgain) readBlanked();
-    });
+    }, endsHeard);
     // Visibility is the poll's own trigger; the network's return is the client's, through `pollNow`, so the poll hears no window.
     poller = pollWhenVisible(readChanges, {
       intervalMs: LIVE_POLL_MS,
@@ -951,6 +970,15 @@ export function createLiveClient(options: LiveClientOptions): LiveClient {
     unsubscribeSession = undefined;
     scheduler.cancel();
   }
+
+  // A live client made anew over a cache that answered under a session since ended (its provider unmounted and mounted
+  // again) lets go of those answers before any screen draws from them.
+  const lastHeard = options.queryClient === undefined ? undefined : endsHeardByCache.get(options.queryClient);
+  if (lastHeard !== undefined && lastHeard !== endsHeard) {
+    drafts.sessionEnded();
+    forgetAnswers();
+  }
+  heardEnd();
 
   return {
     fetch: wrapped,
