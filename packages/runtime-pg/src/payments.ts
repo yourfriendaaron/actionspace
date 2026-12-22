@@ -351,7 +351,7 @@ export function createPgMoneyStore(config: PgMoneyStoreConfig): MoneyStore {
       const db = config.handleOf(tx);
       const found = await lockPayment(db, payment_id);
       if (found === undefined) return "not_found";
-      const disputed = state === "disputed" ? (disputed_minor ?? found.collected_minor) : found.disputed_minor;
+      const disputed = disputed_minor ?? (state === "disputed" ? found.collected_minor : found.disputed_minor);
       assertMoney(disputed, found.currency, 0, "a disputed amount");
       return (await one(
         db,

@@ -106,6 +106,7 @@ export {
   PAYMENT_KIT_CHECKS,
   PAYMENT_KIT_NOW,
   PAYMENT_KIT_RETRY_AFTER_SECONDS,
+  PAYMENT_KIT_WARNINGS,
   PAYMENT_KIT_WIRE_CHECKS,
   paymentKitRequests,
   runPaymentProviderKit,
@@ -119,6 +120,8 @@ export type {
   PaymentKitOptions,
   PaymentKitReport,
   PaymentKitRequests,
+  PaymentKitWarning,
+  PaymentKitWarningName,
 } from "./payment-provider-kit.js";
 export { fakeKernelOAuth } from "./surfaces/web-session/fake-kernel.js";
 export type { FakeKernelCalls, FakeKernelFault, FakeKernelOAuth, FakeKernelOAuthOptions } from "./surfaces/web-session/fake-kernel.js";

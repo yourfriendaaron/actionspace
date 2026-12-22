@@ -1,0 +1,16 @@
+{
+  "steps": [
+    {
+      "when": "an app runs drainMoneyOutcomes over a payment adapter of its own",
+      "do": "Check what the adapter's status answers after a lost dispute: disputed, or any other state with disputed_minor at the amount lost. The drain now ends a dispute on a succeeded or partially_refunded status and takes its disputed_minor, so an adapter that answers succeeded with disputed_minor 0 for a lost dispute makes that money refundable. A won dispute answers disputed_minor 0 and its payment takes refunds again."
+    },
+    {
+      "when": "an app has its own MoneyStore",
+      "do": "Make recordPaymentState record a disputed_minor passed beside any state, and keep the row's amount when it is absent, as createPgMoneyStore and createMemoryMoneyStore do. A store that ignores it keeps a won payment's amount out of every refund."
+    },
+    {
+      "when": "a payment's dispute was still open when its watch ended, 120 days after the collection",
+      "do": "Nothing reads that payment again. Record the dispute's end with recordPaymentState and an explicit disputed_minor: 0 when it was won, the amount lost otherwise."
+    }
+  ]
+}

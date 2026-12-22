@@ -3,8 +3,8 @@
  * outcome (`CONN-22`, `CONN-19`, `DATA-12`, `DATA-14`, `OBS-09`, as-cvg.2):
  * `runPaymentProviderKit` passes the scripted stand-in with its wire checks
  * skipped, passes the ExamplePay reference adapter over its recorded
- * exchanges with every check run, and fails eight broken adapters, each by a
- * named check. `createScriptedPaymentProvider` scripts accepted, refused,
+ * exchanges with every check run, fails eight broken adapters, each by a
+ * named check, and reports nine more to `on_warning`, each by a named warning. `createScriptedPaymentProvider` scripts accepted, refused,
  * unavailable, timeout, pending then succeeded, failed, expired, disputed and
  * refunded at the vendor, counts moves per key and per record, and reaches no
  * network.
@@ -19,9 +19,9 @@ import {
   createScriptedPaymentProvider,
   runPaymentProviderKit,
 } from "../src/testing.js";
-import type { PaymentKitCheckName, PaymentKitExchange, PaymentKitReport } from "../src/testing.js";
+import type { PaymentKitCheckName, PaymentKitExchange, PaymentKitReport, PaymentKitWarning, PaymentKitWarningName } from "../src/testing.js";
 import { EXAMPLEPAY_API_KEY, createExamplePayAdapter } from "./fixtures/examplepay-adapter.js";
-import type { ExamplePayFault } from "./fixtures/examplepay-adapter.js";
+import type { ExamplePayFault, ExamplePayWarnedFault } from "./fixtures/examplepay-adapter.js";
 
 const exchanges = JSON.parse(readFileSync(new URL("./fixtures/examplepay-exchanges.json", import.meta.url), "utf8")) as PaymentKitExchange[];
 
@@ -64,6 +64,59 @@ describe("runPaymentProviderKit", () => {
     expect(report.ok).toBe(false);
     expect(failing(report)).toEqual(named);
     for (const name of named) expect(report.checks.find((check) => check.name === name)?.detail).toBeTruthy();
+  });
+
+  const warned = async (fault?: ExamplePayFault): Promise<{ report: PaymentKitReport; warnings: PaymentKitWarning[] }> => {
+    const warnings: PaymentKitWarning[] = [];
+    const report = await runPaymentProviderKit({
+      create: (fetch, deps) => createExamplePayAdapter(fetch, deps, fault),
+      exchanges,
+      call_limit_ms: 2000,
+      on_warning: (warning) => void warnings.push(warning),
+    });
+    return { report, warnings };
+  };
+
+  it.each<[ExamplePayWarnedFault, PaymentKitWarningName]>([
+    ["refund_unanswered_refused", "refund_status_mapping"],
+    ["refund_throws", "refund_status_mapping"],
+    ["cancel_unanswered_refused", "cancel_status_mapping"],
+    ["status_throws", "read_status_mapping"],
+    ["reconcile_unanswered_failed", "read_status_mapping"],
+    ["refund_fresh_key", "one_key_every_move"],
+    ["payout_fresh_key", "one_key_every_move"],
+    ["refund_in_major_units", "amount_every_move"],
+    ["payout_in_major_units", "amount_every_move"],
+  ])("warns of %s by %s and leaves every check as it was", async (fault, named) => {
+    const { report, warnings } = await warned(fault);
+    expect(warnings.map((warning) => warning.name)).toEqual([named]);
+    expect(warnings[0]?.detail).toBeTruthy();
+    expect(report).toEqual(await runExamplePay());
+  });
+
+  it("warns of nothing on the reference adapter, nor on a stand-in, which has no wire", async () => {
+    expect((await warned()).warnings).toEqual([]);
+    const onWarning = vi.fn();
+    await runPaymentProviderKit({ create: (_fetch, deps) => createScriptedPaymentProvider({ now: deps.now }), on_warning: onWarning });
+    expect(onWarning).not.toHaveBeenCalled();
+  });
+
+  it("runs the warned cases only when on_warning is given, so a run without it is no longer", async () => {
+    const sent = async (on_warning?: (warning: PaymentKitWarning) => void): Promise<number> => {
+      let calls = 0;
+      await runPaymentProviderKit({
+        create: (fetch, deps) =>
+          createExamplePayAdapter((input, init) => {
+            calls += 1;
+            return fetch(input, init);
+          }, deps),
+        exchanges,
+        call_limit_ms: 2000,
+        ...(on_warning === undefined ? {} : { on_warning }),
+      });
+      return calls;
+    };
+    expect(await sent(() => undefined)).toBeGreaterThan(await sent());
   });
 
   it("never names the account number or the adapter's key in a check's detail", async () => {
