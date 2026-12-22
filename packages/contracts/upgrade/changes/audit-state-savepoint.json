@@ -6,7 +6,7 @@
     },
     {
       "when": "a test pins the statements of a call whose capability declares audit_state",
-      "do": "Expect SAVEPOINT unit_part and RELEASE SAVEPOINT unit_part around each declared reader. A capability that declares none sends what it sent."
+      "do": "Expect SAVEPOINT unit_part and RELEASE SAVEPOINT unit_part around each declared reader that sends a statement. A capability that declares none sends what it sent."
     }
   ]
 }

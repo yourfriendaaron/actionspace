@@ -303,7 +303,7 @@ describe("AUD-10, the write and its audit row commit together", () => {
     expect(await firms()).toEqual(["acme"]);
   });
 
-  it("takes a savepoint around each declared digest read, and none for a capability that declares no audit_state", async () => {
+  it("takes a savepoint around each digest read that sends a statement, and none for a capability that declares no audit_state", async () => {
     const statements: string[] = [];
     const { ports: bag } = ports({
       handles: createPgDomainHandles({
@@ -325,7 +325,6 @@ describe("AUD-10, the write and its audit row commit together", () => {
     await createInvoker(bag)(withState("after", (handle) => handle.query("SELECT 1")), { name: "brio" }, context(), meta());
     expect(statements).toEqual([
       "BEGIN",
-      ...["SAVEPOINT unit_part", "RELEASE SAVEPOINT"],
       "INSERT INTO",
       ...["SAVEPOINT unit_part", "SELECT 1", "RELEASE SAVEPOINT"],
       "INSERT INTO",
