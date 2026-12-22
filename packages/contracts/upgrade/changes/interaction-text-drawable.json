@@ -2,7 +2,7 @@
   "steps": [
     {
       "when": "an app that asks the person through defineInteraction, ask_choice or ask_fields, or draws a staged act's preview",
-      "do": "Nothing required. A record's label or a preview line holding a control character is drawn with a space in its place, and one over its bound is cut on a whole character; a blank preview line is left out. Before, the ask or the preview failed with internal_error. Drop any cleaning the app does only for this, and correct a test that expects a blank line to throw."
+      "do": "Nothing required. A record's label or a preview line holding a control character is drawn with a space in its place, and one over its bound is cut on a whole character; a blank preview line is left out. None of them fails the ask or the preview. Drop any cleaning the app does only for this, and correct a test that expects a blank line to throw."
     },
     {
       "when": "a client of its own that answers ask_fields",

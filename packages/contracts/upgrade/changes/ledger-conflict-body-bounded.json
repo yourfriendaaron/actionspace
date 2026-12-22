@@ -2,7 +2,7 @@
   "steps": [
     {
       "when": "an app that calls the kernel's agent ledger through createKernelAgentLedger or createKernelModelSpendLedger",
-      "do": "Nothing required. A 409 answer is read no further than 16 KiB and always throws Conflict. One over 5 MiB used to throw KernelUnreachable."
+      "do": "Nothing required. A 409 answer is read no further than 16 KiB and always throws Conflict. Drop a branch of the app's own that treats KernelUnreachable from an oversized 409 as a refusal."
     }
   ]
 }
