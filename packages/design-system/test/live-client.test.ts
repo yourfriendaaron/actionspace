@@ -1116,6 +1116,25 @@ describe("the client and draft rescue together", () => {
     expect(parts.storage.getItem(`${DRAFT_KEY_PREFIX}invoice`)).toBeNull();
   });
 
+  // Catches one form element shown for another record judged against the first record's values: a clean form read as unsaved, holding every build reload.
+  it("takes a form reused for another record as clean, and a form attached again as it was left", () => {
+    const form = formWithTitle(new Window(), "Invoice A");
+    const drafts = createDraftRegistry({ storage: memoryStorage() });
+    const leave = drafts.register("invoice:a", form);
+    setTitle(form, "Half written");
+    // StrictMode detaches and attaches the same form; its typing stays unsaved.
+    leave();
+    const leaveAgain = drafts.register("invoice:a", form);
+    expect(drafts.isDirty()).toBe(true);
+
+    leaveAgain();
+    setTitle(form, "Invoice B");
+    drafts.register("invoice:b", form);
+    expect(drafts.isDirty()).toBe(false);
+    setTitle(form, "Half written");
+    expect(drafts.isDirty()).toBe(true);
+  });
+
   it("runs a pending build reload when the dirty draft is saved", async () => {
     const page = new Window();
     const parts = setup({
