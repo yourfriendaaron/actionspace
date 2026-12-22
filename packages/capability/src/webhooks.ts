@@ -70,7 +70,7 @@ import type { ChannelProvider, ContactChannel, InboundItem, InboundRefusal, Inbo
 import { CONTACT_RESOURCE_TYPE, CONTACT_RETENTION_DAYS, CONTACT_SCOPES, contactKindProblem, contactMessageInboxPost } from "./contacts.js";
 import type { ContactKind, ContactMessageStore, ContactsStore, InboundRefView } from "./contacts.js";
 import type { QualifiedResourceType, RegisteredCapability } from "./descriptor.js";
-import { DomainError, NotFound, RateLimited } from "./errors.js";
+import { Conflict, DomainError, Locked, NotFound, RateLimited } from "./errors.js";
 import { wrapExternal } from "./external.js";
 import { KERNEL_INBOX_PROVIDER } from "./inbox-effects.js";
 import type { InvocationContext } from "./invocation-context.js";
@@ -547,6 +547,15 @@ export interface WebhookRouteConfig {
 
 const NO_STORE = Object.freeze({ "cache-control": "no-store" });
 
+/**
+ * A 4xx refusal that ends on its own: the capability is frozen, or another
+ * run holds the key (the one conflict that states a wait). Answered as a
+ * server failure, since a vendor may drop a delivery refused with a 4xx.
+ */
+function passes(err: DomainError): boolean {
+  return err instanceof Locked || (err instanceof Conflict && err.retry_after_seconds !== undefined);
+}
+
 /** `CONN-20`. The thin handler of every `/webhooks/<provider>` an app serves. */
 export function createWebhookRoute(config: WebhookRouteConfig): (request: WebhookRequest) => Promise<WebhookAnswer> {
   const now = config.now ?? (() => new Date());
@@ -609,7 +618,7 @@ export function createWebhookRoute(config: WebhookRouteConfig): (request: Webhoo
         return answer(429, err.retry_after_seconds);
       }
       // `CNT-08`, point 10: the unit rolled back, so nothing is recorded and the vendor's retry is safe.
-      const status = err instanceof DomainError && err.status < 500 ? 400 : 500;
+      const status = err instanceof DomainError && err.status < 500 && !passes(err) ? 400 : 500;
       logger.internal("webhook_failed", { ...ids, status, error_name: err instanceof Error ? err.name : "unknown" });
       return answer(status);
     }
