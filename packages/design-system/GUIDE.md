@@ -1315,6 +1315,9 @@ data layer drives it, the engine also watches the keyed `useResource` reads
 a mounted screen holds, as active queries, and marks the keys of each type
 the change read reports changed stale, so those readers read again: an app
 whose reads are all keyed `useResource` calls passes no `queryClient`.
+Only the types a mounted screen reads are watched, so a query left inactive
+with a `staleTime` of `Infinity` can come back stale after its type changed
+unwatched: give a watched type's query a finite `staleTime`.
 When the session ends, in this tab or another of the origin, no answer read
 under it is shown again. A TanStack query goes back to its loading state
 where it stands and is read again, so a mounted screen shows loading, then
