@@ -330,6 +330,7 @@ export function memoryStores(input: {
         return true;
       },
       revokeClientFamilies: async (clientId, reason, now) => {
+        for (const code of codes.values()) if (code.clientId === clientId) code.consumedAt ??= now;
         const families = new Set(
           [...refresh.values()]
             .filter((row) => row.clientId === clientId && row.revokedAt === undefined && !revokedFamilies.has(row.familyId))

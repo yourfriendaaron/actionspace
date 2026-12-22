@@ -1,15 +1,18 @@
 /**
  * Test-only: an in-process stand-in for the kernel's OAuth endpoints, for the
  * web sign-in kit's journey (`IDN-09` 9b). It holds the kernel's rules the kit
- * leans on: PKCE `S256` checked at the code exchange, an exact redirect URI,
- * a required resource, refresh rotation on every redemption, and a replayed
- * retired token revoking the whole family (`JWT-16`). Faults script the
- * kernel's failures one token call at a time.
+ * leans on: a form body read only under its own content type, PKCE `S256`
+ * checked at the code exchange with the redirect URI the code was issued for,
+ * a code's five minutes (`JWT-05`), a required resource, refresh rotation on
+ * every redemption, and a replayed code or retired token revoking the whole
+ * family (`JWT-16`). It registers no redirect URI, so `approve` takes any.
+ * Faults script the kernel's failures one token call at a time.
  */
 
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { buildAuthzContext } from "../../context.js";
 import type { AuthzContext, ClaimStatus } from "../../context.js";
+import { JWT_LIFETIME_CEILINGS } from "../../jwt.js";
 import type { KernelVerifier } from "../../jwt.js";
 import { InvalidToken } from "../../errors.js";
 
@@ -72,6 +75,9 @@ interface IssuedCode {
   readonly challenge: string;
   readonly redirectUri: string;
   readonly scopes: readonly string[];
+  /** The refresh family the code founds, which its replay ends. */
+  readonly family: string;
+  readonly expiresAtMs: number;
   used: boolean;
 }
 
@@ -82,7 +88,7 @@ interface RefreshRecord {
 }
 
 const DIAL_URL = "https://kernel.test";
-
+const FORM_TYPE = "application/x-www-form-urlencoded";
 
 function json(body: unknown, status: number): Response {
   return new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
@@ -147,11 +153,18 @@ export function fakeKernelOAuth(options: FakeKernelOAuthOptions = {}): FakeKerne
       const verifier = form.get("code_verifier") ?? "";
       secrets.push(code, verifier);
       const issued = codes.get(code);
-      if (issued === undefined || issued.used) return oauthError("invalid_grant");
+      if (issued === undefined || revoked.has(issued.family)) return oauthError("invalid_grant");
+      if (issued.used || form.get("redirect_uri") !== issued.redirectUri) {
+        revoked.add(issued.family);
+        return oauthError("invalid_grant");
+      }
+      if (now() >= issued.expiresAtMs) return oauthError("invalid_grant");
+      if (createHash("sha256").update(verifier, "utf8").digest("base64url") !== issued.challenge) {
+        revoked.add(issued.family);
+        return oauthError("invalid_grant");
+      }
       issued.used = true;
-      if (form.get("redirect_uri") !== issued.redirectUri) return oauthError("invalid_grant");
-      if (createHash("sha256").update(verifier, "utf8").digest("base64url") !== issued.challenge) return oauthError("invalid_grant");
-      return issue(randomUUID(), issued.scopes);
+      return issue(issued.family, issued.scopes);
     }
     if (grant === "refresh_token") {
       refresh += 1;
@@ -171,7 +184,10 @@ export function fakeKernelOAuth(options: FakeKernelOAuthOptions = {}): FakeKerne
   async function answer(input: string | URL | Request, init?: RequestInit): Promise<Response> {
     const request = new Request(input, init);
     const url = new URL(request.url);
-    const form = new URLSearchParams(await request.text());
+    const body = await request.text();
+    // The kernel's parser finds no field in a body of another type, so its caller fails authentication.
+    const type = (request.headers.get("content-type") ?? "").split(";")[0]?.trim().toLowerCase();
+    const form = new URLSearchParams(type === FORM_TYPE ? body : "");
     if (request.method !== "POST" || url.origin !== DIAL_URL) return new Response(null, { status: 404 });
     if (url.pathname === "/revoke") {
       revoke += 1;
@@ -242,7 +258,14 @@ export function fakeKernelOAuth(options: FakeKernelOAuthOptions = {}): FakeKerne
         throw new Error("code_challenge, redirect_uri and state are required");
       }
       const code = randomBytes(24).toString("base64url");
-      codes.set(code, { challenge, redirectUri, scopes: (params.get("scope") ?? "").split(" ").filter((s) => s !== ""), used: false });
+      codes.set(code, {
+        challenge,
+        redirectUri,
+        scopes: (params.get("scope") ?? "").split(" ").filter((s) => s !== ""),
+        family: randomUUID(),
+        expiresAtMs: now() + JWT_LIFETIME_CEILINGS.authorization_code * 1000,
+        used: false,
+      });
       secrets.push(code, state);
       const back = new URL(redirectUri);
       back.searchParams.set("code", code);

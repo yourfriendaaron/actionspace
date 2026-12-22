@@ -119,6 +119,8 @@ export function declareGrantCapabilities(
     }),
     handler: async (input, ctx) => {
       const store = grantStoreOf(ctx);
+      // Locked before the roles are read (`settleAccessChange`); `grantRole` answers for an unknown subject.
+      await createAccessStore(unitOf(ctx, "grants")).lockPerson(input.user_subject);
       const heldOnApp = (await store.listGrantsForSubject(input.user_subject)).some((grant) => grant.appName === input.app);
       const at = new Date();
       const result = await grantRole(store, {
@@ -200,11 +202,14 @@ export function declareGrantCapabilities(
       // filters overrides to subjects with a live grant on the app, so the
       // override stops applying and resumes as last set on a re-grant.
       // `erase_spend_policy` is the one deletion path.
+      const { userSubject } = parseGrantId(input.grant_id);
+      // Locked before the roles are read (`settleAccessChange`).
+      await createAccessStore(unitOf(ctx, "grants")).lockPerson(userSubject);
       const result = await revokeRole(grantStoreOf(ctx), { grantId: input.grant_id });
       if (result.outcome === "revoked" && result.appName !== undefined && result.roleName !== undefined) {
         await notifier.roleChanged({ handle: unitOf(ctx, "grants") }, {
           by: ctx.principal.sub,
-          subject: parseGrantId(input.grant_id).userSubject,
+          subject: userSubject,
           change: "removed",
           apps: [result.appName],
           roleName: result.roleName,
@@ -212,7 +217,7 @@ export function declareGrantCapabilities(
           ref: result.grantId,
         });
         await settleInvite(ctx, "revoke", {
-          subject: parseGrantId(input.grant_id).userSubject,
+          subject: userSubject,
           appName: result.appName,
           roleName: result.roleName,
         });

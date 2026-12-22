@@ -266,6 +266,9 @@ class MemoryDisplayStore implements DisplayStore {
   }
 
   async revokeDisplayFamilies(displayId: string, reason: string, now: Date): Promise<number> {
+    for (const code of this.codes.values()) {
+      if (code.boundDisplayId === displayId) code.consumedAt ??= now;
+    }
     const families = new Set(
       [...this.refresh.values()].filter((row) => row.displayId === displayId && row.revokedAt === undefined).map((row) => row.familyId),
     );
@@ -612,6 +615,28 @@ describe("suspend, resume and revoke", () => {
       currentDate: now,
     });
     expect(payload).toMatchObject({ sub: display.id, scopes: ["notes:read"] });
+  });
+
+  it("lets no earlier bound code found a second session when a fresh code binds the same display (JWT-17)", async () => {
+    const first = await authorizeDevice();
+    const display = await enroll(first.user_code);
+    await grantDisplayRole(store, { displayId: display.id, roleName: ROLE.name, grantedBy: PERSON, now });
+    // The first screen has not polled since it was approved; its replacement binds and signs in.
+    const second = await authorizeDevice();
+    await enroll(second.user_code, "Lobby", display.id);
+    now = new Date(now.getTime() + 5000);
+    await tokens(second.device_code);
+    expect((await poll(first.device_code)).status).toBe(400);
+  });
+
+  it("lets no code bound before a suspend mint once the display is resumed", async () => {
+    const pair = await authorizeDevice();
+    const display = await enroll(pair.user_code);
+    await grantDisplayRole(store, { displayId: display.id, roleName: ROLE.name, grantedBy: PERSON, now });
+    await suspendDisplay(store, { displayId: display.id, now });
+    await resumeDisplay(store, { displayId: display.id });
+    now = new Date(now.getTime() + 5000);
+    expect((await poll(pair.device_code)).status).toBe(400);
   });
 
   it("renames, grants and revokes a role", async () => {
@@ -962,8 +987,10 @@ describe("the display mint refuses a stopped principal", () => {
     expect(await (await poll(pair.device_code)).json()).toMatchObject({ error: "invalid_grant" });
 
     await resumeDisplay(store, { displayId: display.id });
+    const fresh = await authorizeDevice();
+    await enroll(fresh.user_code, "Lobby", display.id);
     now = new Date(now.getTime() + 5000);
-    const issued = await tokens(pair.device_code);
+    const issued = await tokens(fresh.device_code);
     await revokeDisplay(store, { displayId: display.id, now });
     now = new Date(now.getTime() + 5000);
     expect(await (await refresh(issued.refresh_token)).json()).toMatchObject({ error: "invalid_grant" });

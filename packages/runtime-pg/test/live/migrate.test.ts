@@ -126,6 +126,27 @@ describe("the tracking schema is configuration", () => {
   });
 });
 
+describe("a literal's own text", () => {
+  // Catches: a splitter that drops a literal's `--` line, or that ends a literal elsewhere than the server does.
+  it.each([
+    ["in a transaction", "", "\n--> statement-breakpoint\n"],
+    ["outside one", "-- actionspace: no-transaction\n", "\n"],
+  ])("reaches the server as written from a file run %s", async (_label, head, separator) => {
+    const db = await freshDb();
+    const statements = [
+      "CREATE SCHEMA fixture;",
+      "CREATE TABLE fixture.notes (body text); -- it's a $$ table /* of notes",
+      "INSERT INTO fixture.notes VALUES ('it''s one;\n-- two\n\nthree'), (E'it\\'s one;\n-- two\n\nthree'), ($n$it's one;\n-- two\n\nthree$n$);",
+      "DO $$ BEGIN\n  -- it's a note\n  INSERT INTO fixture.notes VALUES ('last');\nEND $$ /* one /* two\n-- three; */ */;",
+    ];
+    const dir = migrationsDir({ "0000_notes.sql": head + statements.join(separator) });
+    await applyMigrations(db.client, { app: "fixture", dir, roleSplit: false });
+    const stored = await db.raw("SELECT body FROM fixture.notes ORDER BY ctid");
+    const whole = "it's one;\n-- two\n\nthree";
+    expect(stored.rows.map((row) => row["body"])).toEqual([whole, whole, whole, "last"]);
+  });
+});
+
 describe("applying, and applying again", () => {
   it("applies every file in order, records each, and is a no-op the second time", async () => {
     const db = await freshDb();

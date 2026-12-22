@@ -1,0 +1,7 @@
+{
+  "traps": [
+    {
+      "what": "applyMigrations, applyRoleSplit, splitOnBreakpoints and splitOnSemicolons leave a line starting with -- as written when it stands inside a string literal, a dollar-quoted body, a quoted identifier or a block comment. Such a line used to be dropped from the text the database received. No checksum changes and an applied file is not run again, so a database that already applied such a file keeps the shortened text while a new database gets the whole of it. If one of your migrations stores such a line, correct the applied databases with a new migration."
+    }
+  ]
+}

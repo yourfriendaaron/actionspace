@@ -11,7 +11,7 @@
 import { captureLogger } from "@yourfriendaaron/capability/testing";
 import { afterAll, describe, expect, it } from "vitest";
 import { createPgBudgetLedger, drainAuditOutboxToKernel, pruneBudgetSpend, RUNTIME_PG_TABLES } from "../../src/index.js";
-import { closeLocalDb, createLocalDb, testClock } from "./support.js";
+import { closeLocalDb, createLocalDb, createPooledDb, testClock } from "./support.js";
 import { LIVE_ROLES } from "./template.js";
 
 afterAll(() => closeLocalDb());
@@ -92,6 +92,35 @@ describe("DATA-12, amounts are micro-units end to end", () => {
     expect(await store.hasRoom({ key: { capability: "c" }, principalSub: "usr_a", cap: { currency: "USD", per_principal_per_day: 1 } })).toBe(true);
     await store.record({ capability: "c", principalSub: "usr_a", spend: { currency: "USD", amount: "0.992" } });
     expect(await store.hasRoom({ key: { capability: "c" }, principalSub: "usr_a", cap: { currency: "USD", per_principal_per_day: 1 } })).toBe(false);
+  });
+
+  it.each([
+    { from: "one bucket", bucket: "usr_a", whole: "1" },
+    // The whole row rounds each bucket up, and the read takes the same ceilings off again.
+    { from: "two buckets", bucket: "usr_a|usr_b", whole: "2" },
+  ])("counts two reports that overlap from $from once each, in the whole-minor-unit row too", async ({ bucket, whole: expected }) => {
+    const pool = await createPooledDb(3);
+    const connection = await pool.connect();
+    const storeOn = (client: Pick<typeof pool.client, "query">) =>
+      createPgBudgetLedger({ client: async () => client, handleOf: () => client, tables: TABLES, now: testClock("2026-05-08T18:54:00.000Z").now });
+    try {
+      const report = { capability: "c", principalSub: "usr_a", spend: { currency: "USD", amount: 0.4 } };
+      await connection.query("BEGIN");
+      await storeOn(connection).record(report);
+      const second = storeOn(pool.client).record({ ...report, bucket });
+      await expect
+        .poll(async () => (await connection.query("SELECT count(*)::int AS n FROM pg_locks WHERE NOT granted AND locktype = 'transactionid'")).rows[0]?.["n"])
+        .toBeGreaterThan(0);
+      await connection.query("COMMIT");
+      await second;
+      // 0.8 of a minor unit was spent, so a cap of 1 has room.
+      const whole = (await pool.raw("SELECT amount::text AS total FROM runtime.budget_spend")).rows;
+      const room = await storeOn(pool.client).hasRoom({ key: { capability: "c" }, principalSub: "usr_a", cap: { currency: "USD", per_principal_per_day: 1 } });
+      expect({ whole, room }).toEqual({ whole: [{ total: expected }], room: true });
+    } finally {
+      await connection.release();
+      await pool.close();
+    }
   });
 
   it("throws on a string finer than six decimal places and records nothing, and rounds a number up to the next micro-unit", async () => {

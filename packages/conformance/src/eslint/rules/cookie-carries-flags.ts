@@ -11,7 +11,7 @@
  * (`cookies().set`); a `Set-Cookie` header written as a string; and a
  * `serialize(...)` call as that header's value. An options literal carries
  * `httpOnly: true`, `secure: true` and a `sameSite` written as a string
- * literal that is not `none`; a header string carries the three attributes.
+ * literal that is not `none`, each with or without a cast; a header string carries the three attributes.
  * A call with a name and a value and nothing at the options position is
  * reported.
  *
@@ -44,10 +44,10 @@ function missingFromOptions(options: TSESTree.ObjectExpression): string[] | unde
   if (facts.hasSpread) return undefined;
   const given = new Map(facts.keys().map((key) => [key.toLowerCase(), facts.get(key)?.value]));
   const isTrue = (node: TSESTree.Node | undefined): boolean => node?.type === "Literal" && node.value === true;
-  const missing = ["httpOnly", "secure"].filter((flag) => !isTrue(given.get(flag.toLowerCase())));
+  const missing = ["httpOnly", "secure"].filter((flag) => !isTrue(withoutTypeWrappers(given.get(flag.toLowerCase()))));
   // A value the rule cannot read (`undefined`, an identifier, a template with
   // a hole) is one the environment decides, as `none` is.
-  const sameSite = textOf(given.get("samesite"));
+  const sameSite = textOf(withoutTypeWrappers(given.get("samesite")));
   if (sameSite === undefined || sameSite.toLowerCase() === "none") {
     missing.push("sameSite");
   }

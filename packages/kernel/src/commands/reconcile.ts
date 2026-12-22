@@ -42,6 +42,13 @@ import { processLogger } from "../main.js";
 /** Serialises two reconciles inside their transactions; a fixed key, no input. */
 const RUN_LOCK = "SELECT pg_advisory_xact_lock(hashtext('kernel.reconcile'))";
 
+/**
+ * Holds client registrations (`register_web_client`, `register_connector_client`)
+ * until the run commits: the run writes back each app row as it read it, its
+ * redirect list included. Reads go on.
+ */
+const APPS_LOCK = "LOCK TABLE kernel.app IN SHARE ROW EXCLUSIVE MODE";
+
 /** The roles' report, and what the committed machine grants did. */
 export interface KernelReconcileReport extends ReconcileReport {
   machineGrants: MachineGrantReport;
@@ -67,6 +74,7 @@ export async function reconcileAsMigrationOwner(
   try {
     await client.query(`SET LOCAL ROLE ${owner}`);
     await client.query(RUN_LOCK);
+    await client.query(APPS_LOCK);
     const report = await reconcileRoles(createGrantStore(client), { now });
     const machineGrants = await reconcileMachineGrants({
       store: createMachineGrantStore(client),

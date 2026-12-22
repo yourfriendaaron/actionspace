@@ -1,0 +1,12 @@
+{
+  "steps": [
+    {
+      "when": "an app that runs the money outcome drain",
+      "do": "Nothing required. A pass takes movements without an outcome first, and one collected payment after every four of them, so watched payments no longer hold a new movement back."
+    },
+    {
+      "when": "an app with its own MoneyStore, not createPgMoneyStore or createMemoryMoneyStore",
+      "do": "Order dueOutcomes the same way and answer the watches in that order: a run past its budget defers the last ones."
+    }
+  ]
+}

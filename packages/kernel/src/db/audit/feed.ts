@@ -151,8 +151,8 @@ SELECT page.id, page.seq, page.prev_hash, page.hash, page.envelope,
  ORDER BY page.seq DESC`;
 
 /**
- * Service-principal traffic in a window, per app and action: the job and
- * hand-off records the people view folds away. Operators and administrative
+ * Service and cloud-agent traffic in a window, per app and action: the job,
+ * hand-off and agent records the people view folds away. Operators and administrative
  * changes are not background work and are left out.
  */
 const BACKGROUND_SQL = `SELECT app, action,
@@ -161,7 +161,7 @@ const BACKGROUND_SQL = `SELECT app, action,
   FROM kernel.audit_log
  WHERE ts >= $1::timestamptz
    AND ts < $2::timestamptz
-   AND envelope -> 'principal' ->> 'type' = 'service'
+   AND envelope -> 'principal' ->> 'type' IN ('service', 'agent')
    AND envelope -> 'principal' ->> 'sub' NOT LIKE 'operator:%'
    AND NOT (action = ANY($3::text[]))
  GROUP BY app, action

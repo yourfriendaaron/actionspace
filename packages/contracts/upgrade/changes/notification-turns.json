@@ -1,0 +1,19 @@
+{
+  "exports": [
+    {
+      "package": "@yourfriendaaron/capability",
+      "name": "MemoryStaging",
+      "change": "changed"
+    }
+  ],
+  "steps": [
+    {
+      "when": "an app that delivers notifications",
+      "do": "Nothing required. The drain claims due rows in turns by origin_sub, oldest first within each (ARCH-22k). createMemoryNotificationDrainStore does the same: name origin_sub on a staging whose turn a test asserts; without it the row takes its recipient's turn."
+    },
+    {
+      "when": "an app with its own NotificationDrainStore",
+      "do": "Order claimDue the same way: in turns by the person each row was staged for, oldest first within each."
+    }
+  ]
+}

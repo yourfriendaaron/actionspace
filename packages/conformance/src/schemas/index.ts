@@ -99,6 +99,7 @@ export const DeniedReasonSchema = z.enum([
   "other",
 ]);
 
+/** `AUTHZ-01`: every field of the runtime's `AuthzContext`, and no other. */
 export const AuthzContextSchema = z
   .object({
     principal: z
@@ -109,17 +110,24 @@ export const AuthzContextSchema = z
       })
       .strict(),
     acting_for: z
-      .object({ sub: z.string().min(1), type: PrincipalTypeSchema })
+      .object({
+        sub: z.string().min(1),
+        type: PrincipalTypeSchema,
+        email: z.string().email().optional(),
+      })
       .strict(),
     roles: z.array(z.string()),
     scopes: z.array(z.string()),
     claims: z.enum(["fresh", "degraded"]),
+    // `IDN-14`: a cloud agent's authority envelope.
+    envelope_id: z.string().min(1).optional(),
     token: z
       .object({
         jti: z.string().min(1),
         iss: z.string().min(1),
         aud: z.string().min(1),
         exp: z.number().int(),
+        iat: z.number().int().optional(),
       })
       .strict(),
   })
@@ -307,7 +315,7 @@ export const KernelJwtClaimsSchema = z
     // A cloud agent's authority envelope, copied into every token derived from the agent's.
     envelope_id: z.string().regex(/^env_[0-9A-HJKMNP-TV-Z]{26}$/).optional(),
   })
-  // `JWT-04`: `email` is present if and only if `principal_type` is "user".
+  // `JWT-04`: `email` is optional on a "user" token and absent from any other.
   .refine(
     (c) => (c.principal_type === "user" ? true : c.email === undefined),
     { message: `email is present only for a user principal; ${cite("JWT-04")}`, path: ["email"] },
@@ -334,9 +342,8 @@ export const InvokedBySchema = z.discriminatedUnion("kind", [
 
 /**
  * `JWT-05`'s lifetime ceilings, in seconds, checked against a token's own
- * `iat`/`exp`. The pack does not depend on the capability package, so this is
- * a copy of `JWT_LIFETIME_CEILINGS` from `@yourfriendaaron/capability/jwt`,
- * and the pack's test holds the two equal.
+ * `iat`/`exp`. A copy of `JWT_LIFETIME_CEILINGS` from
+ * `@yourfriendaaron/capability/jwt`; the pack's test holds the two equal.
  */
 export const LIFETIME_CEILING_SECONDS = {
   user_access: 15 * 60,

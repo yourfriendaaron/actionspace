@@ -1,0 +1,7 @@
+{
+  "traps": [
+    {
+      "what": "On the agent surface over HTTP, notifications/cancelled ends the cancelled call's request at once: 202 with an empty body, or a batch's other answers without the cancelled one. Its request id is free again and its session gives way to newer ones. A call in flight when its session is deleted ends with a JSON-RPC not_found error for the session. A client that waited for its own timeout needs no change."
+    }
+  ]
+}

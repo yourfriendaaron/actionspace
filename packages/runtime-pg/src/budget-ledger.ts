@@ -7,10 +7,10 @@
  *
  * `record` also upserts `budget_spend`, the whole-minor-unit row a release
  * before migration 0004 reads: the row keeps the spend it already held and
- * gains the rise in the ceiling of the tuple's micro-units, rounded up, so a
+ * gains the rise in the ceiling of the bucket's micro-units, rounded up, so a
  * previous release's reader counts this release's spend and never less than it
  * (`DATA-07`). `hasRoom` adds that row times 1,000,000, each in its principal's
- * own bucket, less the ceiling it mirrors, so the same spend is not counted
+ * own bucket, less the ceilings it mirrors, so the same spend is not counted
  * twice and a cap is still compared in exact micro-units. A later migration
  * drops that table and these reads.
  *
@@ -131,7 +131,7 @@ export function createPgBudgetLedger(config: RuntimePgConfig): BudgetLedger {
       const spent = await db.query(
         `WITH mirrored AS (
            SELECT capability, principal_sub, window_day, currency,
-                  CEIL(SUM(amount)::numeric / 1000000)::bigint AS units
+                  SUM(CEIL(amount::numeric / 1000000))::bigint AS units
              FROM ${table}
             WHERE principal_sub = $1 AND window_day = $2::date AND currency = $3
               AND ($4::text IS NULL OR capability = $4)
@@ -167,19 +167,16 @@ export function createPgBudgetLedger(config: RuntimePgConfig): BudgetLedger {
       const db = await config.client();
       const day = utcDay(clock());
       // One statement, so the exact row and the whole-minor-unit row a previous
-      // release reads land together. The whole row gains the rise its tuple's
+      // release reads land together. The whole row gains the rise this bucket's
       // ceiling took, not the ceiling again, so a second report in the day does
-      // not add the first one; the previous ceiling is the tuple's micro-units
-      // before this report, and the increment is inside the micro upsert, so
-      // concurrent reports never lose one another. The owner's workload share
-      // grows with `amount`; a row keeps the first owner it was booked for, and
-      // another owner's spend on it stays unallocated rather than misattributed.
+      // not add the first one. The rise is read off the amount the micro upsert
+      // returns, which its row lock makes current: a sum read by the statement's
+      // snapshot misses a report that committed while this one waited. The owner's
+      // workload share grows with `amount`; a row keeps the first owner it was
+      // booked for, and another owner's spend on it stays unallocated rather than
+      // misattributed.
       await db.query(
-        `WITH tuple_before AS (
-           SELECT COALESCE(SUM(amount), 0)::bigint AS micro
-             FROM ${table}
-            WHERE capability = $1 AND principal_sub = $2 AND window_day = $4::date AND currency = $5),
-         micro_row AS (
+        `WITH micro_row AS (
            INSERT INTO ${table} AS spent
              (capability, principal_sub, bucket, window_day, currency, amount, budget_subject, chat_amount, background_amount)
            VALUES ($1, $2, $3, $4::date, $5, $6::bigint, $7::text,
@@ -194,14 +191,14 @@ export function createPgBudgetLedger(config: RuntimePgConfig): BudgetLedger {
                          background_amount = spent.background_amount + CASE
                            WHEN COALESCE(spent.budget_subject, EXCLUDED.budget_subject) = EXCLUDED.budget_subject
                            THEN EXCLUDED.background_amount ELSE 0 END
-           RETURNING 1),
+           RETURNING spent.amount),
          whole_row AS (
            INSERT INTO ${legacy} AS whole (capability, principal_sub, window_day, currency, amount)
            SELECT $1, $2, $4::date, $5,
-                  CEIL(((SELECT micro FROM tuple_before) + $6::bigint)::numeric / 1000000)::bigint
+                  (CEIL(amount::numeric / 1000000) - CEIL((amount - $6::bigint)::numeric / 1000000))::bigint
+             FROM micro_row
            ON CONFLICT (capability, principal_sub, window_day, currency)
            DO UPDATE SET amount = whole.amount + EXCLUDED.amount
-             - CEIL((SELECT micro FROM tuple_before)::numeric / 1000000)::bigint
            RETURNING 1)
          SELECT 1`,
         [

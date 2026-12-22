@@ -20,7 +20,7 @@
  */
 
 import { fileURLToPath } from "node:url";
-import { CONTACT_CHANNELS } from "@yourfriendaaron/capability";
+import { CONTACT_CHANNELS, wellFormedAuditText } from "@yourfriendaaron/capability";
 import type {
   ConsentAnswer,
   ConsentRecord,
@@ -342,9 +342,9 @@ export function createPgContacts(config: PgContactsConfig): ContactsStore {
       // erasure and, once it commits, matches no one instead of recording a body against the erased contact.
       const found = await config.handleOf(tx).query(
         `SELECT a.contact_id FROM ${addresses} a JOIN ${contacts} c ON c.contact_id = a.contact_id
-          WHERE a.channel = $1 AND a.address = $2 ORDER BY a.contact_id
+          WHERE a.channel = $1 AND (a.address = $2 OR ($1 = 'email' AND lower(a.address) = lower($2))) ORDER BY a.contact_id
           FOR KEY SHARE OF c`,
-        [channelOf(channel), address],
+        [channelOf(channel), wellFormedAuditText(address)],
       );
       return found.rows.map((row) => String(row["contact_id"]));
     },
@@ -373,7 +373,8 @@ export function createPgContacts(config: PgContactsConfig): ContactsStore {
           write.provider_message_id,
           write.channel === null ? null : channelOf(write.channel),
           write.contact_id,
-          write.body,
+          // `text` refuses U+0000, and one such message would lose its whole delivery, an opt-out beside it included.
+          write.body === null ? null : wellFormedAuditText(write.body),
           write.received_at,
         ],
       );
@@ -384,7 +385,7 @@ export function createPgContacts(config: PgContactsConfig): ContactsStore {
       const found = await config.handleOf(tx).query(
         `INSERT INTO ${unmatched} (provider, delivery_id, channel, sender, body, received_at)
          VALUES ($1, $2, $3, $4, $5, $6::timestamptz) RETURNING id`,
-        [write.provider, write.delivery_id, channelOf(write.channel), write.sender, write.body, write.received_at],
+        [write.provider, write.delivery_id, channelOf(write.channel), wellFormedAuditText(write.sender), wellFormedAuditText(write.body), write.received_at],
       );
       return `unm_${String(found.rows[0]!["id"])}`;
     },

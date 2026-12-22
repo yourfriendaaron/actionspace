@@ -413,7 +413,9 @@ function offsetAt(at: number, zone: string): number {
 function zonedHour(date: number, hour: number, zone: string): Date {
   const wall = date + hour * 3_600_000;
   const first = wall - offsetAt(wall, zone);
-  return new Date(wall - offsetAt(first, zone));
+  const second = wall - offsetAt(first, zone);
+  // Where the clocks skip the hour neither candidate reads it, and the later one is after the gap on either side of UTC.
+  return new Date(second + offsetAt(second, zone) === wall ? second : Math.max(first, second));
 }
 
 const DAY_MS = 86_400_000;

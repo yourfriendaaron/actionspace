@@ -86,7 +86,7 @@ function sideOf(pool: Pool): DatabaseSide {
       return {
         query: async (text, values) => {
           const result = await held.query(text, values as unknown[] | undefined);
-          return { rows: result.rows as Record<string, unknown>[] };
+          return { rows: result.rows as Record<string, unknown>[], command: result.command };
         },
         release: async () => {
           if (released) return;

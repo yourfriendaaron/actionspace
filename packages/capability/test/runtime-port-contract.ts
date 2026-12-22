@@ -4,17 +4,22 @@
  * real server in the live tier, so the fakes adopters test with cannot drift
  * from PostgreSQL: the rate limiter (`CAP-17`, `API-17`), the budget ledger
  * (`CAP-18`, `DATA-12`), the idempotency store (`API-13`, `CAP-23`), and the
- * audit outbox on a unit of work (`AUD-10`, `DATA-05`, `DATA-14`).
+ * audit outbox on a unit of work (`AUD-10`, `DATA-05`, `DATA-14`). Text
+ * jsonb refuses is kept the same way by every store that keeps JSON: the
+ * idempotency store, the effect intents and the interactions.
  */
 import { beforeEach, describe, expect, it } from "vitest";
+import { BASE_CATALOG, askChoice, issueInteraction } from "../src/index.js";
 import type {
   AuditEnvelope,
   AuditOutbox,
   AuditOutboxDrain,
   BudgetLedger,
   DomainHandles,
+  EffectsPort,
   IdempotencyClaim,
   IdempotencyStore,
+  InteractionStore,
   RateLimiter,
 } from "../src/index.js";
 
@@ -27,6 +32,8 @@ export interface RuntimePortsUnderTest {
   outbox: AuditOutbox;
   /** The drain's reader over the outbox's rows. */
   drain: AuditOutboxDrain;
+  effects: Required<Pick<EffectsPort, "stage" | "record" | "read">>;
+  interactions: InteractionStore;
 }
 
 const T0 = Date.parse("2026-05-08T18:54:00.000Z");
@@ -358,6 +365,48 @@ export function runtimePortContract(
         expect([one.read_only, two.read_only, one.domain]).toEqual([true, false, "crm"]);
         await one.commit();
         await two.rollback();
+      });
+    });
+
+    describe("text jsonb refuses", () => {
+      // U+0000 and a lone surrogate become U+FFFD; a real pair stays.
+      const given = { "ke\u0000y": ["a\u0000b", { half: "\ud83d", pair: "\ud83d\ude00" }] };
+      const kept = { "ke\ufffdy": ["a\ufffdb", { half: "\ufffd", pair: "\ud83d\ude00" }] };
+
+      it("is replaced in a stored response", async () => {
+        const { idempotency } = await ports();
+        const args = { capability: unique("cap"), principalSub: "usr_a", key: "k-1" };
+        const claimed = await idempotency.claim({ ...args, intent_hash: "h-1" });
+        if (claimed.status !== "claimed") throw new Error("not claimed");
+        await idempotency.complete({ ...args, claim_token: claimed.claim_token, output: given });
+        expect(await idempotency.claim({ ...args, intent_hash: "h-1" })).toMatchObject({ status: "completed", output: kept });
+      });
+
+      it("is replaced in an effect's payload, result and refusal", async () => {
+        const { effects } = await ports();
+        const sent = { provider: "crm", target: "t", idempotency_key: unique("sent"), payload: given };
+        const failed = { provider: "crm", target: "t", idempotency_key: unique("failed") };
+        await effects.stage({ effect: sent });
+        await effects.record({ effect: sent, outcome: "sent", result: given });
+        await effects.stage({ effect: failed });
+        await effects.record({ effect: failed, outcome: "failed", refusal: { code: "vendor_refused", detail: "no\u0000" } });
+        expect(await effects.read(sent)).toMatchObject({ payload: kept, result: kept });
+        expect(await effects.read(failed)).toMatchObject({ refusal: { detail: "no\ufffd" } });
+      });
+
+      it("is replaced in an interaction's spec and answer", async () => {
+        const { interactions, handles } = await ports();
+        const unit = await handles.begin({ domain: "crm", read_only: false });
+        const record = await issueInteraction({
+          store: interactions, unit, subject: "usr_a", context_id: unique("cnv"), catalog: BASE_CATALOG, interaction: askChoice,
+          input: { question: "Which message?", options: ["msg_1", "msg_2"], multiple: false },
+          records: new Map([["msg_1", "Q3 \ud83d"], ["msg_2", "Payroll"]]), now: clock(),
+        });
+        await interactions.answer(unit, { id: record.id, subject: "usr_a", now: clock(), answer: given as never });
+        const stored = await interactions.get(unit, record.id);
+        await unit.commit();
+        expect(JSON.stringify(stored?.spec)).toContain("Q3 \ufffd");
+        expect(stored?.answer).toEqual(kept);
       });
     });
   });

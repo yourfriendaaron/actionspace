@@ -442,7 +442,7 @@ export function declareAuditCapabilities(
     name: "read_background_counts",
     title: "Count a day's background work",
     summary:
-      "One UTC day's service-principal job and hand-off records, counted per app and action with how many did not succeed.",
+      "One UTC day's records from services and cloud agents, counted per app and action with how many did not succeed.",
     required_scope: "kernel:audit.read",
     audit_action: "kernel.read_background_counts",
     side_effects: ["read"],

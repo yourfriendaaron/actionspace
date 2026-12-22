@@ -117,7 +117,7 @@ export function describeStoreContract(label: string, fresh: () => Promise<Contra
   });
 
   describe(`${label}: the transcript store`, () => {
-    const create = (task_id: string) =>
+    const create = (task_id: string, plan = "Watch grant g-1.") =>
       stores.tasks.create({
         task_id,
         agent_sub: "agt_a",
@@ -126,7 +126,7 @@ export function describeStoreContract(label: string, fresh: () => Promise<Contra
         envelope_id: "env_1",
         requester_sub: "usr_finance",
         trigger_id: "trg_1",
-        plan: "Watch grant g-1.",
+        plan,
         execution_profile: PROFILE,
       });
     const write = (id: string, task_id: string, lineage: { resource_type: string; id: string }[] = []) =>
@@ -156,6 +156,24 @@ export function describeStoreContract(label: string, fresh: () => Promise<Contra
       ]);
       const repeat = await stores.tasks.writeTranscript({ id: "tr_1", task_id: "tsk_1", round: 9, kind: "tool_result", body: "other", lineage: [], at: at("2026-11-03T00:00:00Z") });
       expect(repeat).toEqual(first);
+    });
+
+    // Catches: model or vendor text jsonb refuses, which fails the round's write on every retry.
+    it("keeps a row whose text holds a NUL or half a surrogate pair, each replaced in keys and values", async () => {
+      await create("tsk_1");
+      const body = { outcome: "done", output: { text: "a\u0000b", "k\ud83d": ["c:\\u0000", "\ud83d\ude00", "\ude00"] } };
+      const written = await stores.tasks.writeTranscript({ id: "tr_1", task_id: "tsk_1", round: 1, kind: "tool_result", body, lineage: [], at: at("2026-11-02T12:00:00Z") });
+      const kept = { outcome: "done", output: { text: "a\ufffdb", "k\ufffd": ["c:\\u0000", "\ud83d\ude00", "\ufffd"] } };
+      expect(written.body).toEqual(kept);
+      expect((await stores.tasks.readTranscript({ task_id: "tsk_1", ids: ["tr_1"] }))[0]?.body).toEqual(kept);
+    });
+
+    it("takes a plan, a handoff and an act's proposed tool name whose text holds a NUL", async () => {
+      await create("tsk_1", "Watch\u0000 grant g-1.");
+      const act = { operation_id: "tsk_1:r1:c0", capability: "read\u0000grant", outcome: "refused", at: at("2026-11-02T12:00:00Z") } as const;
+      await expect(stores.tasks.recordAct({ task_id: "tsk_1", ...act })).resolves.toBeUndefined();
+      const handoff = { ask: "a\u0000", collected: "c", found: "f", why_stopped: "w", recommended_step: "r" };
+      await expect(stores.tasks.setStatus({ task_id: "tsk_1", status: "handed_off", at: at("2026-11-02T12:00:00Z"), handoff })).resolves.toBeUndefined();
     });
 
     it("stores a duplicate lineage entry once", async () => {

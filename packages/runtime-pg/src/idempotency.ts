@@ -31,6 +31,7 @@ import type {
 import { assertTableName } from "./identifier.js";
 import { pruneBatchSql, pruneInBatches } from "./prune.js";
 import type { PruneBatchOptions } from "./prune.js";
+import { storedJson } from "./stored-json.js";
 import type { Queryable, RuntimePgConfig } from "./types.js";
 import { clockOf } from "./types.js";
 
@@ -167,9 +168,9 @@ export function createPgIdempotencyStore(config: IdempotencyConfig): Idempotency
           args.principalSub,
           args.key,
           args.claim_token,
-          JSON.stringify(args.output),
+          storedJson(args.output),
           clock(),
-          args.unobserved === undefined ? null : JSON.stringify(args.unobserved),
+          args.unobserved === undefined ? null : storedJson(args.unobserved),
         ],
       );
       if (done.rows.length !== 1) throw new IdempotencyClaimLost("complete", args.capability);

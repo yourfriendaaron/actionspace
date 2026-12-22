@@ -1,0 +1,8 @@
+{
+  "steps": [
+    {
+      "when": "an app that schedules metric subscriptions in a time zone west of UTC",
+      "do": "Nothing required. On the day the clocks skip a schedule's hour, it fires after the gap on its own local date; it fired up to an hour before the gap, for midnight on the day before. A test that pins that day's instant updates it."
+    }
+  ]
+}

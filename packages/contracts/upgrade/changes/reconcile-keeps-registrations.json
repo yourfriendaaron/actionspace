@@ -1,0 +1,8 @@
+{
+  "fixtures": [
+    {
+      "what": "The kernel's reconcile holds client registrations until it commits (a SHARE ROW EXCLUSIVE lock on kernel.app). A register_web_client that committed while a reconcile ran could have its redirect list written back to the one before it, so sign-in to that app was refused: register the client again if its list is not the one last registered. The report's noop is false when the run moved an app's audience, where it said true.",
+      "grep": "reconcileAsMigrationOwner|reconcileRoles|register_web_client"
+    }
+  ]
+}

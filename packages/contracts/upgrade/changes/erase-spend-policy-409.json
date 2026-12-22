@@ -1,0 +1,8 @@
+{
+  "fixtures": [
+    {
+      "what": "erase_spend_policy declares the 409 conflict it already answers when expected_revision is not the current policy revision. A snapshot of the kernel's OpenAPI document or capability list gains that failure state.",
+      "grep": "erase_spend_policy"
+    }
+  ]
+}

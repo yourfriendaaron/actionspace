@@ -134,6 +134,27 @@ describe("a send that times out (CNT-07, ERR-12)", () => {
     expect(world.provider.sends).toHaveLength(2);
   });
 
+  it("keeps the message id a timed-out send came back with, so the next run asks for its status and never sends again", async () => {
+    const world = contactsWorld();
+    const { run } = drainOf(world);
+    const contact_id = await world.tenant();
+    const row = await insertRow(world, contact_id, { id: "cmsg_timeout_1" });
+    let sends = 0;
+    Object.assign(world.provider, {
+      send: async () => {
+        sends += 1;
+        return { outcome: "timeout", provider_message_id: "scm_vendor_9" };
+      },
+    });
+    world.provider.setStatus("scm_vendor_9", "delivered");
+    await run();
+    expect(rowOf(world, row.id)).toMatchObject({ status: "indeterminate", provider_message_id: "scm_vendor_9" });
+    advance(world, 2 * MINUTE);
+    expect(await run()).toMatchObject({ reconciled: 1 });
+    expect(rowOf(world, row.id)).toMatchObject({ status: "sent", delivery_outcome: "delivered" });
+    expect(sends).toBe(1);
+  });
+
   it("asks ChannelProvider.status first for one naming its provider message id, and settles it without a send", async () => {
     const world = contactsWorld();
     const { run } = drainOf(world);
@@ -150,6 +171,34 @@ describe("a send that times out (CNT-07, ERR-12)", () => {
     // `unknown` keeps it owed: it is retried under its own key.
     expect(world.provider.sends.map((send) => send.idempotency_key)).toEqual([unknown.idempotency_key]);
     expect(missedItems(world).map((item) => item.ref_id)).toEqual([sent.id]);
+  });
+
+  it("asks for the status again on a later run when its delivery outcome could not be written, and settles nothing until it is", async () => {
+    const world = contactsWorld();
+    const { recordReceipt } = world.memory.messages;
+    let down = true;
+    const { run } = drainOf(world, {
+      messages: {
+        ...world.memory.messages,
+        recordReceipt: async (args) => {
+          if (down) throw new Error("the message store is unavailable");
+          return recordReceipt(args);
+        },
+      },
+    });
+    const contact_id = await world.tenant();
+    const row = await insertRow(world, contact_id, { id: "cmsg_status_4", status: "indeterminate", provider_message_id: "scm_vendor_4", attempt_count: 1 });
+    world.provider.setStatus("scm_vendor_4", "undelivered");
+    expect(await run()).toMatchObject({ reconciled: 0, inbox_posted: 0 });
+    expect(rowOf(world, row.id)).toMatchObject({ status: "indeterminate", delivery_outcome: null });
+    world.logger.expectEvent("contact_drain_store_failed", { contact_message_id: row.id });
+
+    down = false;
+    advance(world, CONTACT_DISPATCH_DRAIN.lease_seconds * 1000);
+    expect(await run()).toMatchObject({ reconciled: 1, inbox_posted: 1 });
+    expect(rowOf(world, row.id)).toMatchObject({ status: "sent", delivery_outcome: "undelivered" });
+    expect(missedItems(world).map((item) => item.ref_id)).toEqual([row.id]);
+    expect(world.provider.sends).toEqual([]);
   });
 
   it("holds a cloud agent's send through the dispatch check, and the held-effect, contact and reconciliation drains send it once under its key", async () => {
@@ -352,6 +401,36 @@ describe("receipts and the receipt window (CNT-06a)", () => {
     expect(missedItems(world)).toEqual([expect.objectContaining({ ref_id: row!.id, recipient_sub: PERSON })]);
     expect(missedItems(world)[0]?.rendered).toContain("undelivered");
     expect(await run()).toMatchObject({ inbox_posted: 0 });
+  });
+
+  it("asks for the status of a message whose receipt came before its send was recorded, and posts the undelivered one when its window closes", async () => {
+    const world = contactsWorld();
+    const { run } = drainOf(world);
+    const contact_id = await world.tenant();
+    await world.stage(contact_id);
+    await world.stage(contact_id, { channel: "email" });
+    const [lost, arrived] = [...world.memory.state.messages.values()];
+    // The receipt reached the app first, so no row held its message id and it changed nothing; the vendor sends it once.
+    world.provider.setStatus(lost!.provider_message_id!, "undelivered");
+    world.provider.setStatus(arrived!.provider_message_id!, "delivered");
+    advance(world, DAY + MINUTE);
+    expect(await run()).toMatchObject({ unconfirmed: 0, inbox_posted: 1 });
+    expect(rowOf(world, lost!.id).delivery_outcome).toBe("undelivered");
+    expect(rowOf(world, arrived!.id).delivery_outcome).toBe("delivered");
+    expect(missedItems(world).map((item) => item.ref_id)).toEqual([lost!.id]);
+    expect(await run()).toMatchObject({ inbox_posted: 0 });
+  });
+
+  it("ends a sent message with no receipt unconfirmed when the provider cannot say", async () => {
+    const world = contactsWorld();
+    const { run } = drainOf(world, {
+      provider: { name: world.provider.name, status: async () => Promise.reject(new Error("the vendor is down")) },
+    });
+    await world.stage(await world.tenant());
+    const [quiet] = [...world.memory.state.messages.values()];
+    advance(world, DAY + MINUTE);
+    expect(await run()).toMatchObject({ unconfirmed: 1, inbox_posted: 0 });
+    expect(rowOf(world, quiet!.id).delivery_outcome).toBe("unconfirmed");
   });
 
   it("ends a sent message with no receipt unconfirmed once 24 hours pass, with no item, and a later delivered receipt still sets delivered", async () => {

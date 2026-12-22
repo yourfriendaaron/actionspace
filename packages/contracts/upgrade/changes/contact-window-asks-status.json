@@ -1,0 +1,8 @@
+{
+  "steps": [
+    {
+      "when": "an app that runs deliver_contact_messages",
+      "do": "Nothing required. When a sent message's 24-hour receipt window closes with no receipt, the drain asks ChannelProvider.status once: delivered or undelivered is recorded, an undelivered one reaches a person's inbox, and any other answer leaves the message unconfirmed. Expect up to 25 status calls at once in a run."
+    }
+  ]
+}

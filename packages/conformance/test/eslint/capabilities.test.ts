@@ -4,7 +4,7 @@ import descriptorComplete from "../../src/eslint/rules/capability-descriptor-com
 import noBareArray from "../../src/eslint/rules/no-bare-array-response.js";
 import pagePagination from "../../src/eslint/rules/page-pagination.js";
 import visibilityDeclared from "../../src/eslint/rules/visibility-declared.js";
-import noRoleGate from "../../src/eslint/rules/no-role-gate.js";
+import noRoleGate, { nestedRoleGate } from "../../src/eslint/rules/no-role-gate.js";
 import noInvoker from "../../src/eslint/rules/no-invoker-in-capability.js";
 import { capabilityFile, surfaceFile, tester } from "./tester.js";
 import { cite } from "../../src/cite.js";
@@ -703,6 +703,26 @@ tester.run("visibility-declared", visibilityDeclared, {
       errors: [{ messageId: "listWithoutPredicate" }],
     },
   ],
+});
+
+tester.run("no-role-gate-nested", nestedRoleGate, {
+  valid: [
+    { code: "if (input.principal.scopes.includes(SCOPE)) { read(); }", filename: capabilityFile },
+    { code: "const names = directory.group.roles;", filename: capabilityFile },
+    { code: "const why = input.principal.roles.join(', ');", filename: "/repo/apps/kernel/ui/grants.tsx" },
+    { code: "const { firm: { roles } } = input;", filename: capabilityFile },
+    // `no-role-gate` reports these; a finding is not reported twice.
+    { code: "if (ctx.claims.roles.includes('admin')) { go(); }", filename: capabilityFile },
+    { code: "const { roles } = ctx.principal;", filename: capabilityFile },
+  ],
+  invalid: [
+    "if (input.principal.roles.includes('admin')) { go(); }",
+    "if (req.auth.roles.includes('admin')) { go(); }",
+    "if (c.var.claims?.roles.includes('admin')) { go(); }",
+    "const { claims: { roles } } = ctx; if (roles.includes('admin')) { go(); }",
+    "const { principal: { roles } } = input;",
+    "const { roles } = input.principal;",
+  ].map((code) => ({ code, filename: capabilityFile, errors: [{ messageId: "roleRead" as const }] })),
 });
 
 tester.run("no-role-gate", noRoleGate, {
