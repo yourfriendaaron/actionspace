@@ -681,10 +681,20 @@ export function createMemoryEffects(
       return true;
     },
     dueReconcile: async ({ now, limit, retry_seconds }) => {
+      const turns = new Map<string | undefined, number>();
       const due = [...kept.values()]
         .filter((row) => row.next_ask.getTime() <= now.getTime())
         .sort((a, b) => a.kept_at.getTime() - b.kept_at.getTime())
-        .slice(0, limit);
+        // `ARCH-22k`: in turns by the actor each row was staged for, oldest first within each.
+        .map((row) => {
+          const actor = actors.get(intentKey(row.effect))?.sub;
+          const turn = turns.get(actor) ?? 0;
+          turns.set(actor, turn + 1);
+          return { row, turn };
+        })
+        .sort((a, b) => a.turn - b.turn)
+        .slice(0, limit)
+        .map(({ row }) => row);
       for (const row of due) row.next_ask = new Date(now.getTime() + retry_seconds * 1000);
       return due.map(({ next_ask: _next, ...intent }) => intent);
     },

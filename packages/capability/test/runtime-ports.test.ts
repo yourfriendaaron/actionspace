@@ -9,6 +9,7 @@ import {
   createMemoryAuditOutbox,
   createMemoryBudgetLedger,
   createMemoryDomainHandles,
+  createMemoryEffects,
   createMemoryIdempotencyStore,
   createMemoryRateLimiter,
   memoryRuntimePorts,
@@ -26,6 +27,21 @@ runtimePortContract("in memory", (clock) => {
     outbox: audit.outbox,
     drain: audit.drain,
   };
+});
+
+it("claims unsettled effects in turns by the actor each was staged for, oldest first within one", async () => {
+  const effects = createMemoryEffects();
+  const at = (minute: number) => new Date(Date.UTC(2026, 10, 3, 12, minute));
+  const owed = [["usr_busy", "a1"], ["usr_busy", "a2"], ["usr_busy", "a3"], ["usr_quiet", "b1"]] as const;
+  for (const [minute, [sub, key]] of owed.entries()) {
+    const effect = { provider: "crm", target: "t", idempotency_key: key };
+    await effects.stage({ effect, actor: { sub, type: "user" }, capability: "crm.send" });
+    await effects.record({ effect, outcome: "indeterminate" });
+    await effects.keep!({ effect, capability: "crm.send", correlation_id: "cor_1", at: at(minute), reconcile_until: at(59) });
+  }
+  const claim = async () => (await effects.dueReconcile!({ now: at(10), limit: 2, retry_seconds: 3600 })).map((intent) => intent.effect.idempotency_key);
+  expect(await claim()).toEqual(["a1", "b1"]);
+  expect(await claim()).toEqual(["a2", "a3"]);
 });
 
 describe("memoryRuntimePorts wires a complete ports bag", () => {
