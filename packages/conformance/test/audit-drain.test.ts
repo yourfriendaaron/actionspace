@@ -83,6 +83,27 @@ describe("checkAuditDrain", () => {
     expect(checkAuditDrain({ files: new Map([["domain/billing/invoice.ts", "export const x = 1;"]]) }).ok).toBe(true);
   });
 
+  it("reads no outbox out of a string's prose, and still reads one a name, a member, an import path or an INSERT wires", () => {
+    const at = (text: string) => checkAuditDrain({ app: "crm", files: new Map([["server.ts", text]]) }).ok;
+    for (const prose of ['logger.internal("startup", { note: "reads only, no outbox here" });', "const help = `No outbox: ${app} stages nothing`;", "const page = '/help/what-is-an-outbox';"]) {
+      expect(at(`${prose}\nexport const invoke = createInvoker({ ...ports, audit });`), prose).toBe(true);
+    }
+    for (const wired of [
+      "createInvoker({ ...ports, outbox });",
+      'createInvoker({ ...ports, "outbox": staging });',
+      'ports["outbox"] = staging;',
+      "createInvoker(withAuditOutbox(ports));",
+      'import { staging } from "./audit-outbox.js"; createInvoker(staging);',
+      'export { staging } from "./audit-outbox.js";',
+      'const { staging } = await import("./audit-outbox.js");',
+      'const { staging } = require("./audit-outbox.js");',
+      'const stage = (tx, row) => tx.query("INSERT INTO crm.audit_outbox (envelope) VALUES ($1)", [row]);',
+      "const stage = (tx, row) => tx.query(`INSERT INTO ${schema}.audit_outbox (envelope) VALUES ($1)`, [row]);",
+    ]) {
+      expect(at(wired), wired).toBe(false);
+    }
+  });
+
   it("refuses an app that builds an invoker where no composition root is named, by file and rule", () => {
     const verdict = checkAuditDrain({ app: "crm", files: new Map([["main.ts", root]]) });
     expect(verdict.ok).toBe(false);
