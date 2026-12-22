@@ -289,4 +289,17 @@ describe("the money outcome watches (CONN-22d)", () => {
     expect(later.map((one) => one.row_id).sort()).toEqual(["col_2", "col_3", "col_4", "col_5", "col_6"]);
     expect(later.find((one) => one.row_id === "col_2")?.overdue_at).toEqual(T);
   });
+
+  it("claims movements without an outcome first, and one collected payment after every four", async () => {
+    const watched = (kind: "payout" | "payment", count: number, watched_at: Date) =>
+      inUnit(async (tx) => {
+        for (let n = 0; n < count; n += 1) await store.watchOutcome(tx, { kind, row_id: `${kind}_${String(n)}`, accountable_sub: "usr_officer", watched_at });
+      });
+    const claim = () => inUnit((tx) => store.dueOutcomes(tx, { now: T, limit: 10, poll_seconds: 200 }));
+    await watched("payment", 30, new Date(T.getTime() - 86_400_000));
+    await watched("payout", 12, T);
+    const kinds = async () => (await claim()).map((one) => one.kind);
+    expect(await kinds()).toEqual(["payout", "payout", "payout", "payout", "payment", "payout", "payout", "payout", "payout", "payment"]);
+    expect(await kinds()).toEqual(["payout", "payout", "payout", "payout", "payment", "payment", "payment", "payment", "payment", "payment"]);
+  });
 });

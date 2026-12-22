@@ -46,6 +46,9 @@ export const PAYMENTS_MIGRATION_TEMPLATE: string = fileURLToPath(new URL("../mig
 /** The schema the rendered migration creates unless the app names another. */
 export const PAYMENTS_SCHEMA = "payments";
 
+/** How many movements without an outcome a claim takes for each collected payment it takes (`MoneyStore.dueOutcomes`). */
+const UNSETTLED_PER_PAYMENT_WATCH = 4;
+
 export interface PaymentsTables {
   payees: string;
   collections: string;
@@ -488,20 +491,32 @@ export function createPgMoneyStore(config: PgMoneyStoreConfig): MoneyStore {
     },
     async dueOutcomes(tx, { now, limit, poll_seconds }) {
       const claimed = await config.handleOf(tx).query(
-        `WITH picked AS (
-           SELECT kind, row_id FROM ${outcomes}
+        `WITH due AS (
+           SELECT kind, row_id, kind = 'payment' AS settled,
+                  row_number() OVER (PARTITION BY kind = 'payment' ORDER BY next_poll_at, kind, row_id)
+                    * CASE WHEN kind = 'payment' THEN $4::int ELSE 1 END AS rank
+             FROM ${outcomes}
             WHERE ended_at IS NULL AND next_poll_at <= $1::timestamptz
-            ORDER BY next_poll_at, kind, row_id
+         ), picked AS (
+           SELECT w.kind, w.row_id, due.rank, due.settled
+             FROM ${outcomes} AS w
+             JOIN due ON due.kind = w.kind AND due.row_id = w.row_id
+            WHERE w.ended_at IS NULL AND w.next_poll_at <= $1::timestamptz
+            ORDER BY due.rank, due.settled
             LIMIT $2::int
-              FOR UPDATE SKIP LOCKED
+              FOR UPDATE OF w SKIP LOCKED
          )
          UPDATE ${outcomes} AS o SET next_poll_at = $1::timestamptz + make_interval(secs => $3::int)
            FROM picked
           WHERE o.kind = picked.kind AND o.row_id = picked.row_id
-         RETURNING o.*`,
-        [now, limit, poll_seconds],
+         RETURNING o.*, picked.rank, picked.settled`,
+        [now, limit, poll_seconds, UNSETTLED_PER_PAYMENT_WATCH],
       );
-      return claimed.rows.map(watchOf).sort((a, b) => a.watched_at.getTime() - b.watched_at.getTime() || a.row_id.localeCompare(b.row_id));
+      // In the order claimed: a run that reaches its budget defers the last of them.
+      return claimed.rows
+        .map((row) => ({ rank: Number(row["rank"]), settled: Number(row["settled"] === true), watch: watchOf(row) }))
+        .sort((a, b) => a.rank - b.rank || a.settled - b.settled)
+        .map(({ watch }) => watch);
     },
     async updateOutcome(tx, { kind, row_id, overdue_at, ended_at }) {
       await config

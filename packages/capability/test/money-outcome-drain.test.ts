@@ -194,6 +194,30 @@ describe("the money outcome drain's timing (ARCH-22d)", () => {
   });
 });
 
+describe("what a pass polls first (CONN-22d)", () => {
+  const watch = (w: World, kind: "payout" | "payment", count: number, watched_at: Date) =>
+    w.inUnit(async (tx) => {
+      for (let n = 0; n < count; n += 1) await w.store.watchOutcome(tx, { kind, row_id: `${kind}_${String(n)}`, accountable_sub: GRANTOR, watched_at });
+    });
+  const claim = (w: World) => w.inUnit((tx) => w.store.dueOutcomes(tx, { now: T0, limit: 50, poll_seconds: MONEY_OUTCOME_DRAIN.poll_seconds }));
+
+  it("reads a new movement ahead of older collected payments, and leaves those a share of a long backlog", async () => {
+    const w = await world();
+    await watch(w, "payment", 200, new Date(T0.getTime() - DAY));
+    await watch(w, "payout", 1, T0);
+    const first = await claim(w);
+    expect(first).toHaveLength(50);
+    expect(first[0]).toMatchObject({ kind: "payout" });
+
+    const busy = await world();
+    await watch(busy, "payment", 200, T0);
+    await watch(busy, "payout", 200, new Date(T0.getTime() - DAY));
+    const kinds = (await claim(busy)).map((one) => one.kind);
+    expect(kinds.filter((kind) => kind === "payout")).toHaveLength(40);
+    expect(kinds.filter((kind) => kind === "payment")).toHaveLength(10);
+  });
+});
+
 describe("the seven money states (CONN-22d)", () => {
   it("records a pending link as still open, then succeeded with its payment, settling its reservation once at the collected amount", async () => {
     const w = await world();
