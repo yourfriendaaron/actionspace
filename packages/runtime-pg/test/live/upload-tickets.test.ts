@@ -228,7 +228,7 @@ describe("upload tickets on PostgreSQL (SEC-29)", () => {
     await expect(w.invoke(w.preview, { file: ref }, authz("usr_other"), META)).rejects.toMatchObject({ code: "not_found" });
   });
 
-  it.each(["before the attach writes", "while the attach waits on its row"] as const)(
+  it.for(["before the attach writes", "while the attach waits on its row"] as const)(
     "answers no reference to a file a prune removed %s, after the resolve read it",
     async (when, ctx) => {
       needsRoles(ctx);

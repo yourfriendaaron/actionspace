@@ -144,7 +144,7 @@ function connected(resource: string, fetch: typeof globalThis.fetch) {
     attempts: { save: async () => undefined, consume: async () => undefined },
     cipher: { encrypt: async (text) => sealed(text), decrypt: async (text) => text.slice("sealed:".length) },
     fetch,
-    logger: { event: () => undefined, internal: () => undefined },
+    logger: { internal: () => undefined },
     now: () => 1_000,
   });
   return { built, user, rows };

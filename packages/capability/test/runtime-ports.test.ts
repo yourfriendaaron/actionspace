@@ -98,7 +98,7 @@ describe("the in-memory stores keep text as PostgreSQL's jsonb does", () => {
       link_path: (id) => `/notes/${id}`,
       render: () => ({ subject: "A note", text: "A note was added." }),
     });
-    const id = store.stage({ kind, recipient_sub: "usr_a", record_id: "n_1", parameters: given, idempotency_key: "n_1", staged_at: new Date() });
+    const id = store.stage({ kind, recipient_sub: "usr_a", record_id: "n_1", parameters: given, idempotency_key: "n_1", staged_at: new Date("2026-11-22T10:00:00Z") });
     expect(store.row(id).parameters).toEqual(kept);
   });
 });
