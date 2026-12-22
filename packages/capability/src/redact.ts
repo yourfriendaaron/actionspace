@@ -100,6 +100,24 @@ function valueEnd(text: string, start: number, unclosed: Set<string>): number {
   return BARE_VALUE.test(text) ? BARE_VALUE.lastIndex : start;
 }
 
+/** A fixed code: a SQLSTATE (`23505`) or a system error's (`ECONNREFUSED`). */
+const FIXED_CODE = /^[A-Z0-9_]{2,40}$/;
+
+function fixedCode(err: unknown): string | undefined {
+  const code = typeof err === "object" && err !== null && "code" in err ? err.code : undefined;
+  return typeof code === "string" && FIXED_CODE.test(code) ? code : undefined;
+}
+
+/**
+ * A failed store write's error by name and fixed code, its own or its cause's.
+ * Never the message: a database client can quote the statement and the row,
+ * an effect's result included, in it (`OBS-09`).
+ */
+export function storeErrorLogFields(err: unknown): { error_name: string; error_code?: string } {
+  const code = fixedCode(err) ?? (err instanceof Error ? fixedCode(err.cause) : undefined);
+  return { error_name: err instanceof Error ? err.name : typeof err, ...(code === undefined ? {} : { error_code: code }) };
+}
+
 export const MAX_LOGGED_ERROR_MESSAGE = 500;
 
 /** Redacted, then truncated, so a cut cannot split a secret out of its pattern. */

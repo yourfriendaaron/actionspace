@@ -33,7 +33,8 @@
  */
 import type { AgentAdmission } from "./agent-admission.js";
 import type { HeldEffectStore } from "./agent-ports.js";
-import { holdIndeterminate, RECONCILE_WINDOW_SECONDS } from "./dispatch.js";
+import { askStore, holdIndeterminate, RECONCILE_WINDOW_SECONDS } from "./dispatch.js";
+import type { StoreAnswer } from "./dispatch.js";
 import { Indeterminate } from "./errors.js";
 import { PAYMENT_PROVIDER_NAME } from "./payment-provider.js";
 import type { EffectContext, EffectOutcome, EffectResult, ExternalEffect } from "./invocation-context.js";
@@ -113,12 +114,13 @@ export async function dispatchEffect(args: {
   correlation_id: string;
 }): Promise<DispatchEffectResult> {
   const { effect, ports } = args;
-  const logRecordFailed = (outcome: EffectOutcome): void => {
+  const logRecordFailed = (outcome: EffectOutcome, answer: StoreAnswer): void => {
     ports.logger.internal("effect_outcome_record_failed", {
       capability: args.capability,
       correlation_id: args.correlation_id,
       provider: effect.provider,
       outcome,
+      ...answer.error_fields,
     });
   };
 
@@ -150,11 +152,12 @@ export async function dispatchEffect(args: {
   let kept = false;
   // A payment's outcome is the money outcome drain's, read from its watched money row with its reservation (`CONN-22d`).
   if (outcome === "indeterminate" && (args.keep.kind === "hold" || args.keep.kind === "mark") && effect.provider !== PAYMENT_PROVIDER_NAME) {
-    kept = await keepIndeterminate(args.keep, effect, args.reservation, args.correlation_id);
-    if (!kept) logRecordFailed("indeterminate");
+    const answer = await keepIndeterminate(args.keep, effect, args.reservation, args.correlation_id);
+    kept = answer.done;
+    if (!kept) logRecordFailed("indeterminate", answer);
   }
 
-  try {
+  const recorded = await askStore(async () => {
     // Absent, not `{}`: "returns nothing" differs from "returned empty".
     await ports.effects.record({
       effect,
@@ -162,15 +165,16 @@ export async function dispatchEffect(args: {
       ...(produced === undefined ? {} : { result: produced }),
       ...(refusal === undefined ? {} : { refusal }),
     });
-  } catch {
-    // `DATA-14`: the call already happened, so a failed record is left for reconciliation.
-    logRecordFailed(outcome);
-  }
+    return true;
+  });
+  // `DATA-14`: the call already happened, so a failed record is left for reconciliation.
+  if (!recorded.done) logRecordFailed(outcome, recorded);
 
   // After the record, which ends any keep: the row is asked about from here (`CONN-19`, `CAP-35`).
   if (outcome === "indeterminate" && args.keep.kind === "intent" && effect.provider !== PAYMENT_PROVIDER_NAME) {
-    kept = await keepIntent(ports.effects, args.keep, effect, args.capability, args.correlation_id);
-    if (!kept) logRecordFailed("indeterminate");
+    const answer = await keepIntent(ports.effects, args.keep, effect, args.capability, args.correlation_id);
+    kept = answer.done;
+    if (!kept) logRecordFailed("indeterminate", answer);
   }
 
   return {
@@ -188,20 +192,18 @@ async function keepIntent(
   effect: ExternalEffect,
   capability: string,
   correlation_id: string,
-): Promise<boolean> {
-  if (effects.keep === undefined) return false;
-  try {
+): Promise<StoreAnswer> {
+  return askStore(async () => {
+    if (effects.keep === undefined) return false;
     const at = keep.now();
-    return await effects.keep({
+    return effects.keep({
       effect,
       capability,
       correlation_id,
       at,
       reconcile_until: new Date(at.getTime() + (keep.window_seconds ?? RECONCILE_WINDOW_SECONDS) * 1000),
     });
-  } catch {
-    return false;
-  }
+  });
 }
 
 async function keepIndeterminate(
@@ -209,7 +211,7 @@ async function keepIndeterminate(
   effect: ExternalEffect,
   reservation: string | undefined,
   correlation_id: string,
-): Promise<boolean> {
+): Promise<StoreAnswer> {
   if (keep.kind === "hold") {
     return holdIndeterminate({
       ports: keep.ports,
@@ -220,14 +222,12 @@ async function keepIndeterminate(
       correlation_id,
     });
   }
-  try {
+  return askStore(async () => {
     const at = keep.now();
-    return await keep.store.markIndeterminate({
+    return keep.store.markIndeterminate({
       held_id: keep.held_id,
       at,
       reconcile_until: new Date(at.getTime() + (keep.window_seconds ?? RECONCILE_WINDOW_SECONDS) * 1000),
     });
-  } catch {
-    return false;
-  }
+  });
 }

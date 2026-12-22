@@ -1,0 +1,16 @@
+{
+  "fixtures": [
+    {
+      "what": "createMemoryAgentLedger and createMemoryModelSpendLedger refuse a settle with a non-zero entry of `amounts` in a currency the reservation never booked, with Conflict (currency_mismatch), and keep the hold, as the kernel does. Reserve every currency the act under test settles in.",
+      "grep": "createMemoryAgentLedger|createMemoryModelSpendLedger"
+    },
+    {
+      "what": "In the same ledgers a repeated reserve with a later deadline moves the reservation's release_after to an hour past that deadline, so recover releases it later. A test that repeats a reserve and then recovers reads the latest deadline.",
+      "grep": "createMemoryAgentLedger|createMemoryModelSpendLedger"
+    },
+    {
+      "what": "openTaskBucket keeps the first bucket a task opened of a window kind and currency: a second open, on another day included, opens and widens nothing. Open the task's bucket once, at the limit the test needs.",
+      "grep": "openTaskBucket"
+    }
+  ]
+}

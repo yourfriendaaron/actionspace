@@ -129,7 +129,7 @@ Three outcomes, three rules:
 | Refused | The act names a message this conversation did not display within the fence, a contact the directory does not hold, or an address you did not type | `SEC-21a`: an id the app did not record is no id |
 | Staged for confirmation | The target is recorded, and your words do not name it alone | `SEC-21b`: a wording miss never refuses |
 | Staged for confirmation | The recipient is an address you typed, which the app records nothing about | `SEC-21c` |
-| Run now | The target is recorded, and your own words name the act and the target, and nothing else | `SEC-21b`: your words may only open a door |
+| Run now | The target is recorded, and your own words name the act and the target, and hold no word the check does not know | `SEC-21b`: your words may only open a door |
 
 ### Recorded facts vouch for the target
 
@@ -151,9 +151,14 @@ planted `x@attacker.example`, is refused.
 The door is English and narrow: `archive` for an archive; `forward`, `fwd` or
 `send` for a forward; a word of four letters or more from the sender's name;
 and for a forward, a word of the contact's name or their role. Each naming
-word must name only that one message or contact. Any other phrasing, a
-language other than English included, reaches the confirmation with the same
-recorded target. It is never refused and never asks you to say it again.
+word must name only that one message or contact. Every other word must be on
+a short closed list (`PLAIN_WORDS` in [`admission.ts`](./admission.ts):
+"please", "the", "note" and the like), because a word the check does not know
+may turn the request round: "don't", "after I read it", "nicht". A sender
+chooses their own name, so a name counts only after the verb. Any other
+phrasing, a question and a language other than English included, reaches the
+confirmation with the same recorded target. It is never refused and never
+asks you to say it again.
 
 | You say | Outcome |
 | --- | --- |
@@ -164,6 +169,7 @@ recorded target. It is never refused and never asks you to say it again.
 | タッセルビーのニュースレターをアーカイブして | confirmation |
 | forward Brannoch's note to the analyst | run |
 | reenvía la nota de Brannoch a la analista | confirmation |
+| don't archive the Tasselby newsletter | confirmation |
 
 ### A confirmation lists exactly what would change, and lapses
 
@@ -377,7 +383,9 @@ grants or row-level security.
   commit; when that send fails, the pipeline records the outcome for
   reconciliation and does not retry it from the confirmation.
 - The door's words are English. An app serving other languages adds its own
-  words, and every other phrasing still reaches the confirmation.
+  verbs and plain words, and every other phrasing still reaches the
+  confirmation. Never add a word that can mean "not", "not yet" or "not this
+  one".
 - No mail transport is bound. The effects port the app wires sends the copy.
 - In your own app the concerns live in `src/capabilities/mail/`,
   `src/domain/mail/` and `src/db/mail/`, and the admission check is a

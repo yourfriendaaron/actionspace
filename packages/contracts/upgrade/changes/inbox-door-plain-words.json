@@ -1,0 +1,8 @@
+{
+  "steps": [
+    {
+      "when": "an app that copied the inbox assistant's admission check",
+      "do": "Copy PLAIN_WORDS, PLAIN_MARKS and asksPlainly from the example's admission.ts into yours, and require asksPlainly beside the verb. Without it a request that turns the act round (\"don't archive the Tasselby newsletter\") runs it, because the verb and the sender's name are both there. A message holding any other word then reaches the confirmation instead of running."
+    }
+  ]
+}

@@ -1,0 +1,8 @@
+{
+  "steps": [
+    {
+      "when": "an app that copied the invoice approval example's submission notice",
+      "do": "Pass the submitter's recorded name through fitNotificationLabel with the kind's bound before staging the notice. Without it a blank name, or one over 200 characters, fails the whole submission."
+    }
+  ]
+}
