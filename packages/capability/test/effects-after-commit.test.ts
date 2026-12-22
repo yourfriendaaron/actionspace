@@ -630,7 +630,14 @@ describe("an awaited effect's result (CAP-35)", () => {
     });
     await expect(call()).rejects.toMatchObject({ status: 504 });
 
-    const past = createReconciliationDrain({ effects, logger, now: () => after(25 * 3600) });
+    // A store that fails leaves the intent kept, and its log line names the error without its message (`OBS-09`).
+    const down = async (): Promise<never> => Promise.reject(Object.assign(new Error("Failed query: canary-row"), { code: "40001" }));
+    const failing = createReconciliationDrain({ effects: { ...effects, record: down }, logger, now: () => after(25 * 3600) });
+    expect(await failing({ correlation_id: "corr_drain_down" })).toMatchObject({ claimed: 1, unrecorded: 1 });
+    logger.expectEvent("effect_outcome_record_failed", { outcome: "indeterminate", error_name: "Error", error_code: "40001" });
+    expect(JSON.stringify(logger.lines)).not.toContain("canary-row");
+
+    const past = createReconciliationDrain({ effects, logger, now: () => after(27 * 3600) });
     expect(await past({ correlation_id: "corr_drain_03" })).toMatchObject({ claimed: 1, unresolved: 1 });
     logger.expectEvent("effect_reconcile_unresolved", { provider: "mailer" });
     expect(effects.kept.size).toBe(0);

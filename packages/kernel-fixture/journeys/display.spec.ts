@@ -61,7 +61,7 @@ test("display: enroll by code, grant a role, keep up, and stop within five minut
   const waiting = page.getByTestId("display-waiting");
   await expect(waiting).toContainText("This screen has no access yet. An admin grants it a role on the kernel's Authorization page.");
 
-  // A failed session poll shows nothing: no reconnect banner, no sync state. Exactly one read
+  // A failed session poll shows nothing: no reconnect banner, no sync state, and the screen it had. Exactly one read
   // fails, so the poll's next read waits at most one backoff draw (twice the 5 s cadence) and
   // lands inside the wait below; a run of failures would draw from a doubling window.
   let markRefused: () => void = () => undefined;
@@ -75,10 +75,12 @@ test("display: enroll by code, grant a role, keep up, and stop within five minut
     { times: 1 },
   );
   await oneRefusal;
+  await expect(waiting).toBeVisible();
   // eslint-disable-next-line actionspace/no-playwright-sleep -- that a failed poll shows nothing over this span is what this asserts
   await page.waitForTimeout(6_000);
   await expect(page.getByText("The screen is reconnecting.")).toHaveCount(0);
-  await expect(page.getByTestId("display-enrolled")).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByTestId("display-unavailable")).toHaveCount(0);
+  await expect(page.getByTestId("display-enrolled")).toBeVisible();
 
   await admin.goto(`${ISSUER}/admin/authorization`);
   await expect(admin.getByRole("heading", { name: "Screens" })).toBeVisible({ timeout: 15_000 });

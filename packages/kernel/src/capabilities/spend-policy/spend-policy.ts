@@ -471,6 +471,11 @@ export function declareSpendPolicyCapabilities(
         status: 404,
         when: "The subject is not a kernel user the kernel holds.",
       },
+      {
+        code: "conflict",
+        status: 409,
+        when: "expected_revision does not match the current policy revision.",
+      },
     ],
     input: z.strictObject({ subject: SUBJECT, expected_revision: EXPECTED_REVISION }),
     output: z.strictObject({

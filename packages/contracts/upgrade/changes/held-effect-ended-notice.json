@@ -1,0 +1,8 @@
+{
+  "steps": [
+    {
+      "when": "an app that runs the held-effect or reconciliation drain",
+      "do": "Nothing required. A requester told that a held effect is sent once its check passes gets one more held_effect inbox item when it will not be: its envelope ended, the provider refused it, or its intent row is gone. That item's ref_id is <held_id>:refused, and an ended envelope's item carries that ref even when no held notice came before it."
+    }
+  ]
+}

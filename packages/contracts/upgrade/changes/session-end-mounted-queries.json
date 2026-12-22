@@ -1,0 +1,10 @@
+{
+  "traps": [
+    {
+      "what": "When the session ends, every TanStack query under LiveProvider goes back to its loading state in place and a mounted one is read again: a mounted screen no longer keeps the ended session's answer. A screen that reads query data without handling its loading state now meets undefined there. A literal value passed as initialData is put back by TanStack Query on the next render: pass a function that reads the cache, or drop the value yourself."
+    },
+    {
+      "what": "A mounted useResource, keyed or not, does the same: it kept showing the person who signed out's answer, as refreshing or for as long as the screen stayed open, to whoever used the tab next. It is loading, with data undefined, as soon as the session ends in any tab, then reads again. A read that only fails (a 503, a lost network) shows its error and leaves the other reads' answers on screen, as before."
+    }
+  ]
+}

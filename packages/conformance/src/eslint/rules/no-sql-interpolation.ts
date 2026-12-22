@@ -31,6 +31,10 @@
  * passwords it generated, which DDL cannot take as parameters. Its `concat`,
  * `join` and opt-out tags (`sql.raw`) are still read.
  *
+ * `no-sql-interpolation-nested` is the same reading, under an id of its own
+ * (`WF-19a`), of a query one step inside the argument: the `text` of a `query`
+ * config object, and each branch of a conditional or a logical expression.
+ *
  * Not caught: queries built into a variable first, a query assembled by a
  * helper call passed as the argument (`db.query(build(input))`), and variable
  * callees.
@@ -38,19 +42,22 @@
 
 import { ASTUtils, type TSESTree } from "@typescript-eslint/utils";
 import { createRule } from "../create-rule.js";
-import { nameOf, textOf, withoutTypeWrappers } from "../ast.js";
+import { nameOf, objectFacts, textOf, withoutTypeWrappers } from "../ast.js";
 import { matchesFile } from "../layout.js";
 import { cite } from "../../cite.js";
 
 type Options = [{ calls: string[]; unsafe: string[]; identifiers: string[]; trustedPaths: string[] }];
 type MessageIds = "interpolatedSql";
 
-export default createRule<Options, MessageIds>({
-  name: "no-sql-interpolation",
+/** Which position a rule reads: the argument itself, or a query one step inside it. */
+type Scope = "argument" | "nested";
+
+const sqlInterpolation = (name: string, scope: Scope, description: string) => createRule<Options, MessageIds>({
+  name,
   meta: {
     type: "problem",
     docs: {
-      description: "No interpolated or concatenated string reaches a raw-SQL call.",
+      description,
       enforces: ["SEC-06", "ARCH-06"],
     },
     messages: {
@@ -222,19 +229,31 @@ export default createRule<Options, MessageIds>({
       return true;
     };
 
+    /** The queries inside an argument: node-postgres' config `text`, and the branches of a choice. */
+    const nestedIn = (node: TSESTree.Node | undefined, name: string): TSESTree.Node[] => {
+      const value = withoutTypeWrappers(node);
+      const branches =
+        value?.type === "ConditionalExpression" ? [value.consequent, value.alternate]
+        : value?.type === "LogicalExpression" ? [value.left, value.right]
+        : value?.type === "ObjectExpression" && name === "query" ? [objectFacts(value).get("text")?.value]
+        : [];
+      return branches.flatMap((branch) => (branch === undefined ? [] : [branch, ...nestedIn(branch, name)]));
+    };
+
     return {
       CallExpression(node: TSESTree.CallExpression) {
         if (isStringGlobal(node.callee)) return;
         const name = nameOf(node.callee);
         if (name === undefined) return;
         if (!options.calls.includes(name) && !options.unsafe.includes(name)) return;
-        for (const argument of node.arguments) {
-          if (!interpolated(argument)) continue;
-          context.report({ node: argument, messageId: "interpolatedSql", data: { name } });
+        const read = scope === "argument" ? node.arguments : node.arguments.flatMap((argument) => nestedIn(argument, name));
+        for (const query of read) {
+          if (!interpolated(query)) continue;
+          context.report({ node: query, messageId: "interpolatedSql", data: { name } });
         }
       },
       TaggedTemplateExpression(node: TSESTree.TaggedTemplateExpression) {
-        if (isStringGlobal(node.tag)) return;
+        if (scope === "nested" || isStringGlobal(node.tag)) return;
         const name = nameOf(node.tag);
         if (name === undefined || !options.unsafe.includes(name)) return;
         if (node.quasi.expressions.length === 0) return;
@@ -243,3 +262,11 @@ export default createRule<Options, MessageIds>({
     };
   },
 });
+
+export default sqlInterpolation("no-sql-interpolation", "argument", "No interpolated or concatenated string reaches a raw-SQL call.");
+
+export const nestedSqlInterpolation = sqlInterpolation(
+  "no-sql-interpolation-nested",
+  "nested",
+  "No interpolated string reaches a raw-SQL call inside a query config or a branch of a choice.",
+);

@@ -35,8 +35,12 @@ const IDLE: TimeLeft = { run: null, ms: undefined, left: 0, spent: false };
  * `run` names one count: a new value, or a new `ms`, starts from the full
  * `ms`, and `null` or an `ms` that is not above zero counts nothing and ends
  * the run, so the same value given again later counts afresh.
+ *
+ * `gone` says the element is on its way out. One made inert, or removed, under
+ * the pointer hears no `pointerleave`, so its holds end with it: opened again,
+ * it is held by what comes to it then.
  */
-export function useHeldTimeout(ms: number | undefined, run: unknown, onTimeout: () => void): HoldHandlers {
+export function useHeldTimeout(ms: number | undefined, run: unknown, onTimeout: () => void, gone = false): HoldHandlers {
   const [held, setHeld] = useState(false);
   // Read in the handlers, so a pointer leaving straight after focus came in sees it.
   const holds = useRef({ pointed: false, focused: false });
@@ -67,6 +71,11 @@ export function useHeldTimeout(ms: number | undefined, run: unknown, onTimeout: 
     };
   }, [ms, run, held]);
 
+  if (gone && held) setHeld(false);
+  useEffect(() => {
+    if (gone) holds.current = { pointed: false, focused: false };
+  }, [gone]);
+
   // One identity for the handlers, so a memoised node that spreads them is not drawn again for them.
   return useMemo(() => {
     const hold = (change: Partial<{ pointed: boolean; focused: boolean }>): void => {
@@ -83,10 +92,9 @@ export function useHeldTimeout(ms: number | undefined, run: unknown, onTimeout: 
       onFocus: () => {
         hold({ focused: true });
       },
-      onBlur: (event) => {
-        // The package builds without the DOM library: the element is typed by the one member read.
-        const element = event.currentTarget as { contains(other: unknown): boolean };
-        if (!element.contains(event.relatedTarget)) hold({ focused: false });
+      // Focus moving inside the element comes back in straight after, before any timer can run.
+      onBlur: () => {
+        hold({ focused: false });
       },
     };
   }, []);

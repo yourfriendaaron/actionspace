@@ -1,0 +1,8 @@
+{
+  "steps": [
+    {
+      "when": "an app with an AgentSurface date field over an answer it seeds, such as a staged act's date the person may adjust",
+      "do": "Nothing to change: the field now shows the seeded day or range, one outside its min and max included, and a day the person clears stays cleared. Recapture any baseline that shows such a field empty."
+    }
+  ]
+}

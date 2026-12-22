@@ -1,0 +1,12 @@
+{
+  "steps": [
+    {
+      "when": "an app that receives contact messages by email",
+      "do": "Nothing required. A sender matches a contact's email address in any letter case; other channels still match exactly. Contacts that hold one address in different cases now match together: an opt-out reaches each of them, and any other message goes to contacts.coordinator_sub, linked to none."
+    },
+    {
+      "when": "an app with its own ContactsStore",
+      "do": "Compare an email address without regard to letter case in matchSender."
+    }
+  ]
+}

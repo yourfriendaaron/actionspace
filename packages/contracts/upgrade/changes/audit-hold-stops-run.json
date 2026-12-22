@@ -1,0 +1,8 @@
+{
+  "fixtures": [
+    {
+      "what": "The kernel's audit retention (runRetention, runAuditOps) reads the hold flags again before each period's DROP, under a SHARE lock on kernel.audit_retention_flags. A hold set while a run is under way stops it before the next drop, so a report can carry held: true beside the periods already in dropped; setting or clearing a flag waits while a period's drop commits. A scripted SQL client that answers this job's statements by position sees one LOCK TABLE and one flags read more per period.",
+      "grep": "runRetention|runAuditOps"
+    }
+  ]
+}

@@ -1,0 +1,8 @@
+{
+  "steps": [
+    {
+      "when": "an app that refunds payments and runs the money outcome drain",
+      "do": "Nothing required. A pending refund succeeds only once the vendor's refunded total covers it on top of every refund the vendor made itself. A refund marked succeeded while its payment also has a vendor-made refund may have settled early: compare those refunds with the vendor's record."
+    }
+  ]
+}

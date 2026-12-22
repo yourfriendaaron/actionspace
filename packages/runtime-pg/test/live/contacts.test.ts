@@ -291,6 +291,17 @@ describe("verified inbound (CNT-05, CNT-08, CONN-20b)", () => {
     expect(await second).toBe(true);
   });
 
+  it("records an inbound whose sender or body holds U+0000, replaced, so its delivery is kept", async (ctx) => {
+    needsRoles(ctx);
+    const at = new Date("2026-11-03T11:00:00.000Z");
+    expect(await inUnit((unit) => store.matchSender(unit, { channel: "sms", address: "+1555\u0000" }))).toEqual([]);
+    const contact_id = await recorded();
+    await inUnit((unit) => store.recordInbound(unit, delivery("sci_nul", { contact_id, body: "STOP\u0000 \ud83d\ude00" })));
+    await inUnit((unit) => store.recordUnmatched(unit, { provider: "scripted-channel", delivery_id: "sci_nul_2", channel: "sms", sender: "+1555\u0000", body: "hi\u0000", received_at: at }));
+    expect((await as("contacts").query("SELECT body FROM contacts.inbound_deliveries WHERE delivery_id = 'sci_nul'")).rows).toEqual([{ body: "STOP\ufffd \ud83d\ude00" }]);
+    expect((await as("contacts").query("SELECT sender, body FROM contacts.unmatched_inbound WHERE delivery_id = 'sci_nul_2'")).rows).toEqual([{ sender: "+1555\ufffd", body: "hi\ufffd" }]);
+  });
+
   it("records an unmatched inbound linked to no contact, its sender and body read by the contacts role alone", async (ctx) => {
     needsRoles(ctx);
     const ref = await inUnit((unit) =>
@@ -320,6 +331,16 @@ describe("verified inbound (CNT-05, CNT-08, CONN-20b)", () => {
     expect(await inUnit((unit) => store.matchSender(unit, { channel: "sms", address: SMS }))).toEqual(["ct_01", "ct_02"]);
     expect(await inUnit((unit) => store.matchSender(unit, { channel: "whatsapp", address: SMS }))).toEqual([]);
     expect(await inUnit((unit) => store.matchSender(unit, { channel: "sms", address: "+15550000099" }))).toEqual([]);
+  });
+
+  it("matches an email sender in any letter case, and every other channel exactly (CNT-05)", async (ctx) => {
+    needsRoles(ctx);
+    await recorded("ct_01");
+    await inUnit((unit) => store.create(unit, { contact_id: "ct_02", write: { ...WRITE, addresses: { email: EMAIL.toUpperCase(), sms: "SENDER-NAME" } }, relation: { relation: "contact_manager", subject_sub: "usr_alice" } }));
+    const match = (channel: "email" | "sms", address: string) => inUnit((unit) => store.matchSender(unit, { channel, address }));
+    expect(await match("email", EMAIL.toUpperCase())).toEqual(["ct_01", "ct_02"]);
+    expect(await match("email", EMAIL.toLowerCase())).toEqual(["ct_01", "ct_02"]);
+    expect(await match("sms", "sender-name")).toEqual([]);
   });
 
   it("makes a sender match racing an erasure wait for it, then answer no contact (CNT-01a)", async (ctx) => {

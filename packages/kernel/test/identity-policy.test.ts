@@ -212,6 +212,35 @@ describe("the kernel identity's configuration", () => {
     expect(report.roles.map((role) => role.name)).toEqual(["kernel.admin", "kernel.agent_sponsor", "notes.user", "notes.admin"]);
   });
 
+  it("reports a run that moves an app's audience as a change, and a run that moves nothing as none", async () => {
+    configureFixtureIdentity();
+    const definitions = roleDefinitions();
+    const report = async (audienceOf: (definition: (typeof definitions)[number]) => string) => {
+      const held = new Map(
+        definitions.map((definition) => [
+          definition.app,
+          { id: `app_${definition.app}`, name: definition.app, audience: audienceOf(definition), redirectUris: [], isAgentClient: false, createdAt: new Date(0) },
+        ]),
+      );
+      const store = {
+        listRoles: async () =>
+          definitions.map((definition) => ({
+            id: `rol_${definition.name}`,
+            appId: `app_${definition.app}`,
+            appName: definition.app,
+            name: definition.name,
+            defaultScopes: definition.scopes,
+          })),
+        findAppByName: async (name: string) => held.get(name),
+        upsertApp: async (input: { name: string; audience: string }) => ({ ...held.get(input.name), ...input }),
+        upsertRole: async () => undefined,
+      } as unknown as GrantStore;
+      return reconcileRoles(store, { definitions });
+    };
+    expect((await report((definition) => definition.audience)).noop).toBe(true);
+    expect((await report(() => "https://moved.fixture.test")).noop).toBe(false);
+  });
+
   it("refuses an automatic grant that is malformed, administers, or names a role the app lacks (AUTHZ-14), and keeps none by default", () => {
     const apps = [{ ...NOTES_APP, roles: [{ name: "notes.user", label: "user" }, { name: "notes.admin", label: "admin" }] }];
     const grant = {

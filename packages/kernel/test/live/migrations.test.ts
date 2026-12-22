@@ -19,6 +19,7 @@
  * role that does not.
  */
 
+import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { Client } from "pg";
 import { afterAll, describe, expect, it } from "vitest";
@@ -38,6 +39,7 @@ import { kernelRoleSplit } from "../../src/commands/role-split.js";
 import type { KernelDatabaseRoles } from "../../src/commands/role-split.js";
 import { createStaticCredential } from "../../src/adapters/static-credential/credential.js";
 import { openPool } from "../../src/database.js";
+import { inTransaction } from "../../src/db-client.js";
 import type { KernelConnection } from "../../src/db-client.js";
 import { createSpendPolicyStore } from "../../src/db/policy/policy.js";
 import { createKernelLogger } from "../../src/log-events.js";
@@ -45,18 +47,27 @@ import { bindServiceApp, recordPolicyReceipt } from "../../src/domain/policy.js"
 import { configureFixtureIdentity, NOTES_APP } from "../identity-fixture.js";
 import { liveDbConfig } from "../../../runtime-pg/test/live/env.js";
 
-/** This file's roles: cluster-global, so named for it alone and left standing, NOLOGIN. */
+const RUN = randomBytes(4).toString("hex");
+/** Cluster-global, so named for this run too: two runs on one server share none, and the file drops them at its end. */
 const ROLES: KernelDatabaseRoles = {
-  owner: "kernel_live_owner",
-  runtime: "kernel_live_runtime",
-  operator: "kernel_live_operator",
-  readOnly: "kernel_live_readonly",
+  owner: `kernel_live_owner_${RUN}`,
+  runtime: `kernel_live_runtime_${RUN}`,
+  operator: `kernel_live_operator_${RUN}`,
+  readOnly: `kernel_live_readonly_${RUN}`,
 };
+
+/** A login the host would create for the serving process: a member of the runtime role, never the role itself. */
+const LOGIN = `kernel_live_login_${RUN}`;
+/** A host's deploy login: a member of the migration owner, never able to create a role (as on Azure's). */
+const DEPLOYER = `kernel_live_deployer_${RUN}`;
 
 const open: IsolatedDatabase[] = [];
 
 afterAll(async () => {
+  // The roles own objects in every database here: they go with the last one closed.
+  const last = open.pop();
   await Promise.all(open.splice(0).map((db) => db.close()));
+  await last?.close({ dropRoles: [LOGIN, DEPLOYER, ...Object.values(ROLES)] });
 });
 
 /**
@@ -741,9 +752,6 @@ describe("the registered-client functions", () => {
 });
 
 describe("a kernel pool session", () => {
-  /** A login the host would create for the serving process: a member of the runtime role, never the role itself. */
-  const LOGIN = "kernel_live_runtime_login";
-
   async function runtimeLogin(db: IsolatedDatabase): Promise<void> {
     const exists = await db.raw("SELECT 1 FROM pg_roles WHERE rolname = $1", [LOGIN]);
     if (exists.rows.length === 0) {
@@ -791,7 +799,54 @@ describe("a kernel pool session", () => {
         { login: LOGIN, runtime: true, statement_timeout: "30s", lock_timeout: "10s", idle_in_transaction_session_timeout: "1min" },
       ]);
       // The runtime role's grants reach the login: the session reads what the serving process reads.
-      await expect(pool.db.query("SELECT count(*) FROM kernel.app")).resolves.toEqual({ rows: [{ count: "0" }] });
+      await expect(pool.db.query("SELECT count(*) FROM kernel.app")).resolves.toEqual({ rows: [{ count: "0" }], command: "SELECT" });
+    } finally {
+      await pool.close();
+    }
+  });
+
+  it("passes on the command tag that tells a commit from the rollback PostgreSQL answers on an aborted transaction", async () => {
+    const db = await emptyDb();
+    await migrateKernel(db.client, { roles: ROLES });
+    await runtimeLogin(db);
+
+    const pool = openPool({
+      url: loginUrl(db.name),
+      credential: createStaticCredential(),
+      logger: createKernelLogger({ write: () => undefined }),
+    });
+    try {
+      const held = await pool.db.connect();
+      try {
+        await held.client.query("BEGIN");
+        await expect(held.client.query("SELECT 1 / 0")).rejects.toThrow("division by zero");
+        await expect(held.client.query("COMMIT")).resolves.toEqual({ rows: [], command: "ROLLBACK" });
+      } finally {
+        await held.release();
+      }
+    } finally {
+      await pool.close();
+    }
+  });
+
+  it("reports a unit that swallowed a failed statement, whose COMMIT PostgreSQL answers with a rollback", async () => {
+    const db = await emptyDb();
+    await migrateKernel(db.client, { roles: ROLES });
+    await runtimeLogin(db);
+
+    const pool = openPool({
+      url: loginUrl(db.name),
+      credential: createStaticCredential(),
+      logger: createKernelLogger({ write: () => undefined }),
+    });
+    try {
+      const swallowing = inTransaction(pool.db, async (tx) => {
+        await tx.query("INSERT INTO kernel.rate_limit_admit (capability, principal_sub, admitted_at) VALUES ('test.swallowed', 'usr_swallowed', now())");
+        await tx.query("SELECT 1 / 0").catch(() => undefined);
+      });
+      await expect(swallowing).rejects.toThrow("rolled the transaction back at COMMIT");
+      const kept = await pool.db.query("SELECT 1 FROM kernel.rate_limit_admit WHERE capability = 'test.swallowed'");
+      expect(kept.rows).toEqual([]);
     } finally {
       await pool.close();
     }
@@ -846,9 +901,6 @@ describe("a kernel pool session", () => {
 });
 
 describe("a deploy principal without CREATEROLE", () => {
-  /** A host's deploy login: a member of the migration owner, never able to create a role (as on Azure's). */
-  const DEPLOYER = "kernel_live_deployer";
-
   async function deployerLogin(db: IsolatedDatabase): Promise<void> {
     const exists = await db.raw("SELECT 1 FROM pg_roles WHERE rolname = $1", [DEPLOYER]);
     if (exists.rows.length === 0) {
@@ -920,8 +972,7 @@ describe("a deploy principal without CREATEROLE", () => {
     const db = await emptyDb();
     await migrateKernel(db.client, { roles: ROLES });
     await deployerLogin(db);
-    const missing = { ...ROLES, readOnly: "kernel_live_missing_readonly" };
-    await db.raw(`DROP ROLE IF EXISTS ${missing.readOnly}`);
+    const missing = { ...ROLES, readOnly: `kernel_live_missing_${RUN}` };
 
     const failure = await asDeployer(db, (client) => applyKernelRoleSplit(client, missing)).catch((cause: unknown) => cause);
     expect((failure as { code?: unknown }).code).toBe("42501");

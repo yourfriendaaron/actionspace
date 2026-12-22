@@ -28,6 +28,8 @@ import { securityHeaders } from "./security-headers.js";
 
 /** What a caller is told. The size is not quoted: it is a bound, not a budget. */
 const OVERSIZED_DETAIL = "The request body is larger than this endpoint will read.";
+/** What the bridge carries (`API-08`). Node's server also hands on TRACE, which `Request` refuses. */
+const ALLOWED = "GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS";
 const BAD_HOST_DETAIL = "The Host header does not name a host.";
 
 export interface ListenOptions {
@@ -100,17 +102,23 @@ function declaredLength(req: IncomingMessage): number | undefined {
   return Number.isSafeInteger(parsed) && parsed >= 0 ? parsed : undefined;
 }
 
-async function readBody(req: IncomingMessage, maxBodyBytes: number): Promise<Buffer | undefined | "too_large"> {
+async function readBody(req: IncomingMessage, maxBodyBytes: number): Promise<Buffer | undefined | "too_large" | "client_gone"> {
   const declared = declaredLength(req);
   if (declared !== undefined && declared > maxBodyBytes) return "too_large";
 
   const chunks: Buffer[] = [];
   let total = 0;
-  for await (const chunk of req) {
-    const buffer = chunk as Buffer;
-    total += buffer.length;
-    if (total > maxBodyBytes) return "too_large";
-    chunks.push(buffer);
+  try {
+    for await (const chunk of req) {
+      const buffer = chunk as Buffer;
+      total += buffer.length;
+      if (total > maxBodyBytes) return "too_large";
+      chunks.push(buffer);
+    }
+  } catch (error) {
+    // Node's own error for a client that hangs up mid-body; any other failed here.
+    if (!req.complete && (error as NodeJS.ErrnoException).code === "ECONNRESET") return "client_gone";
+    throw error;
   }
   return chunks.length === 0 ? undefined : Buffer.concat(chunks);
 }
@@ -134,9 +142,16 @@ function writeNodeResponse(
 }
 
 /** A refusal the bridge answers itself: the problem document under the correlation id. */
-function refuse(nodeResponse: ServerResponse, err: DomainError, correlation_id: string, typeBaseUri: string, close: boolean): void {
+function refuse(
+  nodeResponse: ServerResponse,
+  err: DomainError,
+  correlation_id: string,
+  typeBaseUri: string,
+  close: boolean,
+  extra: Record<string, string> = {},
+): void {
   const body = problemDetails({ err, correlation_id, typeBaseUri });
-  const headers: Record<string, string> = { "content-type": "application/problem+json", "x-correlation-id": correlation_id };
+  const headers: Record<string, string> = { "content-type": "application/problem+json", "x-correlation-id": correlation_id, ...extra };
   if (close) headers.connection = "close";
   writeNodeResponse(nodeResponse, body.status, headers, Buffer.from(JSON.stringify(body)), close);
 }
@@ -188,6 +203,11 @@ export async function listen(app: Hono, options: ListenOptions): Promise<Listeni
           return;
         }
         const method = req.method ?? "GET";
+        if (method === "TRACE") {
+          const err = new DomainError({ code: "method_not_allowed", detail: `Allowed: ${ALLOWED}.` });
+          refuse(nodeResponse, err, newCorrelationId(), options.typeBaseUri, true, { allow: ALLOWED });
+          return;
+        }
         // The socket's peer, for a per-address limit: `nodePeerAddress` reads it back.
         const env: NodeServerEnv = { remoteAddress: req.socket.remoteAddress };
         // GET and HEAD carry no body (`API-19`).
@@ -196,6 +216,8 @@ export async function listen(app: Hono, options: ListenOptions): Promise<Listeni
           return;
         }
         const body = await readBody(req, options.maxBodyBytes);
+        // No one is left to answer, and nothing here failed.
+        if (body === "client_gone") return;
         if (body === "too_large") {
           refuseOversizedBody(nodeResponse, newCorrelationId(), options.typeBaseUri);
           return;

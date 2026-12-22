@@ -1,0 +1,8 @@
+{
+  "fixtures": [
+    {
+      "what": "Access-control fix: two revoke_role calls that overlapped on one person's last two roles on an app each saw the other's role still held, so neither marked the person removed, and an automatic grant declared later gave the role back at their next sign-in. grant_role and revoke_role now lock the person before they read their roles, so role changes for one person run one after the other. A person already left unmarked by such a pair shows on Authorization with no role and no removed mark: remove them again after a grant, or check them before declaring an automatic grant for their domain. A scripted SQL client that answers these capabilities' statements by position sees one SELECT ... FOR UPDATE on kernel.kernel_user first.",
+      "grep": "revoke_role|grant_role|automaticGrants"
+    }
+  ]
+}

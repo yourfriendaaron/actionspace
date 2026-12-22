@@ -46,6 +46,9 @@
  * const report = await drain({ correlation_id: ctx.correlation_id });
  * ```
  */
+import type { StoreAnswer } from "./dispatch.js";
+import { endedNotice } from "./held-effect-drain.js";
+import { storeErrorLogFields } from "./redact.js";
 import type { AgentLedger, HeldEffect, HeldEffectStore, InboxPort } from "./agent-ports.js";
 import type { ExternalEffect } from "./invocation-context.js";
 import type { EffectResult } from "./invocation-context.js";
@@ -200,11 +203,11 @@ export function createReconciliationDrain(
         : await deps.store.dueReconcile({ now: started, limit: settings.batch, retry_seconds: settings.retry_seconds });
     const counts = { sent: 0, failed: 0, unknown: 0, unresolved: 0, unrecorded: 0, deferred: 0 };
 
-    const storeFailed = (held: HeldEffect, step: string): void => {
-      logger.internal("held_effect_store_failed", { correlation_id, held_id: held.held_id, step });
+    const storeFailed = (held: HeldEffect, step: string, error_fields: StoreAnswer["error_fields"]): void => {
+      logger.internal("held_effect_store_failed", { correlation_id, held_id: held.held_id, step, ...error_fields });
     };
-    const recordFailed = (held: HeldEffect, outcome: "sent" | "failed"): void => {
-      logger.internal("effect_outcome_record_failed", { capability: held.capability, correlation_id, provider: held.effect.provider, outcome });
+    const recordFailed = (held: HeldEffect, outcome: "sent" | "failed", err: unknown): void => {
+      logger.internal("effect_outcome_record_failed", { capability: held.capability, correlation_id, provider: held.effect.provider, outcome, ...storeErrorLogFields(err) });
     };
 
     /** True once the known outcome is on the intent row, the ledger and the effect's row. */
@@ -212,9 +215,9 @@ export function createReconciliationDrain(
       const effect: ExternalEffect = { ...held.effect };
       try {
         await deps.effects.record({ effect, outcome, ...(outcome === "sent" && result !== undefined ? { result } : {}) });
-      } catch {
+      } catch (err) {
         // The intent row is the app's own: a failed record is logged, and the ledger still learns the outcome.
-        recordFailed(held, outcome);
+        recordFailed(held, outcome, err);
       }
       if (held.reservation_id !== undefined) {
         if (deps.ledger === undefined) return false;
@@ -225,10 +228,19 @@ export function createReconciliationDrain(
           return false;
         }
       }
+      // A requester told to expect the send hears that it never went. Posted before the effect's row ends, so an item that cannot be posted is owed to the next ask.
+      if (outcome === "failed" && held.inbox_posted_at !== undefined && deps.inbox !== undefined) {
+        try {
+          await deps.inbox.post(endedNotice(held, "failed", new Date(deps.now().getTime() + settings.inbox_deadline_seconds * 1000)));
+        } catch {
+          logger.internal("held_effect_inbox_failed", { correlation_id, held_id: held.held_id, reason: "failed" });
+          return false;
+        }
+      }
       try {
         await deps.store!.resolve({ held_id: held.held_id, outcome, at: deps.now() });
-      } catch {
-        logger.internal("held_effect_store_failed", { correlation_id, held_id: held.held_id, step: "resolve" });
+      } catch (err) {
+        storeFailed(held, "resolve", storeErrorLogFields(err));
         return false;
       }
       logger.internal("held_effect_resolved", { capability: held.capability, correlation_id, held_id: held.held_id, provider: held.effect.provider, outcome });
@@ -236,31 +248,29 @@ export function createReconciliationDrain(
     };
 
     const giveUp = async (held: HeldEffect, now: Date): Promise<void> => {
-      if (held.inbox_posted_at === undefined) {
-        try {
-          await deps.inbox!.post({
-            kind: "reconcile_unresolved",
-            app: held.app,
-            ref_id: held.held_id,
-            rendered: renderUnresolved(held),
-            recipient_sub: held.requester_sub,
-            // The kernel falls back to this agent's sponsor when the grantor is gone (`CAP-30f`).
-            agent_sub: held.agent_sub,
-            deadline: new Date(now.getTime() + settings.inbox_deadline_seconds * 1000),
-            correlation_id: held.correlation_id,
-          });
-        } catch {
-          // Posted on the next ask: the effect stays unresolved, owed an hour on.
-          logger.internal("held_effect_inbox_failed", { correlation_id, held_id: held.held_id, reason: "reconcile_unresolved" });
-          counts.unknown += 1;
-          return;
-        }
-        try {
-          await deps.store!.markInboxPosted({ held_id: held.held_id, at: now });
-        } catch {
-          // The post is idempotent on (app, kind, ref_id): a repeat posts nothing new.
-          storeFailed(held, "mark_inbox_posted");
-        }
+      // Posted whatever `inbox_posted_at` says: that mark may be the earlier `held_effect` notice's. The post is idempotent on (app, kind, ref_id), so a repeat after a failed resolve posts nothing new.
+      try {
+        await deps.inbox!.post({
+          kind: "reconcile_unresolved",
+          app: held.app,
+          ref_id: held.held_id,
+          rendered: renderUnresolved(held),
+          recipient_sub: held.requester_sub,
+          // The kernel falls back to this agent's sponsor when the grantor is gone (`CAP-30f`).
+          agent_sub: held.agent_sub,
+          deadline: new Date(now.getTime() + settings.inbox_deadline_seconds * 1000),
+          correlation_id: held.correlation_id,
+        });
+      } catch {
+        // Posted on the next ask: the effect stays unresolved, owed an hour on.
+        logger.internal("held_effect_inbox_failed", { correlation_id, held_id: held.held_id, reason: "reconcile_unresolved" });
+        counts.unknown += 1;
+        return;
+      }
+      try {
+        await deps.store!.markInboxPosted({ held_id: held.held_id, at: now });
+      } catch (err) {
+        storeFailed(held, "mark_inbox_posted", storeErrorLogFields(err));
       }
       logger.internal("agent_reconcile_unresolved", {
         correlation_id,
@@ -272,9 +282,9 @@ export function createReconciliationDrain(
       });
       try {
         await deps.store!.resolve({ held_id: held.held_id, outcome: "indeterminate", at: now });
-      } catch {
+      } catch (err) {
         // Left unresolved, it is asked once more an hour on and given up again, posting nothing new.
-        storeFailed(held, "resolve");
+        storeFailed(held, "resolve", storeErrorLogFields(err));
       }
       counts.unresolved += 1;
     };
@@ -318,8 +328,8 @@ export function createReconciliationDrain(
       const outcome = answer === "unknown" ? "indeterminate" : answer;
       try {
         await deps.effects.record({ effect: { ...intent.effect }, outcome, ...(outcome === "sent" && result !== undefined ? { result } : {}) });
-      } catch {
-        logger.internal("effect_outcome_record_failed", { capability: intent.capability, correlation_id, provider: intent.effect.provider, outcome });
+      } catch (err) {
+        logger.internal("effect_outcome_record_failed", { capability: intent.capability, correlation_id, provider: intent.effect.provider, outcome, ...storeErrorLogFields(err) });
         counts.unrecorded += 1;
         continue;
       }

@@ -7,6 +7,7 @@
  * all. `connectionsOf` hands such a database to `createPgDomainHandles`.
  */
 
+import { commitOn } from "./commit.js";
 import type { Queryable, RuntimePgConnection } from "./types.js";
 
 /** One connection, held until its owner says it is done with it. */
@@ -51,7 +52,8 @@ export async function beginTransaction(db: PgDatabase): Promise<PgTransaction> {
     if (ended) return;
     ended = true;
     try {
-      await connection.client.query(command);
+      if (command === "COMMIT") await commitOn(connection.client);
+      else await connection.client.query(command);
     } catch (error) {
       if (command === "COMMIT") {
         // A failed COMMIT can leave the connection mid-transaction; end it before

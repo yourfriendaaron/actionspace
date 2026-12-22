@@ -1,0 +1,7 @@
+{
+  "traps": [
+    {
+      "what": "Calendar leaves off a timed event that ends before it starts and draws the rest. That event, and one whose start or end no date reads, reaches the page's reportError once, with the event's id."
+    }
+  ]
+}

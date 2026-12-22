@@ -10,7 +10,7 @@
  * The seed side only sets up and inspects.
  */
 import { createHash, randomBytes } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { TestContext } from "vitest";
 import { z } from "zod";
 import {
@@ -227,6 +227,37 @@ describe("upload tickets on PostgreSQL (SEC-29)", () => {
     expect((await db.raw(`SELECT state FROM ${TABLE} WHERE id = $1`, [issued.file_ref])).rows[0]?.["state"]).toBe("attached");
     await expect(w.invoke(w.preview, { file: ref }, authz("usr_other"), META)).rejects.toMatchObject({ code: "not_found" });
   });
+
+  it.for(["before the attach writes", "while the attach waits on its row"] as const)(
+    "answers no reference to a file a prune removed %s, after the resolve read it",
+    async (when, ctx) => {
+      needsRoles(ctx);
+      const w = world();
+      const issued = await w.issue();
+      expect(await w.put(issued.upload.url, PDF)).toBe(201);
+      const attach = w.tickets.attach.bind(w.tickets);
+      w.tickets.attach = async (writer, args) => {
+        // The reference passes a day old here, and the app's prune takes its row first.
+        await db.raw(`UPDATE ${TABLE} SET uploaded_at = now() - interval '25 hours' WHERE id = $1`, [args.id]);
+        const unit = await w.handles.begin({ domain: "crm", read_only: false });
+        await w.intake.prune(unit, { limit: 100 });
+        if (when === "before the attach writes") {
+          await unit.commit();
+          return attach(writer, args);
+        }
+        const attaching = attach(writer, args);
+        await vi.waitUntil(
+          async () => (await db.raw("SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'")).rows.length > 0,
+          { timeout: 5_000 },
+        );
+        await unit.commit();
+        return attaching;
+      };
+      await expect(
+        w.invoke(w.attach, { file: { file_ref: issued.file_ref, file_name: "Q3.pdf", size_bytes: PDF.length } }, authz("usr_live"), META),
+      ).rejects.toMatchObject({ code: "not_found" });
+    },
+  );
 
   it("lets one of two concurrent uploads on a ticket win, across two replicas", async (ctx) => {
     needsRoles(ctx);

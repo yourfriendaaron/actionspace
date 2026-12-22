@@ -31,6 +31,7 @@ import type { AdmissionRegistry, AgentAdmission, MandatePolicies } from "./agent
 import { endReplacedWider, policiesOf } from "./agent-admission.js";
 import { liveAuthorityVerdict } from "./live-authority.js";
 import type { LiveAuthorityVerdict } from "./live-authority.js";
+import { storeErrorLogFields } from "./redact.js";
 
 export type HoldVerdict = Extract<DispatchVerdict, { kind: "hold" }>;
 
@@ -202,6 +203,21 @@ async function liveCheckAtDispatch(
   }
 }
 
+/** Whether a store did what it was asked, and the fields its error adds to the caller's log line when it threw. */
+export interface StoreAnswer {
+  readonly done: boolean;
+  readonly error_fields?: ReturnType<typeof storeErrorLogFields>;
+}
+
+/** Asks a store; never throws. */
+export async function askStore(ask: () => Promise<boolean>): Promise<StoreAnswer> {
+  try {
+    return { done: await ask() };
+  } catch (err) {
+    return { done: false, error_fields: storeErrorLogFields(err) };
+  }
+}
+
 /**
  * Keeps a held effect for the drain. Returns false when it could not be kept
  * (no `held_effects` store, no admitted envelope, or the store failed): the
@@ -212,7 +228,11 @@ async function liveCheckAtDispatch(
  * money act's reservation, held until the effect's outcome: the drain
  * releases it when the effect ends without leaving (`CAP-18c`).
  */
-export async function holdEffect(args: {
+export async function holdEffect(args: HoldEffectArgs): Promise<boolean> {
+  return (await askToHold(args)).done;
+}
+
+interface HoldEffectArgs {
   ports: CapabilityRuntimePorts;
   cap: RegisteredCapability;
   admission: AgentAdmission;
@@ -220,8 +240,11 @@ export async function holdEffect(args: {
   verdict: HoldVerdict;
   reservation_id?: string;
   correlation_id: string;
-}): Promise<boolean> {
-  try {
+}
+
+/** `holdEffect` with what its store threw, for the pipeline's log line. */
+export async function askToHold(args: HoldEffectArgs): Promise<StoreAnswer> {
+  return askStore(async () => {
     const store = args.ports.agent_authority?.held_effects;
     if (store === undefined || args.admission.kind !== "admitted") return false;
     const envelope = args.admission.envelope;
@@ -244,9 +267,7 @@ export async function holdEffect(args: {
     };
     await store.hold(held);
     return true;
-  } catch {
-    return false;
-  }
+  });
 }
 
 /** `CONN-19`: how long an indeterminate effect is reconciled before it reaches the grantor's inbox. */
@@ -258,7 +279,7 @@ export const RECONCILE_WINDOW_SECONDS = 24 * 3600;
  * `DATA-14`): a row with reason
  * `indeterminate`, its reconcile window (`held_at` plus `window_seconds`,
  * default 24 hours) and the mandated act's reservation, which stays held
- * until the provider's answer settles or releases it. Returns false when it
+ * until the provider's answer settles or releases it. Answers not done when it
  * could not be kept (no store, no admitted envelope, or the store failed): the
  * caller logs it, and the intent row stays the reconciliation queue. Never
  * throws.
@@ -271,8 +292,8 @@ export async function holdIndeterminate(args: {
   reservation_id?: string;
   window_seconds?: number;
   correlation_id: string;
-}): Promise<boolean> {
-  try {
+}): Promise<StoreAnswer> {
+  return askStore(async () => {
     const store = args.ports.agent_authority?.held_effects;
     if (store === undefined || args.admission.kind !== "admitted") return false;
     const envelope = args.admission.envelope;
@@ -297,7 +318,5 @@ export async function holdIndeterminate(args: {
     };
     await store.hold(held);
     return true;
-  } catch {
-    return false;
-  }
+  });
 }

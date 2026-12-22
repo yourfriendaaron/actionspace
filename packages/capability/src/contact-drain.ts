@@ -22,7 +22,8 @@
  *    its key (`ERR-12`). The row is its own reconciliation queue
  *    (`keep: none`): step 7b already kept a mandated act's reservation;
  * 3. **closes** the receipt window of every `sent` row with no receipt 24
- *    hours on: `unconfirmed` (`CNT-06a`), with no inbox item;
+ *    hours on: `unconfirmed` (`CNT-06a`), with no inbox item, unless
+ *    `ChannelProvider.status` names an outcome a receipt did not bring;
  * 4. **posts** one `undelivered_message` inbox item per `failed`, `expired`
  *    or `undelivered` row (`CNT-06b`) to the recipient its path names: the
  *    person who confirmed it; a cloud agent's, the handoff recipient of its
@@ -326,6 +327,15 @@ export function createContactDispatchDrain(deps: ContactDispatchDrainDeps): (run
       }
     };
 
+    /** What the provider says of a message it named; `unknown` when it cannot say. */
+    const statusOf = async (provider_message_id: string): Promise<ChannelDeliveryStatus> => {
+      try {
+        return await deps.provider.status(provider_message_id);
+      } catch {
+        return "unknown";
+      }
+    };
+
     /**
      * `CNT-07`: an indeterminate row that names its provider message id is
      * asked first. `delivered` or `undelivered` settles it `sent` with that
@@ -333,25 +343,19 @@ export function createContactDispatchDrain(deps: ContactDispatchDrainDeps): (run
      * answers false, and the row is retried under its key.
      */
     const reconcile = async (row: ContactMessageRow & { provider_message_id: string }): Promise<boolean> => {
-      let status: ChannelDeliveryStatus;
-      try {
-        status = await deps.provider.status(row.provider_message_id);
-      } catch {
-        status = "unknown";
-      }
+      const status = await statusOf(row.provider_message_id);
       if (status === "unknown") return false;
       const at = deps.now();
       const token = await deps.messages.claim({ id: row.id, idempotency_key: row.idempotency_key, at, lease_until: new Date(at.getTime() + settings.lease_seconds * 1000) });
       if (token === undefined) return true;
+      // Written before the row settles: a write that fails leaves the row owed, and a later run asks again.
+      if (status !== "pending") await deps.messages.recordReceipt({ provider_message_id: row.provider_message_id, status, at });
       const settled = await deps.messages.settle({ id: row.id, claim_token: token, patch: { status: "sent", outcome_at: at, provider_message_id: row.provider_message_id }, release: true });
       if (!settled) return true;
       counts.reconciled += 1;
       counts.sent += 1;
       log("contact_message_sent", row, { reason: "reconciled" });
-      if (status !== "pending") {
-        await deps.messages.recordReceipt({ provider_message_id: row.provider_message_id, status, at });
-        log(`contact_message_${status}`, row, { reason: "status" });
-      }
+      if (status !== "pending") log(`contact_message_${status}`, row, { reason: "status" });
       return true;
     };
 
@@ -425,12 +429,30 @@ export function createContactDispatchDrain(deps: ContactDispatchDrainDeps): (run
       }
     }
 
-    // 3. `CNT-06a`: the receipt window closes with none.
-    const closedBefore = new Date(deps.now().getTime() - settings.receipt_window_seconds * 1000);
-    for (const row of await deps.drain.closeReceiptWindows({ now: deps.now(), closed_before: closedBefore, limit: settings.batch })) {
+    /**
+     * A receipt that arrived before its send was recorded found no row and
+     * changed nothing, and the vendor sends it once: the provider is asked
+     * before its message is left `unconfirmed`.
+     */
+    const closeWindow = async (row: ContactMessageRow): Promise<void> => {
+      const status = row.provider_message_id === null ? "unknown" : await statusOf(row.provider_message_id);
+      if (row.provider_message_id !== null && (status === "delivered" || status === "undelivered")) {
+        try {
+          await deps.messages.recordReceipt({ provider_message_id: row.provider_message_id, status, at: deps.now() });
+          log(`contact_message_${status}`, row, { reason: "status" });
+          return;
+        } catch {
+          storeFailed(row, "record_status");
+        }
+      }
       counts.unconfirmed += 1;
       log("contact_message_unconfirmed", row);
-    }
+    };
+
+    // 3. `CNT-06a`: the receipt window closes with none.
+    const closedBefore = new Date(deps.now().getTime() - settings.receipt_window_seconds * 1000);
+    // Asked at once: the rows are closed already, so none may be left for a run whose budget is spent.
+    await Promise.all((await deps.drain.closeReceiptWindows({ now: deps.now(), closed_before: closedBefore, limit: settings.batch })).map(closeWindow));
 
     /** `CAP-30f`, `CNT-06b`: who a missed delivery reaches. The kernel falls back to the agent's sponsor by `agent_sub` and `path`. */
     const recipientOf = async (row: ContactMessageRow): Promise<{ recipient_sub: string; agent_sub?: string; path?: HandoffPath }> => {

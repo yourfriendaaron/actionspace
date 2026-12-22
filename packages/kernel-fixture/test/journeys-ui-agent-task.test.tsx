@@ -3,7 +3,8 @@
  * The agent task view (`journeys/ui`): a poll that fails behind a task view
  * already shown leaves that view on screen; a task the reader may not watch
  * says so, on its first read or a later one, and stays withdrawn; a first
- * read that fails for a passing reason shows that failure with a retry.
+ * read that fails for a passing reason shows that failure with a retry. The
+ * page has its h1 throughout and announces a changed state.
  */
 
 import { dirname, join } from "node:path";
@@ -20,18 +21,16 @@ env.IS_REACT_ACT_ENVIRONMENT = true;
 /**
  * Waits until the tree passes `check` with React's act environment off, so the
  * answers landing between tries render as in a browser, then flushes what is
- * left in one act and checks again; `once` stops at the first pass, for a state
- * the page may leave on its own before the flush. The fixture reaches the design system only through its
+ * left in one act and checks again. The fixture reaches the design system only through its
  * published entries (`no-host-code.test.ts`), so this is its own copy.
  */
-async function waitForRender(check: () => void, { once = false }: { once?: boolean } = {}): Promise<void> {
+async function waitForRender(check: () => void): Promise<void> {
   env.IS_REACT_ACT_ENVIRONMENT = false;
   try {
     await vi.waitFor(check, { timeout: 10_000, interval: 10 });
   } finally {
     env.IS_REACT_ACT_ENVIRONMENT = true;
   }
-  if (once) return;
   await act(async () => {});
   check();
 }
@@ -124,7 +123,46 @@ async function mounted(fetch: (input: string | URL | Request) => Promise<Respons
   return el;
 }
 
+/**
+ * Runs `run` with timers that move only by `pass` and the poll's backoff drawn near its longest: a wait of its
+ * own would otherwise be over at a random moment, and the read it sends would replace the failure being looked at.
+ */
+async function onHeldTime(run: (pass: (ms: number) => Promise<void>) => Promise<void>): Promise<void> {
+  const draw = Math.random;
+  Math.random = () => 0.999;
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"] });
+  try {
+    await run((ms) =>
+      act(async () => {
+        await vi.advanceTimersByTimeAsync(ms);
+      }),
+    );
+  } finally {
+    vi.useRealTimers();
+    Math.random = draw;
+  }
+}
+
 describe("the agent task view", () => {
+  it("has one h1 from its first load, and announces the state where it stands", async () => {
+    let answer: (response: Response) => void = () => undefined;
+    const { fetch } = routes((turn) =>
+      turn === 1 ? () => new Promise<Response>((resolve) => (answer = resolve)) : turn === 2 ? () => json(200, { ...RUNNING, state: "waiting" }) : "hold",
+    );
+    const el = await mounted(fetch);
+    const h1s = (): (string | null)[] => [...el.querySelectorAll("h1")].map((each) => each.textContent);
+    expect(h1s()).toEqual(["Agent task"]);
+    await act(async () => answer(json(200, RUNNING)));
+    await waitForRender(() => expect(el.querySelector('[role="status"]')?.textContent).toBe("Working"));
+    expect(h1s()).toEqual(["Agent task"]);
+    const region = el.querySelector('[role="status"]');
+    await waitForRender(() => {
+      focusManager.setFocused(false);
+      focusManager.setFocused(true);
+      expect(region?.textContent).toBe("Waiting");
+    });
+  });
+
   it.each(["fail", "fault"] as const)("keeps the task on screen when a poll behind it meets %s", async (failure) => {
     const { fetch, reads } = routes((turn) => (turn === 1 ? "answer" : turn === 2 ? failure : "hold"));
     const el = await mounted(fetch);
@@ -239,48 +277,55 @@ describe("the agent task view", () => {
     ["fault", "The fault is on our side. Try again, and if it keeps happening, ask for help."],
     ["slow", "Too many requests for now."],
   ] as const)("shows a first read that meets %s as that failure, with a retry, not as a task to stop watching", async (failure, said) => {
-    const { fetch } = routes((turn) => (turn === 1 ? failure : "answer"));
-    const el = await mounted(fetch);
-    await waitForRender(() => expect(el.querySelector('[data-testid="agent-task-failed"]')?.textContent).toContain(said));
-    expect(el.querySelector('[data-testid="agent-task-error"]')).toBeNull();
-    const retry = [...el.querySelectorAll('[data-testid="agent-task-failed"] button')].find((button) => button.textContent === "Try again");
-    if (failure !== "slow") {
+    await onHeldTime(async (pass) => {
+      const { fetch, reads } = routes((turn) => (turn === 1 ? failure : "answer"));
+      const el = await mounted(fetch);
+      await pass(0);
+      expect(el.querySelector('[data-testid="agent-task-failed"]')?.textContent).toContain(said);
+      expect(el.querySelector('[data-testid="agent-task-error"]')).toBeNull();
+      expect(reads()).toBe(1);
+      if (failure === "slow") return;
+      const retry = [...el.querySelectorAll('[data-testid="agent-task-failed"] button')].find((button) => button.textContent === "Try again");
       expect(retry?.textContent).toBe("Try again");
       act(() => retry?.click());
-      await waitForRender(() => expect(el.querySelector('[data-testid="agent-task-state"]')?.textContent).toBe("Working"));
-    }
+      await pass(0);
+      expect(el.querySelector('[data-testid="agent-task-state"]')?.textContent).toBe("Working");
+    });
   });
 
   // A retry pressed while a read is out would cancel it, and the poll waiting on it would back off: the view
   // offers no retry while a read is out, as a read with nothing to show yet shows loading.
   it("offers no Try again while a read is out after a failed first read, and shows the task it answers", async () => {
-    let answer: ((response: Response) => void) | undefined;
-    let pending: RequestInit | undefined;
-    const { fetch, reads } = routes((turn) =>
-      turn === 1
-        ? "fail"
-        : turn === 2
-          ? (init) => {
-              pending = init;
-              return new Promise<Response>((resolve) => (answer = resolve));
-            }
-          : "hold",
-    );
-    const el = await mounted(fetch);
-    // Seen once is enough: the poll reads again on its own after its backoff, and a slow run that reaches
-    // the next check after it finds the page already loading, which is the state the rest of the test reads.
-    await waitForRender(() => expect(el.querySelector('[data-testid="agent-task-failed"]')).not.toBeNull(), { once: true });
-    await waitForRender(() => {
-      focusManager.setFocused(false);
-      focusManager.setFocused(true);
+    await onHeldTime(async (pass) => {
+      let answer: ((response: Response) => void) | undefined;
+      let pending: RequestInit | undefined;
+      const { fetch, reads } = routes((turn) =>
+        turn === 1
+          ? "fail"
+          : turn === 2
+            ? (init) => {
+                pending = init;
+                return new Promise<Response>((resolve) => (answer = resolve));
+              }
+            : "hold",
+      );
+      const el = await mounted(fetch);
+      await pass(0);
+      expect(el.querySelector('[data-testid="agent-task-failed"]')).not.toBeNull();
+      expect(reads()).toBe(1);
+      act(() => {
+        focusManager.setFocused(false);
+        focusManager.setFocused(true);
+      });
+      await pass(0);
       expect(reads()).toBe(2);
+      expect(el.querySelector('[data-testid="agent-task-loading"]')?.textContent).toBe("Loading…");
+      expect(el.querySelector('[data-testid="agent-task-failed"]')).toBeNull();
+      expect(pending?.signal?.aborted).toBe(false);
+      answer?.(json(200, RUNNING));
+      await pass(0);
+      expect(el.querySelector('[data-testid="agent-task-state"]')?.textContent).toBe("Working");
     });
-    await act(async () => {});
-    expect(el.querySelector('[data-testid="agent-task-loading"]')?.textContent).toBe("Loading…");
-    expect(el.querySelector('[data-testid="agent-task-failed"]')).toBeNull();
-    expect(pending?.signal?.aborted).toBe(false);
-    answer?.(json(200, RUNNING));
-    await waitForRender(() => expect(el.querySelector('[data-testid="agent-task-state"]')?.textContent).toBe("Working"));
   });
 
   it("says the task is not one to watch when its first read is refused", async () => {

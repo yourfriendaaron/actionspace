@@ -177,6 +177,15 @@ describe("one row per business operation id and channel (CNT-06, CAP-23)", () =>
     expect(await count()).toBe(2);
   });
 
+  it("stages a message whose parameters and preview hold a NUL or half a surrogate pair, and answers its repeat as one", async (ctx) => {
+    needsRoles(ctx);
+    const text = "14:00\u0000 \ud83d";
+    const staged = await message({ business_operation_id: "op_visit_nul", parameters: { visit_time: text }, preview: `Visit at ${text}` });
+    const first = await stage(staged);
+    expect(first.result).toMatchObject({ outcome: "staged", row: { parameters: { visit_time: "14:00\ufffd \ufffd" }, preview: "Visit at 14:00\ufffd \ufffd" } });
+    expect((await stage(staged)).result).toMatchObject({ outcome: "repeat" });
+  });
+
   it("leaves no row when the unit rolls back", async (ctx) => {
     needsRoles(ctx);
     await stage(await message(), "rollback");

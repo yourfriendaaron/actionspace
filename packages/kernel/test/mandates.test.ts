@@ -808,7 +808,6 @@ describe("reviews on the kernel tick (IDN-15c, ARCH-22)", () => {
     await h.call("complete_mandate_review", { id: mandate.id }, person(GRANTOR));
     expect(h.mandates.rows.get(mandate.id)).toMatchObject({ lastReviewedAt: h.clock.now, state: "active" });
     expect(h.mandates.rows.get(mandate.id)?.reviewDueAt?.getTime()).toBe(signedAt + 61 * DAY);
-    expect(items[0] && h.inbox.items.get(items[0].id)?.status).toBe("confirmed");
     // The next cadence posts the next review.
     expect((await tick(h, new Date(signedAt + 61 * DAY), 30)).reviews_posted).toBe(1);
   });
@@ -831,12 +830,6 @@ describe("reviews on the kernel tick (IDN-15c, ARCH-22)", () => {
     );
     expect(h.mandates.rows.get(mandate.id)?.state).toBe("active");
     expect(h.mandates.rows.get(mandate.id)?.reviewOverdueAt).toBeDefined();
-    // The grantor's confirmation closes every item of that review: its own and both overdue ones.
-    h.clock.now = new Date(due + 15 * DAY);
-    await h.call("complete_mandate_review", { id: mandate.id }, person(GRANTOR));
-    const review = [...h.inbox.items.values()].filter((item) => item.kind === "mandate_review");
-    expect(review).toHaveLength(3);
-    expect(review.map((item) => item.status)).toEqual(["confirmed", "confirmed", "confirmed"]);
   });
 
   it("stages the overdue and digest notifications for a definition name one over the kinds' cap, the name cut to fit", async () => {

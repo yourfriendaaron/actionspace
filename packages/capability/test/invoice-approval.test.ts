@@ -395,7 +395,7 @@ const drainPrincipal = () => testContext({
  * table only when the billing unit commits; the drain runs with the capture
  * provider and the seeded kernel lookup, so no real address is reached.
  */
-function submissionHarness(options: { failAudit?: boolean; loseRace?: boolean; approverHasAddress?: boolean } = {}) {
+function submissionHarness(options: { failAudit?: boolean; loseRace?: boolean; approverHasAddress?: boolean; submitterName?: string } = {}) {
   let now = SUBMITTED_AT;
   const state = {
     invoice: { ...draft } as Invoice,
@@ -404,7 +404,7 @@ function submissionHarness(options: { failAudit?: boolean; loseRace?: boolean; a
     writes: 0,
   };
   const approvers = new Map([[APPROVER.id, APPROVER]]);
-  const names = new Map([["usr_alice", "Ada Lovelace"]]);
+  const names = new Map([["usr_alice", options.submitterName ?? "Ada Lovelace"]]);
   const store = createMemoryNotificationDrainStore();
   const recordTypes = new Map<string, string>();
   const provider = createCaptureMessageProvider();
@@ -524,6 +524,15 @@ describe("submit_invoice tells the approver (NTF-01 to NTF-11)", () => {
     expect(approvalRegistry.serialize().find((entry) => entry.name === "submit_invoice"))
       .toMatchObject({ notifies: ["billing.invoice_awaits_approval"] });
     expect(invoiceAwaitsApproval).toMatchObject({ channel: "email", data_class: "internal", required: false });
+  });
+
+  it.each([
+    ["longer than the notice's bound", `${"a".repeat(199)}\u{1F4C4} Lovelace`, "a".repeat(199)],
+    ["blank", "", "a colleague"],
+  ])("submits an invoice for a person whose recorded name is %s", async (_what, recorded, named) => {
+    const h = submissionHarness({ submitterName: recorded });
+    await expect(h.invoke(submitInvoice, submitInput, submitter(), meta)).resolves.toMatchObject({ invoice: { state: "submitted" } });
+    expect(h.store.rows[0]?.parameters).toEqual({ submitter_name: named });
   });
 
   it("commits the submission and its notification together, sending nothing on the request", async () => {

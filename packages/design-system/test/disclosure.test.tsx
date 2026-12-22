@@ -337,6 +337,12 @@ describe("sources — the pages the reason rests on", () => {
     );
   });
 
+  // Catches a title ending in a right-to-left override that runs on over the host: "moc.knab.example" read as "elpmaxe.bank.com".
+  it("isolates the host, so no control in a title reorders the address it opens", () => {
+    const html = disclosure({ sources: [{ title: "Acme rates \u202E", url: "https://moc.knab.example/" }] });
+    expect(html).toMatch(/<span[^>]* dir="ltr"[^>]*>moc\.knab\.example<\/span>/);
+  });
+
   it("refuses sources that are not a list, which would iterate a string", () => {
     for (const sources of ["https://example.com", { url: "https://example.com" }, 42]) {
       expect(() => disclosure({ sources: sources as never })).toThrow(DesignSystemRefusal);

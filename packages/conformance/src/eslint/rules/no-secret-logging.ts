@@ -5,7 +5,9 @@
  * A member expression is named by its last property, so `ctx.token.jti`
  * passes; a method call reads its receiver with it (`token.slice(0, 8)`), and
  * a function handed to a logging call is walked to its body
- * (`rows.map(r => r.token)`). Not caught: renamed secrets, values the logger
+ * (`rows.map(r => r.token)`). `no-secret-logging-optional` is the same reading
+ * of what sits inside an optional chain (`req?.headers`), under an id of its
+ * own (`WF-19a`). Not caught: renamed secrets, values the logger
  * fetches itself, variable computed keys. A redacting logger gets a justified
  * disable.
  */
@@ -27,14 +29,17 @@ const DEFAULT_SECRETS = [
   "privatekey", "signingkey",
 ];
 
+/** Which values a rule reports: those read plainly, or those inside an optional chain. */
+type Scope = "plain" | "optional";
+
 const normalize = (name: string): string => name.toLowerCase().replace(/[_-]/g, "");
 
-export default createRule<Options, MessageIds>({
-  name: "no-secret-logging",
+const secretLogging = (name: string, scope: Scope, description: string) => createRule<Options, MessageIds>({
+  name,
   meta: {
     type: "problem",
     docs: {
-      description: "No token, header, body, or credential passed to a logging call.",
+      description,
       enforces: ["SEC-05", "JWT-08"],
     },
     messages: {
@@ -87,14 +92,18 @@ export default createRule<Options, MessageIds>({
       return false;
     };
 
-    /** True when reported, so a subtree is not reported twice. */
+    /** Whether the walk is inside an optional chain. */
+    let optional = false;
+    const report = (node: TSESTree.Node, name: string): void => {
+      if (optional === (scope === "optional")) context.report({ node, messageId: "secretLogged", data: { name } });
+    };
+
+    /** True when the node names a secret, so a subtree is not reported twice. */
     const check = (node: TSESTree.Node): boolean => {
       const name = nameOf(node);
-      if (name !== undefined && secrets.has(normalize(name))) {
-        context.report({ node, messageId: "secretLogged", data: { name } });
-        return true;
-      }
-      return false;
+      if (name === undefined || !secrets.has(normalize(name))) return false;
+      report(node, name);
+      return true;
     };
 
     /** Member expressions are leaves, so `ctx.token.jti` (`AUD-06a`) is not read as `token`. */
@@ -105,6 +114,13 @@ export default createRule<Options, MessageIds>({
         case "MemberExpression":
           check(node);
           return;
+        case "ChainExpression": {
+          const outer = optional;
+          optional = true;
+          walk(node.expression);
+          optional = outer;
+          return;
+        }
         case "ObjectExpression":
           for (const property of node.properties) {
             if (property.type === "SpreadElement") {
@@ -117,7 +133,7 @@ export default createRule<Options, MessageIds>({
                 ? property.key.value
                 : undefined;
             if (key !== undefined && secrets.has(normalize(key))) {
-              context.report({ node: property, messageId: "secretLogged", data: { name: key } });
+              report(property, key);
               continue;
             }
             walk(property.value);
@@ -184,3 +200,11 @@ export default createRule<Options, MessageIds>({
     };
   },
 });
+
+export default secretLogging("no-secret-logging", "plain", "No token, header, body, or credential passed to a logging call.");
+
+export const optionalSecretLogging = secretLogging(
+  "no-secret-logging-optional",
+  "optional",
+  "No token, header, body, or credential read through an optional chain passed to a logging call.",
+);

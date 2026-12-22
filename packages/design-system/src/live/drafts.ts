@@ -314,8 +314,9 @@ export function createDraftRegistry(options: DraftRegistryOptions = {}): DraftRe
   const forms = new Map<string, RegisteredForm>();
   // A form element's clean baseline outlives its registration: React 19's
   // StrictMode detaches and re-attaches a ref, and a re-register that read the
-  // restored values afresh would count unsaved restored input as clean.
-  const baselines = new WeakMap<DraftForm, DraftEntry[]>();
+  // restored values afresh would count unsaved restored input as clean. It is
+  // one record's: the element shown for another id starts from what it holds.
+  const baselines = new WeakMap<DraftForm, { readonly formId: string; readonly entries: DraftEntry[] }>();
 
   const key = (formId: string): string => `${DRAFT_KEY_PREFIX}${formId}`;
 
@@ -364,8 +365,9 @@ export function createDraftRegistry(options: DraftRegistryOptions = {}): DraftRe
       }
       // The mounted values are the clean baseline, so input a restore writes
       // stays dirty until it is saved: a second reload snapshots it again.
-      const baseline = baselines.get(form) ?? readForm(form);
-      baselines.set(form, baseline);
+      const kept = baselines.get(form);
+      const baseline = kept?.formId === formId ? kept.entries : readForm(form);
+      baselines.set(form, { formId, entries: baseline });
       const saved = read(formId);
       if (saved !== undefined) {
         restoreForm(form, saved);
@@ -404,7 +406,7 @@ export function createDraftRegistry(options: DraftRegistryOptions = {}): DraftRe
       const registered = forms.get(formId);
       if (registered !== undefined) {
         registered.baseline = readForm(registered.form);
-        baselines.set(registered.form, registered.baseline);
+        baselines.set(registered.form, { formId, entries: registered.baseline });
       }
       forget(formId);
       options.onSaved?.();

@@ -11,10 +11,15 @@ import {
   createPgAuditOutboxReader,
   createPgBudgetLedger,
   createPgDomainHandles,
+  createPgEffectIntents,
   createPgIdempotencyStore,
+  createPgInteractions,
   createPgRateLimiter,
+  interactionsTable,
   pgHandleOf,
+  renderInteractionsMigration,
   RUNTIME_PG_TABLES,
+  splitOnSemicolons,
 } from "../../../runtime-pg/src/index.js";
 import type { Queryable } from "../../../runtime-pg/src/index.js";
 import type { IsolatedDatabase } from "../../../runtime-pg/src/test-support/index.js";
@@ -28,7 +33,7 @@ afterAll(async () => {
 });
 
 runtimePortContract("runtime-pg", async (now) => {
-  db = await createPooledDb(4);
+  db = await createPooledDb(4, ["CREATE SCHEMA crm", ...splitOnSemicolons(renderInteractionsMigration({ schema: "crm" }))]);
   const live = db;
   const client = async (): Promise<Queryable> => live.client;
   const tables = RUNTIME_PG_TABLES;
@@ -39,5 +44,7 @@ runtimePortContract("runtime-pg", async (now) => {
     handles: createPgDomainHandles({ connect: () => live.connect() }),
     outbox: createPgAuditOutbox({ client, handleOf: pgHandleOf, table: tables.audit_outbox, now }),
     drain: createPgAuditOutboxReader({ client, table: tables.audit_outbox, now }),
+    effects: createPgEffectIntents({ client, handleOf: pgHandleOf, now }),
+    interactions: createPgInteractions({ handleOf: pgHandleOf, table: interactionsTable("crm") }),
   };
 });

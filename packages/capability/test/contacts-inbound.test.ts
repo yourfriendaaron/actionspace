@@ -11,7 +11,11 @@
  */
 import { describe, expect, it } from "vitest";
 import {
+  Conflict,
+  Forbidden,
   INBOUND_SCOPE,
+  InvalidInput,
+  Locked,
   RECORD_INBOUND_DELIVERY,
   contactMessageEffect,
   contactsCoordinatorSub,
@@ -57,6 +61,8 @@ interface InboundWorld {
   routes: Map<string, ContactTaskRoute>;
   /** Makes the trigger port throw, as a database failure mid-request would. */
   failTriggers: { on: boolean };
+  /** Freezes every capability the world invokes. */
+  frozen: { on: boolean };
   parsed: { count: number };
   post(request: InboundRequest, source?: string): Promise<WebhookAnswer>;
 }
@@ -88,6 +94,7 @@ function inboundWorld(options: { mode?: "timestamp" | "no_timestamp" } = {}): In
   const triggers: RecordedTrigger[] = [];
   const routes = new Map<string, ContactTaskRoute>();
   const failTriggers = { on: false };
+  const frozen = { on: false };
   const port: ContactMessageTriggers = {
     async trigger({ provider: name, contact_id, message_ref, db }) {
       calls.push("trigger");
@@ -131,7 +138,7 @@ function inboundWorld(options: { mode?: "timestamp" | "no_timestamp" } = {}): In
       },
     ),
   );
-  const invoke = createInvoker({ ...world.ports, effects }, { registry: world.registry });
+  const invoke = createInvoker({ ...world.ports, freeze: { isFrozen: async () => frozen.on }, effects }, { registry: world.registry });
   const service = testContext({ principal: { sub: SERVICE, type: "service" }, acting_for: { sub: SERVICE, type: "service" }, roles: [], scopes: [`${APP}:${INBOUND_SCOPE}`] });
   const route = createWebhookRoute({
     providers: [counted],
@@ -148,6 +155,7 @@ function inboundWorld(options: { mode?: "timestamp" | "no_timestamp" } = {}): In
     triggers,
     routes,
     failTriggers,
+    frozen,
     parsed,
     post: (request, source = SOURCE) =>
       route({ provider: provider.name, headers: request.headers, body: request.body, source, correlation_id: `cor_whk_${String(calls.length)}` }),
@@ -315,6 +323,44 @@ describe("recorded once (CONN-20b, CNT-08)", () => {
   });
 });
 
+describe("a recording refused for a while (CNT-08)", () => {
+  it("answers a delivery refused while recording is frozen as a server failure, and records the vendor's retry once", async () => {
+    const w = inboundWorld();
+    const signed = await w.provider.inboundMessage({ from: STRANGER, channel: "sms", text: "no heating" });
+    w.frozen.on = true;
+    expect((await w.post(signed)).status).toBe(500);
+    expect(inboundRows(w)).toEqual([]);
+    w.frozen.on = false;
+    // Past the freeze cache's time to live (`AUTHZ-08`).
+    w.world.clock.now = new Date(w.world.clock.now.getTime() + 6_000);
+    expect((await w.post(signed)).status).toBe(200);
+    expect((await w.post(signed)).status).toBe(200);
+    expect(inboundRows(w)).toHaveLength(1);
+  });
+
+  it.each([
+    ["a frozen capability", new Locked(), 500],
+    ["its key held by a running request", new Conflict("idempotency_in_flight", "held"), 500],
+    ["its key reused for another payload", new Conflict("idempotency_key_reused", "used"), 400],
+    ["input the capability refuses", new InvalidInput([]), 400],
+    ["a principal with no grant", new Forbidden("missing_scope"), 400],
+  ])("answers a delivery refused for %s with what a retry can change", async (_name, refusal, status) => {
+    const w = inboundWorld();
+    const route = createWebhookRoute({
+      providers: [w.provider],
+      public_origin: ORIGIN,
+      record: async () => {
+        throw refusal;
+      },
+      limiter: createMemoryRateLimiter({ now: () => w.world.clock.now }),
+      logger: w.world.logger,
+      now: () => w.world.clock.now,
+    });
+    const signed = await w.provider.inboundMessage({ from: STRANGER, channel: "sms", text: "STOP" });
+    expect((await route({ provider: w.provider.name, headers: signed.headers, body: signed.body, source: SOURCE, correlation_id: "cor_refused" })).status).toBe(status);
+  });
+});
+
 describe("opt-out keywords (CNT-05)", () => {
   it("records opted_out before the inbound row or trigger exists, for every purpose on that channel", async () => {
     const w = inboundWorld();
@@ -372,6 +418,19 @@ describe("opt-out keywords (CNT-05)", () => {
   });
 });
 
+describe("an email sender in another letter case (CNT-05, CNT-08)", () => {
+  it("is the contact the address was recorded for, and an opt-out reaches every such contact", async () => {
+    const w = inboundWorld();
+    const first = await w.world.tenant({ addresses: { email: "Tenant@Example.test" } });
+    const second = await w.world.tenant({ addresses: { email: "tenant@example.test" } });
+    await w.post(await w.provider.optOut({ from: "TENANT@example.test", channel: "email" }));
+    for (const contact_id of [first, second]) {
+      expect(w.world.memory.state.consent.filter((row) => row.contact_id === contact_id && row.channel === "email").at(-1)?.state).toBe("opted_out");
+    }
+    expect(w.world.memory.state.unmatched.size).toBe(0);
+  });
+});
+
 describe("inbound messages (CNT-08)", () => {
   it("turns an unknown sender into an unmatched_inbound row and an inbox item for contacts.coordinator_sub, and sends no reply", async () => {
     const w = inboundWorld();
@@ -389,6 +448,13 @@ describe("inbound messages (CNT-08)", () => {
     expect(w.triggers).toEqual([]);
     expect(w.world.provider.sends).toEqual([]);
     expect(w.world.memory.state.messages.size).toBe(0);
+  });
+
+  it("keeps an inbound's text as PostgreSQL does, with U+0000 replaced", async () => {
+    const w = inboundWorld();
+    await routedTenant(w);
+    expect((await w.post(await w.provider.inboundMessage({ from: STRANGER, channel: "sms", text: "who\u0000 is this?" }))).status).toBe(200);
+    expect([...w.world.memory.state.unmatched.values()].map((row) => row.body)).toEqual(["who\ufffd is this?"]);
   });
 
   it("starts or resumes a recorded sender's subscribed task once, as a contact_message trigger, with the body only on its row", async () => {

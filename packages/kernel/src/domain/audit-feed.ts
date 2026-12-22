@@ -249,7 +249,7 @@ export interface BackgroundCounts {
   jobs: { app: string; action: string; total: number; failed: number }[];
 }
 
-/** One UTC day's service-principal records per app and action. */
+/** One UTC day's service and cloud-agent records per app and action. */
 export async function readBackgroundCounts(store: FeedStore, day: string): Promise<BackgroundCounts> {
   const from = new Date(`${day}T00:00:00.000Z`);
   const to = new Date(from.getTime() + 24 * 60 * 60 * 1000);

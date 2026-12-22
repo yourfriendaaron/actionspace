@@ -27,6 +27,7 @@ import {
   type CalendarRange,
   type CalendarRangeChange,
 } from "../src/calendar/index.js";
+import { endSession } from "../src/live/index.js";
 import { DesignSystemRefusal } from "../src/refusals.js";
 import { waitForRender } from "./support/wait-for-render.js";
 
@@ -44,10 +45,11 @@ const EMPTY = { of: "meetings", firstStep: "Add a meeting to see it here." };
 let container: Element;
 let root: Root | undefined;
 
-function calendar(props: Partial<CalendarProps> = {}): ReactNode {
+/** `now: undefined` reads as none passed: the calendar keeps its own clock. */
+function calendar(props: { [Name in keyof CalendarProps]?: CalendarProps[Name] | undefined } = {}): ReactNode {
   return (
     <AnnouncerProvider>
-      <Calendar label="Team calendar" events={[]} empty={EMPTY} timeZone="America/New_York" now={NOW} {...props} />
+      <Calendar label="Team calendar" events={[]} empty={EMPTY} timeZone="America/New_York" now={NOW} {...(props as Partial<CalendarProps>)} />
     </AnnouncerProvider>
   );
 }
@@ -388,6 +390,45 @@ describe("Calendar states and views", () => {
     }).toThrow(DesignSystemRefusal);
   });
 
+  // Catches a calendar left open that keeps calling yesterday today, sends Today back to it, or moves the dates under the reader.
+  it("turns to the new day at the team's midnight: Today, its mark and the shaded days", () => {
+    vi.useFakeTimers();
+    try {
+      // 23:58 on Monday 30 November in New York.
+      vi.setSystemTime(new Date("2026-12-01T04:58:00Z"));
+      render(calendar({ now: undefined, shadePast: true }));
+      const said = (day: string) => cell(day)?.querySelector("button")?.getAttribute("aria-label");
+      expect(said("2026-11-30")).toBe("Monday, November 30, 2026, no events, today");
+      act(() => {
+        vi.advanceTimersByTime(3 * 60_000);
+      });
+      expect(title()).toBe("November 2026");
+      expect(said("2026-11-30")).toBe("Monday, November 30, 2026, no events");
+      expect(said("2026-12-01")).toBe("Tuesday, December 1, 2026, no events, today");
+      expect(cell("2026-11-30")?.classList.contains("as-ds-calendar__day--past")).toBe(true);
+      act(() => {
+        button("Today")?.click();
+      });
+      expect(title()).toBe("December 2026");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  // Catches a grid drawn on a move that takes its now from the instant the calendar opened: its now line goes back to that hour.
+  it("reads the clock again on each move", () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-11-20T04:59:50Z") });
+    try {
+      render(calendar({ now: undefined }));
+      vi.setSystemTime(new Date("2026-11-20T05:00:10Z"));
+      key("]");
+      key("[");
+      expect(cell("2026-11-20")?.querySelector("button")?.getAttribute("aria-label")).toBe("Friday, November 20, 2026, no events, today");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   // Catches past days drawn like the days to come when the app asked for them shaded, or shaded when it did not.
   it("tints the days before today only when shadePast is asked", () => {
     render(calendar({ shadePast: true }));
@@ -528,6 +569,28 @@ describe("Calendar states and views", () => {
       container.querySelector(".as-ds-calendar")?.dispatchEvent(new page.KeyboardEvent("keydown", { key: "[", bubbles: true }));
     });
     expect(places.at(-1)).toEqual({ view: "month", date: "2026-10-19" });
+  });
+
+  // Catches a held ] queueing every month it passes, read long after the key came up.
+  it("says only the month a held ] stopped at", async () => {
+    render(calendar({}));
+    const heard: string[] = [];
+    const region = container.querySelector('[data-cf="announcer"]');
+    const watch = new page.MutationObserver(() => heard.push(region?.textContent ?? ""));
+    watch.observe(region as never, { childList: true, characterData: true, subtree: true });
+    const key = (type: string, repeat = false): void => {
+      act(() => {
+        container.querySelector(".as-ds-calendar")?.dispatchEvent(new page.KeyboardEvent(type, { key: "]", repeat, bubbles: true }));
+      });
+    };
+    for (let step = 0; step < 3; step += 1) key("keydown", true);
+    expect(title()).toBe("February 2027");
+    key("keyup");
+    await waitForRender(() => {
+      expect(announced()).toBe("February 2027.");
+    });
+    watch.disconnect();
+    expect(heard.filter((each) => each !== "")).toEqual(["February 2027."]);
   });
 
   it("refuses a style or className, and refuses to render outside the app's announcer", () => {
@@ -893,6 +956,54 @@ describe("Calendar event faces", () => {
     expect(off?.textContent).toBe("Offsite, Wednesday, November 18, all day");
   });
 
+  // Catches an event that says it is a button and does nothing when pressed, and one whose hint only a pointer can then reach.
+  it("draws an event nothing answers as a note, its hint still shown on keyboard focus, and as a button once the app listens", () => {
+    const events: CalendarEvent[] = [
+      { id: "review", title: "Design review", hint: "Bring the mockups", start: "2026-11-18T14:00:00Z", end: "2026-11-18T15:00:00Z" },
+      { id: "plan", title: "Plan", href: "/plans/1", start: "2026-11-19T14:00:00Z", end: "2026-11-19T15:00:00Z" },
+    ];
+    render(calendar({ events }));
+    expect(container.querySelector('.as-ds-calendar__grid [data-event-id="review"][role="button"]')).toBeNull();
+    expect(container.querySelector('.as-ds-calendar__grid a[href="/plans/1"]')).not.toBeNull();
+    const note = container.querySelector('.as-ds-calendar__grid [role="note"][tabindex="0"]') as Control | null;
+    expect(note?.textContent).toContain("Design review");
+    act(() => {
+      note?.focus();
+    });
+    expect(container.querySelector(".as-ds-calendar__hint")?.textContent).toBe("Bring the mockups");
+    act(() => {
+      root?.render(calendar({ events, onEventSelect: () => undefined }));
+    });
+    expect(container.querySelector('.as-ds-calendar__grid [data-event-id="review"][role="button"]')).not.toBeNull();
+    expect(container.querySelector('.as-ds-calendar__grid [role="note"]')).toBeNull();
+  });
+
+  // Catches a hint only moving the pointer can put away, and one that goes as the pointer reaches it to read or scroll (WCAG 1.4.13).
+  it("puts a hovered hint away on Escape wherever focus is, and keeps it under the pointer and as it scrolls", () => {
+    render(calendar({ events: [{ id: "review", title: "Design review", hint: "Bring the mockups", start: "2026-11-18T14:00:00Z", end: "2026-11-18T15:00:00Z" }] }));
+    const hint = () => container.querySelector(".as-ds-calendar__hint");
+    const over = (on: ReturnType<typeof container.querySelector>): void => {
+      act(() => {
+        on?.dispatchEvent(new page.PointerEvent("pointerover", { bubbles: true }));
+      });
+    };
+    const review = container.querySelector('.as-ds-calendar__grid [data-event-id="review"]');
+    over(review);
+    over(hint());
+    expect(hint()?.textContent).toBe("Bring the mockups");
+    act(() => {
+      hint()?.closest(".cds--popover-content")?.dispatchEvent(new page.Event("scroll"));
+    });
+    expect(hint()).not.toBeNull();
+    act(() => {
+      document.body.dispatchEvent(new page.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    });
+    expect(hint()).toBeNull();
+    over(review);
+    over(container.querySelector(".as-ds-calendar__title"));
+    expect(hint()).toBeNull();
+  });
+
   // Catches a hint left to the browser's own title tooltip, which waits before it shows and never shows on keyboard focus: the calendar shows it at once, on hover and on focus, and leaves no native title behind.
   it("shows an event's hint at once on hover and on focus, and leaves no native title", () => {
     render(
@@ -946,6 +1057,38 @@ describe("Calendar event faces", () => {
     expect(pieces("shift")).toEqual(["6:00 PM", "From Nov 21"]);
   });
 
+  // Catches an event's days cut off at a year: a lease in its third year gone from its day's count and list, with an end it does not have in its name.
+  it("draws, counts, lists and names an event of years on every day it is on, and to the day it ends", () => {
+    render(calendar({ events: [{ id: "lease", title: "Lease", start: "2024-01-01", end: "2027-07-01", allDay: true }] }));
+    expect(cell("2026-11-18")?.querySelector("button")?.getAttribute("aria-label")).toBe("Wednesday, November 18, 2026, 1 event");
+    expect(container.querySelector(".as-ds-calendar__day-list")?.textContent).toContain("Lease");
+    expect(container.querySelector(".as-ds-calendar__empty")).toBeNull();
+    const piece = container.querySelector('.as-ds-calendar__grid [data-event-id="lease"]');
+    expect(piece?.textContent).toContain("Monday, January 1, 2024 to Wednesday, June 30, 2027, all day");
+    expect(piece?.querySelector(".as-ds-calendar__event-time")?.textContent).toBe("From Jan 1, 2024");
+  });
+
+  // Catches the calendar walking every day of an event: one of a hundred years would cost 36,500 days on each render.
+  it("spends no more on an event of a hundred years than on one of the days drawn", () => {
+    const daysWritten = (start: string, end: string): number => {
+      const written = vi.spyOn(Date.prototype, "toISOString");
+      try {
+        renderToString(calendar({ events: [{ id: "long", title: "Long", start, end, allDay: true }] }));
+        return written.mock.calls.length;
+      } finally {
+        written.mockRestore();
+      }
+    };
+    expect(daysWritten("1980-01-01", "2080-01-01")).toBe(daysWritten("2026-10-01", "2027-02-01"));
+  });
+
+  // Catches an event that ends at midnight counted on the day it does not reach.
+  it("leaves an event that ends at midnight off the next day", () => {
+    render(calendar({ events: [{ id: "late", title: "Late shift", start: "2026-11-18T23:00:00Z", end: "2026-11-19T05:00:00Z" }] }));
+    expect(cell("2026-11-18")?.querySelector("button")?.getAttribute("aria-label")).toBe("Wednesday, November 18, 2026, 1 event");
+    expect(cell("2026-11-19")?.querySelector("button")?.getAttribute("aria-label")).toBe("Thursday, November 19, 2026, no events, today");
+  });
+
   // Catches a colour outside Carbon's tag palette reaching the grid, a colour the grid never draws, and a layer colour refused only once its chunk loads, far from the render that passed it.
   it("draws an event in its tag colour and refuses an event or layer colour outside the palette on the first render", () => {
     render(calendar({ events: [{ id: "teal", title: "Teal", start: "2026-11-18T14:00:00Z", end: "2026-11-18T15:00:00Z", color: "teal" }] }));
@@ -973,6 +1116,47 @@ describe("Calendar event faces", () => {
     expect(cell("2026-11-18")?.textContent).toContain("(No title)");
     expect(container.textContent).not.toContain("Broken");
     expect(container.textContent).not.toContain("Garbled");
+  });
+
+  // Catches one event that ends before it starts taking the whole screen down, or left off with nobody told.
+  it("leaves off a timed event that ends before it starts, draws the rest, and reports it once", () => {
+    const reported = vi.fn();
+    vi.stubGlobal("reportError", reported);
+    const events: CalendarEvent[] = [
+      { id: "backwards", title: "Backwards", start: "2026-11-18T16:00:00Z", end: "2026-11-18T15:00:00Z" },
+      { id: "endless", title: "Endless", start: "2026-11-18T16:00:00Z", end: "" },
+      { id: "instant", title: "Reminder", start: "2026-11-18T16:00:00Z", end: "2026-11-18T16:00:00Z" },
+    ];
+    render(calendar({ view: "week", events }));
+    act(() => {
+      root?.render(calendar({ view: "week", events: [...events] }));
+    });
+    expect(container.textContent).toContain("Reminder");
+    expect(container.textContent).not.toContain("Backwards");
+    expect(reported.mock.calls.map(([error]) => (error as Error).message)).toEqual([
+      'Calendar: event "backwards" ends before it starts, so it is not drawn.',
+      'Calendar: event "endless" has no start or end that reads as a date, so it is not drawn.',
+    ]);
+  });
+
+  // Catches the ended session's events drawn from the calendar's own held copy while the next person's are still on their way.
+  it("lets go of the events it holds as the session ends, before and after the app does", () => {
+    const events: CalendarEvent[] = [{ id: "review", title: "Payroll review", start: "2026-11-18T14:00:00Z", end: "2026-11-18T15:00:00Z" }];
+    render(calendar({ events }));
+    act(() => {
+      root?.render(calendar({ events: [], loading: true }));
+    });
+    expect(container.textContent, "held through a refetch").toContain("Payroll review");
+    act(() => {
+      root?.render(calendar({ events }));
+    });
+    act(() => {
+      endSession();
+    });
+    act(() => {
+      root?.render(calendar({ events: [], loading: true }));
+    });
+    expect(container.textContent).not.toContain("Payroll review");
   });
 
   // Catches an early, late or overnight event drawn out of sight, and an event on a day not shown stretching the grid.

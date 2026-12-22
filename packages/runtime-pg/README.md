@@ -75,9 +75,9 @@ table without blocking writes:
 CREATE INDEX CONCURRENTLY IF NOT EXISTS orders_customer_id_idx ON sales.orders (customer_id);
 ```
 
-- It is split on semicolons and each statement is sent as its own command, so
-  no statement in it may contain a semicolon of its own (a function body or a
-  string literal).
+- It is split on semicolons and each statement is sent as its own command. A
+  semicolon inside a literal, a dollar-quoted body or a comment cuts nothing;
+  one inside a `BEGIN ATOMIC` body does, so that body goes in an ordinary file.
 - Each statement commits on its own; the ledger row is written only after the
   last one succeeds. A failure leaves the statements before it applied and the
   ledger unchanged, and the next run starts the file again from the top, so

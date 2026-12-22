@@ -135,6 +135,17 @@ describe("layers", () => {
     expect(rendered.frame().events).toHaveLength(5);
   });
 
+  // Catches Show all dropping an id the app keeps hidden for a layer it does not list.
+  it("shows every listed layer from Show all and leaves the app's other hidden ids alone", () => {
+    const onHiddenLayersChange = vi.fn();
+    const hiddenLayers = ["archived", ...LAYERS.map((layer) => layer.id)];
+    rendered = renderFeature(layers, { context: withProps({ layers: LAYERS, hiddenLayers, onHiddenLayersChange }), frame: baseFrame(EVENTS) });
+    act(() => {
+      ([...(rendered?.container.querySelectorAll("button") ?? [])].find((each) => each.textContent === "Show all") as Control | undefined)?.click();
+    });
+    expect(onHiddenLayersChange.mock.calls).toEqual([[["archived"]]]);
+  });
+
   // Catches an empty list that draws an empty legend, and a frame rebuilt on a render that changed nothing.
   it("draws no panel for layers: [] and keeps the frame's identity while nothing changes", () => {
     const frame = baseFrame(EVENTS);

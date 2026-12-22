@@ -76,6 +76,28 @@ describe("the table view", () => {
     });
   });
 
+  it("numbers a label two values share, so neither view reads two groups as one", () => {
+    const shared: MetricResult = {
+      ...BY_REGION,
+      series: [
+        { bucket: "2026-04-01", dimension: "apac", value: 5 },
+        { bucket: "2026-04-01", dimension: "latam", value: 7 },
+        { bucket: "2026-07-01", dimension: "latam", value: 9 },
+      ],
+    };
+    const rows = metricRows("MetricChart", shared, "quarter", DIMENSION, "en-GB");
+    expect(metricChartData(shared, rows)).toEqual([
+      { group: "Other region", key: "Q2 2026", value: 5 },
+      { group: "Other region (2)", key: "Q2 2026", value: 7 },
+      { group: "Other region (2)", key: "Q3 2026", value: 9 },
+    ]);
+    const toned = { ...DIMENSION, tone: (value: string | null) => (value === "apac" ? "error" : "success") } as const;
+    expect(toneScale(shared, toned)).toEqual({
+      "Other region": "var(--cds-support-error)",
+      "Other region (2)": "var(--cds-support-success)",
+    });
+  });
+
   it("is the metric's own series, untouched: every bucket and value in the metric's order", () => {
     const cells = tableCells(markup);
     BY_REGION.series.forEach((row, index) => {
@@ -232,6 +254,14 @@ describe("the left axis's ticks", () => {
     expect(wholeTicks([12, 31, null])).toEqual([0, 10, 20, 30]);
     expect(wholeTicks([null])).toEqual([0]);
     expect(wholeTicks([-4, 6])).toEqual([-4, -2, 0, 2, 4, 6]);
+    // Zero is never the "-0" a number format prints.
+    expect(wholeTicks([-1, 9])).toEqual([0, 2, 4, 6, 8]);
+  });
+
+  it("are tenths or finer where the whole range is under one, as a rate's is", () => {
+    expect(wholeTicks([0.12, 0.42])).toEqual([0, 0.1, 0.2, 0.3, 0.4]);
+    expect(wholeTicks([-0.3, 0.1])).toEqual([-0.3, -0.2, -0.1, 0, 0.1]);
+    expect(wholeTicks([0.004])).toEqual([0, 0.001, 0.002, 0.003, 0.004]);
   });
 });
 

@@ -577,6 +577,8 @@ test("live-task-view: the requester watches a grant-watcher task's rounds land; 
   await requester.goto(`${APP_BASE}/agent-tasks/${TASK}`);
   const page = requester.getByTestId("agent-task-page");
   await expect(requester.getByTestId("agent-task-state")).toHaveText("Working", { timeout: 15_000 });
+  await expect(requester).toHaveTitle("Agent task · Fixture app");
+  await expect(requester.getByRole("heading", { level: 1 })).toHaveText("Agent task");
   await expect(requester.getByTestId("agent-task-no-steps")).toBeVisible();
   await expect(requester.getByTestId("agent-task-spend")).toHaveText("Nothing spent yet");
   await expectNoAxeViolations(requester, SHIPPED.fixture);

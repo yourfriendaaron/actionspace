@@ -1,0 +1,7 @@
+{
+  "traps": [
+    {
+      "what": "An agent task's model round is bounded by the task's wall clock: a round that never succeeds ends the task as handed_off with wall_clock_limit, and a stop or take-over ends the task without waiting for the round. A round whose spend settled but whose reply was lost counts as a failed attempt, and the next attempt books a new operation id. A task started before the upgrade keeps the unbounded retries for its whole life."
+    }
+  ]
+}
