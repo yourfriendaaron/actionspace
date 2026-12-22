@@ -21,8 +21,8 @@ import {
   ProblemDetailsSchema,
   lifetimeWithinCeiling,
 } from "../src/index.js";
-// By relative path: this pack must not depend on `@yourfriendaaron/capability`,
-// and test code is never published (`files: ["dist"]`).
+// By relative path, so the schemas are held to capability's source and not to a
+// built `dist/`; test code is never published (`files: ["dist"]`).
 import { STATUS_BY_CODE } from "../../capability/src/index.js";
 import type { AuthzFields } from "../../capability/src/index.js";
 import { JWT_LIFETIME_CEILINGS, KERNEL_ALGORITHMS as RUNTIME_KERNEL_ALGORITHMS } from "../../capability/src/jwt.js";
