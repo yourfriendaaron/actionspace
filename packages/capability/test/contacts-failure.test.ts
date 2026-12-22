@@ -403,6 +403,36 @@ describe("receipts and the receipt window (CNT-06a)", () => {
     expect(await run()).toMatchObject({ inbox_posted: 0 });
   });
 
+  it("asks for the status of a message whose receipt came before its send was recorded, and posts the undelivered one when its window closes", async () => {
+    const world = contactsWorld();
+    const { run } = drainOf(world);
+    const contact_id = await world.tenant();
+    await world.stage(contact_id);
+    await world.stage(contact_id, { channel: "email" });
+    const [lost, arrived] = [...world.memory.state.messages.values()];
+    // The receipt reached the app first, so no row held its message id and it changed nothing; the vendor sends it once.
+    world.provider.setStatus(lost!.provider_message_id!, "undelivered");
+    world.provider.setStatus(arrived!.provider_message_id!, "delivered");
+    advance(world, DAY + MINUTE);
+    expect(await run()).toMatchObject({ unconfirmed: 0, inbox_posted: 1 });
+    expect(rowOf(world, lost!.id).delivery_outcome).toBe("undelivered");
+    expect(rowOf(world, arrived!.id).delivery_outcome).toBe("delivered");
+    expect(missedItems(world).map((item) => item.ref_id)).toEqual([lost!.id]);
+    expect(await run()).toMatchObject({ inbox_posted: 0 });
+  });
+
+  it("ends a sent message with no receipt unconfirmed when the provider cannot say", async () => {
+    const world = contactsWorld();
+    const { run } = drainOf(world, {
+      provider: { name: world.provider.name, status: async () => Promise.reject(new Error("the vendor is down")) },
+    });
+    await world.stage(await world.tenant());
+    const [quiet] = [...world.memory.state.messages.values()];
+    advance(world, DAY + MINUTE);
+    expect(await run()).toMatchObject({ unconfirmed: 1, inbox_posted: 0 });
+    expect(rowOf(world, quiet!.id).delivery_outcome).toBe("unconfirmed");
+  });
+
   it("ends a sent message with no receipt unconfirmed once 24 hours pass, with no item, and a later delivered receipt still sets delivered", async () => {
     const world = contactsWorld();
     const { run } = drainOf(world);
