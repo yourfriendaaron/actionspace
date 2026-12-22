@@ -305,6 +305,16 @@ describe("delivery (NTF-08)", () => {
     expectNoContent(h.logger);
   });
 
+  it("takes due rows in turns by the person each was staged for, so one person's backlog holds no one else's (ARCH-22k)", async () => {
+    const h = harness({ batch: 4 }, { usr_bob: ADDRESS, usr_carol: "carol@example.test" });
+    const backlog = Array.from({ length: 6 }, () => h.stage({ origin_sub: "usr_ada" }));
+    h.advance(1000);
+    const other = h.stage({ origin_sub: "usr_bea", recipient_sub: "usr_carol" });
+    expect(await h.run()).toMatchObject({ sent: 4 });
+    expect(h.store.row(other).status).toBe("sent");
+    expect(backlog.map((id) => h.store.row(id).status)).toEqual(["sent", "sent", "sent", "pending", "pending", "pending"]);
+  });
+
   it("resolves addresses in batches of at most the lookup's limit", async () => {
     const recipients = Object.fromEntries(Array.from({ length: 150 }, (_, i) => [`usr_${String(i)}`, `p${String(i)}@example.test`]));
     const h = harness({ batch: 200 }, recipients);

@@ -520,9 +520,10 @@ export interface MemoryNotificationRow {
   next_attempt_at: Date;
   outcome_at: Date | null;
   refusal_status: number | null;
-  /** `NTF-08b`: an agent invocation's staging: its envelope, the agent and the person it acted for. */
+  /** `NTF-08b`: an agent invocation's staging: its envelope and the agent. */
   envelope_id?: string;
   principal_sub?: string;
+  /** The person the staging acted for. */
   origin_sub?: string;
 }
 
@@ -535,6 +536,8 @@ export interface MemoryStaging {
   readonly idempotency_key: string;
   readonly staged_at: Date;
   readonly correlation_id?: string;
+  /** The person the staging acted for, whose turn the row is claimed in (`ARCH-22k`); the recipient where a test names none. */
+  readonly origin_sub?: string;
   /** `NTF-08b`: staged by an agent invocation under this envelope, by `principal_sub` for `origin_sub`. */
   readonly agent?: { readonly envelope_id: string; readonly principal_sub: string; readonly origin_sub: string };
 }
@@ -589,6 +592,7 @@ export function createMemoryNotificationDrainStore(): MemoryNotificationDrainSto
         next_attempt_at: staging.staged_at,
         outcome_at: null,
         refusal_status: null,
+        ...(staging.origin_sub === undefined ? {} : { origin_sub: staging.origin_sub }),
         ...(staging.agent === undefined ? {} : { ...staging.agent }),
       });
       return id;
@@ -602,10 +606,19 @@ export function createMemoryNotificationDrainStore(): MemoryNotificationDrainSto
       Object.assign(row, { status: "pending", refusal_status: null, next_attempt_at: now, retry_from: now });
     },
     claimDue(now, lease_until, limit) {
+      const turns = new Map<string, number>();
       const due = rows
         .filter((row) => owed(row) && row.next_attempt_at.getTime() <= now.getTime())
         .sort((a, b) => a.next_attempt_at.getTime() - b.next_attempt_at.getTime() || Number(a.id) - Number(b.id))
-        .slice(0, limit);
+        // `ARCH-22k`: in turns by the person each row was staged for, oldest first within each.
+        .map((row) => {
+          const turn = turns.get(row.origin_sub ?? row.recipient_sub) ?? 0;
+          turns.set(row.origin_sub ?? row.recipient_sub, turn + 1);
+          return { row, turn };
+        })
+        .sort((a, b) => a.turn - b.turn)
+        .slice(0, limit)
+        .map(({ row }) => row);
       for (const row of due) row.next_attempt_at = lease_until;
       return Promise.resolve(
         due.map((row) => ({
