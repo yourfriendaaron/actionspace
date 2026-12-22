@@ -189,6 +189,33 @@ describe("the invoices list", () => {
   });
 });
 
+describe("the invoices list, read again", () => {
+  // Every change read reports the list changed, so the live layer reads it again behind what is shown.
+  beforeEach(() => {
+    routes["GET /v1/changes"] = () => json(200, { cursor: "7", changed: ["billing.invoice"] });
+    routes["GET /v1/invoices"] = () => json(200, { items: [invoice("PO-A", 1234, "USD")] });
+  });
+
+  it("keeps the invoices when the app is briefly down", async () => {
+    await open("/");
+    routes["GET /v1/invoices"] = () => json(503, {});
+    await pass(60_000);
+    expect(text("invoices")).toContain("PO-A");
+  });
+
+  it.each([403, 404])("takes the invoices off the screen when the app answers %i, and keeps them off while it is down", async (status) => {
+    await open("/");
+    expect(text("invoices")).toContain("PO-A");
+    routes["GET /v1/invoices"] = () => json(status, {});
+    await pass(60_000);
+    expect(text("invoices")).toBe("");
+    expect(text("invoices-error")).toBe("The invoices could not be read.");
+    routes["GET /v1/invoices"] = () => json(503, {});
+    await pass(60_000);
+    expect(text("invoices")).toBe("");
+  });
+});
+
 describe("the wall display", () => {
   const enrolled = () => json(200, { state: "enrolled", scopes: ["invoices:read"] });
 
