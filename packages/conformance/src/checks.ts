@@ -42,6 +42,7 @@ import { compatibilityLevelCheck } from "./registry-delta/breaking.js";
 import { auditRegistryDeltaCheck } from "./registry-delta/report.js";
 import { repositoryCheck } from "./repository-shape.js";
 import { roleSplitCheck } from "./role-split.js";
+import { roleSplitReachCheck } from "./role-split-reach.js";
 import { screenshotRendererCheck } from "./screenshot-renderer.js";
 import { rowLevelSecurityCheck } from "./row-level-security.js";
 import { searchDeclarationsCheck } from "./search-declarations.js";
@@ -213,6 +214,7 @@ export const CHECKS: readonly Check<RepositoryAppOptions, RepositoryOptions>[] =
   searchDeclarationsCheck,
   migrationsCheck,
   roleSplitCheck,
+  roleSplitReachCheck,
   grantSufficiencyCheck,
   rowLevelSecurityCheck,
   localOnlyScriptsCheck,

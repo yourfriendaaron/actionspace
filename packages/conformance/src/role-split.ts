@@ -133,6 +133,10 @@
  * revokes, changes an owner, a policy or row-level security, creates a
  * materialized view, or names `SUPERUSER` or `BYPASSRLS`.
  *
+ * Left to `checkRoleSplitReach`: `REPLICATION`, the server file and program
+ * roles, `WITH GRANT OPTION`, `session_replication_role`, a second domain
+ * reached by `SET ROLE` alone, and an audit table renamed or inherited from.
+ *
  * Not seen: a `SECURITY DEFINER` function or a view that writes for its
  * caller, a view outside the search schema that selects from a search table, a role renamed after its grant, a search path a role or a database sets,
  * `REASSIGN OWNED BY`, what a `CREATEROLE` role grants itself, a table whose
@@ -292,6 +296,45 @@ export interface RoleSplitVerdict {
 }
 
 
+/** Every table the files create, alter or grant on. */
+const tablesOf = (model: SqlModel): Set<string> => new Set([...model.tables.keys(), ...[...model.tableGrants.values()].flatMap((held) => [...held.keys()])]);
+
+/** A table key `named` lists, whole or by its name, or whose name says it is an audit table. */
+export const isAuditName = (key: string, named: readonly string[]): boolean => named.includes(key) || named.includes(nameOf(key)) || AUDIT_TABLES.includes(nameOf(key));
+
+/** The audit tables: those `named`, those whose name says so, and every partition of one. */
+export function auditTablesOf(model: SqlModel, named: readonly string[]): Set<string> {
+  const audit = new Set([...tablesOf(model)].filter((key) => isAuditName(key, named)));
+  for (let grown = true; grown; ) {
+    grown = false;
+    for (const [key, table] of model.tables) {
+      if (table.partitionOf !== undefined && audit.has(table.partitionOf) && !audit.has(key)) {
+        audit.add(key);
+        grown = true;
+      }
+    }
+  }
+  return audit;
+}
+
+/** The registry domains' schemas, runtime-pg's control tables and the schemas that hold nothing else. */
+export function schemasOf(
+  model: SqlModel,
+  input: Pick<RoleSplitInput, "domains" | "controlSchemas">,
+): { domainSchemas: Set<string>; controlTables: Set<string>; controlSchemas: Set<string> } {
+  const created = [...model.tables.entries()].filter(([, table]) => table.file !== undefined);
+  // The schemas a role is held to one of. A registry domain always counts; a control schema's control tables are exempt by table.
+  const domainSchemas = new Set(input.domains.flatMap((domain) => [domain, domainSchema(domain)]));
+  const controlTables = new Set(created.filter(([, table]) => CONTROL_TABLES.includes(table.name)).map(([key]) => key));
+  // A control schema: one `controlSchemas` names, or one no registry domain holds whose created tables are all runtime-pg's control tables.
+  const controlSchemas = new Set<string>(input.controlSchemas ?? []);
+  for (const schema of new Set(created.map(([, table]) => table.schema))) {
+    const tables = created.filter(([, table]) => table.schema === schema);
+    if (!domainSchemas.has(schema) && tables.length > 0 && tables.every(([key]) => controlTables.has(key))) controlSchemas.add(schema);
+  }
+  return { domainSchemas, controlTables, controlSchemas };
+}
+
 export function checkRoleSplit(input: RoleSplitInput): RoleSplitVerdict {
   const findings: RoleSplitFinding[] = [];
   const add = (kind: RoleSplitFindingKind, rule: RoleSplitFinding["rule"], file: string, text: string): void => {
@@ -332,15 +375,7 @@ export function checkRoleSplit(input: RoleSplitInput): RoleSplitVerdict {
     add("wide_grant", "DATA-05a", file, `the role ${shown(entry.member)} is a member of ${entry.of}, which reaches every table; grant each table by name`);
   }
 
-  // The schemas a role is held to one of. A registry domain always counts; a control schema's control tables are exempt by table.
-  const domainSchemas = new Set(input.domains.flatMap((domain) => [domain, domainSchema(domain)]));
-  const controlTables = new Set(created.filter(([, table]) => CONTROL_TABLES.includes(table.name)).map(([key]) => key));
-  // A control schema: one `controlSchemas` names, or one no registry domain holds whose created tables are all runtime-pg's control tables.
-  const controlSchemas = new Set<string>(input.controlSchemas ?? []);
-  for (const schema of new Set(created.map(([, table]) => table.schema))) {
-    const tables = created.filter(([, table]) => table.schema === schema);
-    if (!domainSchemas.has(schema) && tables.length > 0 && tables.every(([key]) => controlTables.has(key))) controlSchemas.add(schema);
-  }
+  const { domainSchemas, controlTables, controlSchemas } = schemasOf(model, input);
   for (const schema of controlSchemas) {
     if (domainSchemas.has(schema)) add("control_schema_domain", "DATA-05a", file, `the controlSchemas option names ${schema}, which is a registry domain; a domain's schema is always held to the rule`);
   }
@@ -392,20 +427,10 @@ export function checkRoleSplit(input: RoleSplitInput): RoleSplitVerdict {
   const counted = new Set<string>([...created.map(([, table]) => table.schema), ...domainSchemas]);
   for (const schema of controlSchemas) if (!domainSchemas.has(schema)) counted.delete(schema);
   const isCounted = (key: string): boolean => counted.has(schemaOf(key)) && !exempt.has(key);
-  const everyTable = new Set<string>([...model.tables.keys(), ...[...model.tableGrants.values()].flatMap((held) => [...held.keys()])]);
   const roles = rolesOf(model);
-  // A partition of an audit table is one.
+  const everyTable = tablesOf(model);
   const named = (input.auditTables ?? []).map((name) => name.toLowerCase());
-  const audit = new Set([...everyTable].filter((key) => named.includes(key) || named.includes(nameOf(key)) || AUDIT_TABLES.includes(nameOf(key))));
-  for (let grown = true; grown; ) {
-    grown = false;
-    for (const [key, table] of model.tables) {
-      if (table.partitionOf !== undefined && audit.has(table.partitionOf) && !audit.has(key)) {
-        audit.add(key);
-        grown = true;
-      }
-    }
-  }
+  const audit = auditTablesOf(model, named);
   // The search grants (DATA-05a): the search schema is the one second schema, one named role reads a relationship table, and only a listed table is one.
   const searchSchema = input.domains.includes(SEARCH_DOMAIN) ? SEARCH_DOMAIN : undefined;
   const searchRuntime = searchSchema === undefined || !roles.includes(input.searchRuntimeRole ?? "") ? undefined : input.searchRuntimeRole;
@@ -714,6 +739,14 @@ export function checkRoleSplit(input: RoleSplitInput): RoleSplitVerdict {
   if (audit.size === 0 && input.auditOwed === true) {
     add("audit_table_unknown", "AUD-02a", file, `no audit table is found in the migrations or the grants; name it in the check's auditTables option`);
   }
+  for (const { kind, text } of auditGrants(model, audit, owner)) add(kind, "AUD-02a", file, text);
+  return verdict(findings);
+}
+
+/** `AUD-02a` on each of the audit tables: nothing beyond `SELECT` and `INSERT`, and `DELETE` to one role that never writes them. */
+export function auditGrants(model: SqlModel, audit: ReadonlySet<string>, owner: string | undefined): { kind: "audit_mutable" | "audit_delete"; text: string }[] {
+  const out: { kind: "audit_mutable" | "audit_delete"; text: string }[] = [];
+  const roles = rolesOf(model);
   /** The role reaches INSERT on an audit table or a partition of one, by its own grants or a role it is a member of. */
   const writes = (role: string): boolean => [...tableReach(model, role, false)].some(([key, held]) => audit.has(key) && held.has("INSERT"));
   for (const key of [...audit].sort()) {
@@ -721,16 +754,16 @@ export function checkRoleSplit(input: RoleSplitInput): RoleSplitVerdict {
     for (const role of [PUBLIC, ...roles]) {
       const held = model.tableGrants.get(role)?.get(key) ?? new Set<string>();
       const beyond = [...held].filter((privilege) => !["SELECT", "INSERT", "DELETE"].includes(privilege));
-      if (beyond.length > 0 && role !== owner) add("audit_mutable", "AUD-02a", file, `the role ${shown(role)} is granted ${beyond.join(", ")} on the audit table ${key}; the audit log is append-only`);
+      if (beyond.length > 0 && role !== owner) out.push({ kind: "audit_mutable", text: `the role ${shown(role)} is granted ${beyond.join(", ")} on the audit table ${key}; the audit log is append-only` });
       if (held.has("DELETE") && role !== owner) deleters.push(role);
     }
     if (deleters.length > 1 || deleters.includes(PUBLIC)) {
-      add("audit_delete", "AUD-02a", file, `${deleters.map(shown).join(" and ")} hold DELETE on the audit table ${key}; one pruning role alone holds it`);
+      out.push({ kind: "audit_delete", text: `${deleters.map(shown).join(" and ")} hold DELETE on the audit table ${key}; one pruning role alone holds it` });
     }
     for (const role of roles) {
       if (role === owner || deleters.includes(role)) {
         if (deleters.includes(role) && writes(role)) {
-          add("audit_delete", "AUD-02a", file, `the role ${role} reaches both INSERT and DELETE on the audit table ${key}; the role that writes the log never deletes from it`);
+          out.push({ kind: "audit_delete", text: `the role ${role} reaches both INSERT and DELETE on the audit table ${key}; the role that writes the log never deletes from it` });
         }
         continue;
       }
@@ -738,11 +771,11 @@ export function checkRoleSplit(input: RoleSplitInput): RoleSplitVerdict {
       // A login that holds no grant of its own and is only a member is the pruning job's.
       const own = (model.tableGrants.get(role)?.size ?? 0) > 0 || writes(role);
       if (through.length > 0 && own) {
-        add("audit_delete", "AUD-02a", file, `the role ${role} holds grants and is a member of ${through.join(", ")}, which holds DELETE on the audit table ${key}; a second role reaches the delete, by its own grants or a role it is a member of`);
+        out.push({ kind: "audit_delete", text: `the role ${role} holds grants and is a member of ${through.join(", ")}, which holds DELETE on the audit table ${key}; a second role reaches the delete, by its own grants or a role it is a member of` });
       }
     }
   }
-  return verdict(findings);
+  return out;
 }
 
 function verdict(findings: RoleSplitFinding[]): RoleSplitVerdict {

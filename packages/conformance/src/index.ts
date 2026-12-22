@@ -157,6 +157,8 @@ export type {
   GrantSufficiencyVerdict,
   SkippedForm,
 } from "./grant-sufficiency.js";
+export { checkRoleSplitReach } from "./role-split-reach.js";
+export type { RoleSplitReachFinding, RoleSplitReachFindingKind, RoleSplitReachVerdict } from "./role-split-reach.js";
 export { ROLE_SPLIT_FILE, checkRoleSplit, readSql, registryDomains } from "./role-split.js";
 export type {
   RoleSplitFinding,

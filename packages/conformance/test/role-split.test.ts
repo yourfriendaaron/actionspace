@@ -14,6 +14,7 @@ import { renderSearchMigration } from "../../runtime-pg/src/search.js";
 import type { MigrationSource } from "../src/migrations.js";
 import { CONTROL_UPDATE_COLUMNS, checkRoleSplit, readSql, registryDomains } from "../src/role-split.js";
 import type { RoleSplitInput } from "../src/role-split.js";
+import { checkRoleSplitReach } from "../src/role-split-reach.js";
 import { expectCites } from "./corpus.js";
 
 const root = new URL("../../../", import.meta.url);
@@ -1260,5 +1261,79 @@ describe("checkRoleSplit and the search grants", () => {
     const unregistered = searchApp(SEARCH_SPLIT, { domains: DOMAINS, relationshipTables: [], searchRuntimeRole: undefined });
     expect(new Set(kinds(unregistered))).toEqual(new Set(["two_schemas"]));
     expect(unregistered.findings).toHaveLength(3);
+  });
+});
+
+describe("checkRoleSplitReach, the ways round the grants checkRoleSplit passes", () => {
+  const both = (split: string, migration = "", more: Partial<RoleSplitInput> = {}) => {
+    const input: RoleSplitInput = {
+      roleSplit: { file: "role-split.sql", sql: `${ROLE_SPLIT}\n${split}` },
+      migrations: [...MIGRATIONS, { file: "0002_planted.sql", sql: migration }],
+      domains: DOMAINS,
+      ...more,
+    };
+    return { old: checkRoleSplit(input), reach: checkRoleSplitReach(input) };
+  };
+  const auditBoth = (split: string, migration: string) => both(`${AUDIT_ROLES.replaceAll("audit.audit_log", "audit.trail")}\n${split}`, `${AUDIT}\n${migration}`, { domains: [...DOMAINS, "audit"] });
+  const RENAMED = "ALTER TABLE audit.audit_log RENAME TO trail;";
+
+  it.each([
+    ["REPLICATION", "ALTER ROLE example_billing_runtime REPLICATION;", "replication"],
+    ["a role that reads the server's files", "GRANT pg_read_server_files TO example_billing_runtime;", "server_role"],
+    ["a role that writes the server's files, not inherited", "GRANT pg_write_server_files TO example_billing_runtime WITH INHERIT FALSE;", "server_role"],
+    ["a role that runs programs", "GRANT pg_execute_server_program TO example_billing_runtime;", "server_role"],
+    ["a table grant WITH GRANT OPTION", "GRANT SELECT ON billing.invoices TO example_billing_runtime WITH GRANT OPTION;", "grant_option"],
+    ["a column grant WITH GRANT OPTION", "GRANT UPDATE (status) ON billing.invoices TO example_billing_runtime WITH GRANT OPTION;", "grant_option"],
+    ["a schema grant WITH GRANT OPTION", "GRANT USAGE ON SCHEMA billing TO example_billing_runtime WITH GRANT OPTION;", "grant_option"],
+    ["SET on session_replication_role", "GRANT SET ON PARAMETER session_replication_role TO example_billing_runtime;", "replication_parameter"],
+    ["every privilege on it, among others", "GRANT ALL ON PARAMETER work_mem, session_replication_role TO example_billing_runtime;", "replication_parameter"],
+    ["SET ROLE from one domain to another", "GRANT example_purchasing_runtime TO example_billing_runtime WITH INHERIT FALSE;", "assumed_schema"],
+  ])("fails %s, which checkRoleSplit passes", (_label, split, kind) => {
+    const { old, reach } = both(split);
+    expect(old.findings).toEqual([]);
+    expect(kinds(reach)).toEqual([kind]);
+    expectCites(reach.findings[0]?.message ?? "", "DATA-05a");
+  });
+
+  it.each([
+    ["nothing planted", ""],
+    ["REPLICATION taken back", "ALTER ROLE example_billing_runtime REPLICATION;\nALTER ROLE example_billing_runtime NOREPLICATION;"],
+    ["a grant option taken back alone", "GRANT SELECT ON billing.invoices TO example_billing_runtime WITH GRANT OPTION;\nREVOKE GRANT OPTION FOR SELECT ON billing.invoices FROM example_billing_runtime;"],
+    ["a grant option taken back with its privilege", "GRANT SELECT (id) ON billing.invoices TO example_billing_reader WITH GRANT OPTION;\nREVOKE SELECT ON billing.invoices FROM example_billing_reader;\nGRANT SELECT ON billing.invoices TO example_billing_reader;"],
+    ["the owner's grant option", "GRANT SELECT ON billing.invoices TO example_migration_owner WITH GRANT OPTION;"],
+    ["the parameter taken back", "GRANT SET ON PARAMETER session_replication_role TO example_billing_runtime;\nREVOKE SET ON PARAMETER session_replication_role FROM example_billing_runtime;"],
+    ["another parameter", "GRANT SET ON PARAMETER work_mem TO example_billing_runtime;"],
+    [
+      "a login with no grant of its own that assumes each domain's role",
+      "CREATE ROLE example_login LOGIN;\nGRANT example_billing_runtime TO example_login WITH INHERIT FALSE;\nGRANT example_purchasing_runtime TO example_login WITH INHERIT FALSE;",
+    ],
+    ["the invocation role assuming a domain's role", "GRANT example_billing_runtime TO example_app_invocation WITH INHERIT FALSE;"],
+    ["a membership no SET ROLE crosses", "GRANT example_purchasing_runtime TO example_billing_runtime WITH INHERIT FALSE, SET FALSE;"],
+  ])("passes %s", (_label, split) => {
+    expect(both(split).reach.findings).toEqual([]);
+  });
+
+  it.each([
+    ["a renamed audit table", "GRANT UPDATE ON audit.trail TO example_audit_runtime;", RENAMED, "audit_mutable", "audit.trail"],
+    ["a table that inherits a renamed one", "GRANT UPDATE ON audit.recent TO example_audit_runtime;", `CREATE TABLE audit.recent () INHERITS (audit.audit_log);\n${RENAMED}`, "audit_mutable", "audit.recent"],
+    ["a table made to inherit one", "GRANT DELETE ON audit.recent TO example_audit_runtime;", `CREATE TABLE audit.recent (id uuid);\nALTER TABLE audit.recent INHERIT audit.audit_log;\n${RENAMED}`, "audit_delete", "audit.recent"],
+  ])("holds %s to AUD-02a, which checkRoleSplit does not", (_label, split, migration, kind, table) => {
+    const { old, reach } = auditBoth(split, migration);
+    expect(old.findings).toEqual([]);
+    expect(kinds(reach)).toEqual([kind]);
+    expect(reach.findings[0]?.message).toContain(table);
+    expectCites(reach.findings[0]?.message ?? "", "AUD-02a");
+  });
+
+  it("passes a renamed audit table that is only read and appended to, and a table that no longer inherits one", () => {
+    expect(auditBoth("", RENAMED).reach.findings).toEqual([]);
+    const left = `CREATE TABLE audit.recent (id uuid) INHERITS (audit.audit_log);\nALTER TABLE audit.recent NO INHERIT audit.audit_log;\n${RENAMED}`;
+    expect(auditBoth("GRANT UPDATE ON audit.recent TO example_audit_runtime;", left).reach.findings).toEqual([]);
+  });
+
+  it("says nothing checkRoleSplit already says of a table it knows", () => {
+    const { old, reach } = both(`${AUDIT_ROLES}\nGRANT UPDATE ON audit.audit_log TO example_audit_runtime;`, AUDIT, { domains: [...DOMAINS, "audit"] });
+    expect(kinds(old)).toEqual(["audit_mutable"]);
+    expect(reach.findings).toEqual([]);
   });
 });

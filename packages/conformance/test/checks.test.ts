@@ -277,6 +277,14 @@ const FAILING: Record<string, () => string[] | Promise<string[]>> = {
         domains: ["a", "b"],
       })
       .findings.map((finding) => finding.message),
+  checkRoleSplitReach: () =>
+    pack
+      .checkRoleSplitReach({
+        roleSplit: { file: "role-split.sql", sql: "CREATE ROLE a_runtime REPLICATION; GRANT UPDATE ON a.trail TO a_runtime;" },
+        migrations: [{ file: "0000.sql", sql: "CREATE TABLE a.audit_log (id int PRIMARY KEY); ALTER TABLE a.audit_log RENAME TO trail;" }],
+        domains: ["a"],
+      })
+      .findings.map((finding) => finding.message),
   checkGrantSufficiency: () =>
     pack
       .checkGrantSufficiency({
