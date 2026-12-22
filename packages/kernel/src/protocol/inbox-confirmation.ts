@@ -8,6 +8,7 @@
  */
 
 import type { HandoffRecord, Logger } from "@yourfriendaaron/capability";
+import { errorLogFields } from "@yourfriendaaron/capability";
 import { ConfirmationRefused, confirmationView, decideStagedAct, stepUpRefusal } from "../domain/confirmations.js";
 import type { ConfirmationRefusal } from "../domain/confirmations.js";
 import { appLabelOf, deliverOutcome } from "../domain/inbox.js";
@@ -119,8 +120,19 @@ export function createInboxConfirmation(deps: InboxConfirmationDeps): InboxConfi
         outcome: resolved.status,
         correlation_id: input.correlationId,
       });
-      // After commit: the decision stands whether or not the app takes it now; the drain redelivers.
-      await deliverOutcome({ transaction: deps.transaction, delivery: deps.delivery, logger: deps.logger }, resolved, now);
+      // After commit: the decision stands whether or not the app takes it now, or
+      // the kernel records that it did; the drain redelivers.
+      try {
+        await deliverOutcome({ transaction: deps.transaction, delivery: deps.delivery, logger: deps.logger }, resolved, now);
+      // eslint-disable-next-line actionspace/no-empty-catch -- the decision is committed and is what this answers; the drain owes the delivery
+      } catch (error) {
+        deps.logger.internal("inbox_outcome_delivery_failed", {
+          inbox_item_id: resolved.id,
+          attempts: resolved.deliveryAttempts + 1,
+          correlation_id: input.correlationId,
+          ...errorLogFields(error),
+        });
+      }
       return { ok: true, appLabel: appLabelOf(resolved.app) };
     },
     stepUp(idToken, expected) {
