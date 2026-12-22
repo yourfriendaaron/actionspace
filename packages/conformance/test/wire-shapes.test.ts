@@ -368,6 +368,16 @@ describe("contracts/jwt-claims.md", () => {
     const wrong = { ...(user as object), principal_type: "service" };
     expect(KernelJwtClaimsSchema.safeParse(wrong).success).toBe(false);
   });
+
+  it("refuses an envelope_id on a user token, and leaves an agent token without one to the verifier (JWT-04a)", () => {
+    const [user] = jsonExamples("jwt-claims.md") as [Record<string, unknown>];
+    const envelope_id = "env_01HQX9K3M2N4P5R6S7T8V9W0X4";
+    const agent = { ...user, email: undefined, principal_type: "agent" };
+    expect(KernelJwtClaimsSchema.safeParse({ ...user, envelope_id }).error?.issues.map((issue) => issue.path)).toEqual([["envelope_id"]]);
+    expect(KernelJwtClaimsSchema.safeParse({ ...agent, envelope_id }).success).toBe(true);
+    // The kernel's client-credentials grant mints this one.
+    expect(KernelJwtClaimsSchema.safeParse(agent).success).toBe(true);
+  });
 });
 
 /**

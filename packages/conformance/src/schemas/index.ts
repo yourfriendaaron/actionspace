@@ -319,6 +319,11 @@ export const KernelJwtClaimsSchema = z
   .refine(
     (c) => (c.principal_type === "user" ? true : c.email === undefined),
     { message: `email is present only for a user principal; ${cite("JWT-04")}`, path: ["email"] },
+  )
+  // `JWT-04a`. An "agent" token without one parses: the kernel's client-credentials grant mints it, and every app's verifier refuses it.
+  .refine(
+    (c) => c.principal_type !== "user" || c.envelope_id === undefined,
+    { message: `envelope_id is never on a user token; ${cite("JWT-04a")}`, path: ["envelope_id"] },
   );
 
 // contracts/capability.md
