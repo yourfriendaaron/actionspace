@@ -816,6 +816,77 @@ describe("mcp over HTTP with sessions: a session id is never authentication (MCP
     expect((await e.call({ session: third, token })).res.status).toBe(200);
   });
 
+  /** An edge whose calls named "held" answer only once `release` is called. */
+  const holding = async (overrides: Partial<McpHttpDeps>) => {
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    const e = await edge(overrides, async (input) => {
+      const { name } = input as { name: string };
+      if (name === "held") await gate;
+      return { firm: { id: "frm_01", name } };
+    });
+    // First, since the listener closes once every call has ended.
+    closers.unshift(async () => release());
+    return { e, release: () => release() };
+  };
+  const callOf = (id: number, name: string) => ({ jsonrpc: "2.0", id, method: "tools/call", params: { name: TOOL, arguments: { name } } });
+  const cancelOf = (requestId: number) => ({ jsonrpc: "2.0", method: "notifications/cancelled", params: { requestId } });
+
+  it("ends a cancelled call's request with no answer while its handler still runs, and frees its id and the session's place", async () => {
+    const { e } = await holding({ sessions: { maxPerPrincipal: 1 } });
+    const token = await e.mint();
+    const session = await e.session(token);
+    const held = e.send(undefined, { session, token, raw: JSON.stringify(callOf(7, "held")) });
+    await vi.waitFor(() => expect(e.ran).toHaveLength(1), RAN);
+    expect((await e.send(undefined, { session, token, raw: JSON.stringify(cancelOf(7)) })).res.status).toBe(202);
+    const ended = await held;
+    expect({ status: ended.res.status, text: ended.text }).toEqual({ status: 202, text: "" });
+    // The id is free again, and the session gives way to a newer one.
+    const again = await e.send(undefined, { session, token, raw: JSON.stringify(callOf(7, "Northwind")) });
+    expect(JSON.parse(again.text)).toMatchObject({ id: 7, result: { structuredContent: { firm: { name: "Northwind" } } } });
+    expect((await e.initialize({ token })).res.status).toBe(200);
+  });
+
+  it.each([
+    ["alone", {}],
+    ["in a session", { sessions: {} }],
+  ])("answers the rest of a batch that cancels one of its calls, %s", async (_name, overrides) => {
+    const { e } = await holding(overrides);
+    const token = await e.mint();
+    const where = "sessions" in overrides ? { session: await e.session(token) } : {};
+    const { res, text } = await e.send(undefined, { ...where, token, raw: JSON.stringify([callOf(1, "held"), callOf(2, "Northwind"), cancelOf(1)]) });
+    expect(res.status).toBe(200);
+    expect(JSON.parse(text)).toEqual([expect.objectContaining({ id: 2, result: expect.objectContaining({ structuredContent: { firm: { id: "frm_01", name: "Northwind" } } }) })]);
+  });
+
+  it("ends a call in flight when its session is deleted", async () => {
+    const { e } = await holding({ sessions: {} });
+    const token = await e.mint();
+    const session = await e.session(token);
+    const held = e.send(undefined, { session, token, raw: JSON.stringify(callOf(7, "held")) });
+    await vi.waitFor(() => expect(e.ran).toHaveLength(1), RAN);
+    expect((await e.send(undefined, { session, token, method: "DELETE" })).res.status).toBe(200);
+    const ended = await held;
+    expect(ended.res.status).toBe(200);
+    expect(ended.json).toMatchObject({ id: 7, error: { data: { code: "not_found", status: 404, correlation_id: ended.res.headers.get("x-correlation-id") } } });
+  });
+
+  it("answers a call whose cancellation names another id, or arrives after the answer", async () => {
+    const { e } = await holding({ sessions: {} });
+    const token = await e.mint();
+    const session = await e.session(token);
+    await e.send(undefined, { session, token, raw: JSON.stringify(callOf(3, "Northwind")) });
+    expect((await e.send(undefined, { session, token, raw: JSON.stringify(cancelOf(3)) })).res.status).toBe(202);
+    const { text } = await e.send(undefined, { session, token, raw: JSON.stringify([cancelOf(9), callOf(3, "Acme")]) });
+    expect(text).toContain("Acme");
+    // `0` names no call to the protocol, which runs on and answers.
+    const zero = await e.send(undefined, { session, token, raw: JSON.stringify([callOf(0, "Leeds"), cancelOf(0)]) });
+    expect(zero.text).toContain("Leeds");
+    // A cancellation read ahead of its call in one batch ends that call.
+    const ahead = await e.send(undefined, { session, token, raw: JSON.stringify([cancelOf(4), callOf(4, "held")]) });
+    expect({ status: ahead.res.status, text: ahead.text }).toEqual({ status: 202, text: "" });
+  });
+
   it("holds no more than max under concurrent initializes", async () => {
     // Every request is verified, then all are let go together: thirty opens between two answers.
     let arrived = 0;
