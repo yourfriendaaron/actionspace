@@ -31,7 +31,7 @@ import authFailureReasonFixed from "./rules/auth-failure-reason-fixed.js";
 import capabilityDescriptorComplete from "./rules/capability-descriptor-complete.js";
 import capabilityFilePath from "./rules/capability-file-path.js";
 import confirmationStagesInbox from "./rules/confirmation-stages-inbox.js";
-import connectorFailureLogged from "./rules/connector-failure-logged.js";
+import connectorFailureLogged, { deadlineFailureLogged } from "./rules/connector-failure-logged.js";
 import connectorYieldsNoSession from "./rules/connector-yields-no-session.js";
 import cookieCarriesFlags from "./rules/cookie-carries-flags.js";
 import fetchWithDeadline from "./rules/fetch-with-deadline.js";
@@ -96,6 +96,7 @@ export const rules = {
   "capability-file-path": capabilityFilePath,
   "confirmation-stages-inbox": confirmationStagesInbox,
   "connector-failure-logged": connectorFailureLogged,
+  "connector-failure-logged-deadline": deadlineFailureLogged,
   "connector-yields-no-session": connectorYieldsNoSession,
   "cookie-carries-flags": cookieCarriesFlags,
   "fetch-with-deadline": fetchWithDeadline,

@@ -23,6 +23,12 @@
       "kind": "lint-rule",
       "what": "Reading roles off an identity another object holds is refused, as reading them off the identity itself is (AUTHZ-03): input.principal.roles, req.auth.roles, const { claims: { roles } } = ctx.",
       "silencer": "Gate on a scope: ctx.scopes in a capability, or the capability's own scope declaration. Give this rule the same allow and objects options if you set them on no-role-gate."
+    },
+    {
+      "id": "connector-failure-logged-deadline",
+      "kind": "lint-rule",
+      "what": "A connector file whose provider calls go through fetchWithDeadline and that never logs connector_call_failed with provider and operation is refused, as one calling fetch is (OBS-05, CONN-07).",
+      "silencer": "Log connector_call_failed with provider and operation where the call fails. If you added fetchWithDeadline to connector-failure-logged's callees, remove it there: this rule reads it."
     }
   ]
 }
