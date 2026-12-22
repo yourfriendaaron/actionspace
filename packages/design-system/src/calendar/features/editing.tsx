@@ -26,6 +26,7 @@ import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useMemo, useR
 import { Toast, isThenable } from "../../announce.js";
 import { errorCodes } from "../../error-codes.js";
 import { addCalendarDays, instantOf, offsetAt, teamDate } from "../../app/team-zone.js";
+import { sessionEnds } from "../../live/resources.js";
 import { useSessionEnd } from "../../live/use-session-end.js";
 import { formatInZone } from "../../zone.js";
 import { LOCALE, isAllDay, keyOf, type CalendarEvent, type CalendarEventChange, type CalendarSlot, type CalendarView } from "../days.js";
@@ -384,9 +385,18 @@ function Editing({ context, frame, next }: FeatureProps): ReactNode {
       began.current.set(key, turn);
       // Settling after a newer change to the event began, it leaves the newer one's place and busy mark.
       const newest = (): boolean => began.current.get(key) === turn;
+      const session = sessionEnds();
+      /** Settled after the session it began under ended, a change says and draws nothing: its title is the last person's. */
+      const outlived = (): boolean => {
+        if (sessionEnds() === session) return false;
+        if (newest()) settleBusy(key, false);
+        undo?.done();
+        return true;
+      };
       place(key, { place: placed });
       const refuse = (error?: { error: unknown }): void => {
         if (error !== undefined) report(error.error);
+        if (outlived()) return;
         if (newest()) {
           place(key, prior);
           settleBusy(key, false);
@@ -397,6 +407,7 @@ function Editing({ context, frame, next }: FeatureProps): ReactNode {
       };
       // Accepted at once, it holds against the events drawn now; accepted later, against those drawn when it settles.
       const accept = (now: boolean): void => {
+        if (outlived()) return;
         if (newest()) {
           place(key, now ? { place: placed, seen: drawnEvents } : { place: placed, settled: true });
           settleBusy(key, false);

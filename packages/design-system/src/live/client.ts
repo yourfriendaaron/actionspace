@@ -443,6 +443,8 @@ export function createLiveClient(options: LiveClientOptions): LiveClient {
   let unsubscribeSession: (() => void) | undefined;
   /** The session ends this client has acted on: one that fell before `start` or while stopped is made good at the next. */
   let endsHeard = sessionEnds();
+  /** When a Sign out here began to leave the page: until it is answered, the session it ends still answers reads. */
+  let leavingSince: number | undefined;
   function heardEnd(): void {
     endsHeard = sessionEnds();
     if (options.queryClient !== undefined) endsHeardByCache.set(options.queryClient, endsHeard);
@@ -704,9 +706,10 @@ export function createLiveClient(options: LiveClientOptions): LiveClient {
     changeReadsRunning += 1;
     try {
       const result = await readChangesOnce(signal);
-      if (result.ok && !signal.aborted) {
-        // The session answers after all: a Sign out the browser never sent, or one signed in again. A refusal, or no type
+      if (result.ok && !signal.aborted && (leavingSince === undefined || clock.now() - leavingSince >= LIVE_POLL_MS)) {
+        // Still here a poll later: a Sign out the browser never sent, or one signed in again. A refusal, or no type
         // to ask about, says as much as there is to learn, so nothing waits for a later answer.
+        leavingSince = undefined;
         readStopped();
         readBlanked();
       }
@@ -933,6 +936,7 @@ export function createLiveClient(options: LiveClientOptions): LiveClient {
       // A read asked from here on never joins one sent under the session that ended.
       readsInFlight = new Map();
       forgetAnswers();
+      leavingSince = readAgain ? undefined : clock.now();
       if (readAgain) readBlanked();
     }, endsHeard);
     // Visibility is the poll's own trigger; the network's return is the client's, through `pollNow`, so the poll hears no window.

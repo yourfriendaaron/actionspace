@@ -20,9 +20,11 @@
  *   belongs to this tab and this reload.
  * - A draft belongs to the person it was typed by, read from the page's root
  *   (`data-person-id`): it is restored for them alone, also after they sign in
- *   again, and removed when another person's page mounts the form. On a page
- *   that names no person nobody can be told apart, so its drafts go when the
- *   session ends.
+ *   again, and removed when another person's page mounts the form. A page
+ *   that outlived its session restores nothing, since whoever is signed in now
+ *   may not be the one its root names. On a page that names no person nobody
+ *   can be told apart, so its drafts go when it is told the session ended, and
+ *   what was typed before then is kept by no later reload.
  */
 
 import { DesignSystemRefusal } from "../refusals.js";
@@ -150,7 +152,7 @@ export interface DraftRegistry {
   snapshot(): void;
   /** Marks the form's current values saved, so it is no longer dirty. */
   markSaved(formId: string): void;
-  /** The session ended: removes the kept drafts that name no person. */
+  /** The session ended: removes the kept drafts that name no person, and restores none from here on. */
   sessionEnded(): void;
 }
 
@@ -345,11 +347,14 @@ export function createDraftRegistry(options: DraftRegistryOptions = {}): DraftRe
   // restored values afresh would count unsaved restored input as clean. It is
   // one record's: the element shown for another id starts from what it holds.
   const baselines = new WeakMap<DraftForm, { readonly formId: string; readonly entries: DraftEntry[] }>();
+  let ended = false;
+  // The forms on the page as the session ended: what they hold may be the last person's.
+  const outlived = new WeakSet<DraftForm>();
 
   const key = (formId: string): string => `${DRAFT_KEY_PREFIX}${formId}`;
 
   const read = (formId: string): DraftEntry[] | undefined => {
-    if (storage === undefined) return undefined;
+    if (storage === undefined || ended) return undefined;
     let raw: string | null;
     try {
       raw = storage.getItem(key(formId));
@@ -422,6 +427,7 @@ export function createDraftRegistry(options: DraftRegistryOptions = {}): DraftRe
     snapshot() {
       if (storage === undefined) return;
       for (const [formId, { form, baseline }] of forms) {
+        if (person === undefined && outlived.has(form)) continue;
         const current = readForm(form);
         if (sameDraft(current, baseline)) continue;
         try {
@@ -444,6 +450,8 @@ export function createDraftRegistry(options: DraftRegistryOptions = {}): DraftRe
     },
 
     sessionEnded() {
+      ended = true;
+      for (const { form } of forms.values()) outlived.add(form);
       try {
         const keys = Array.from({ length: storage?.length ?? 0 }, (_, index) => storage?.key?.(index) ?? "");
         for (const each of keys) {

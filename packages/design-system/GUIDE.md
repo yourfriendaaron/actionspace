@@ -1435,7 +1435,10 @@ The engine owns the rest, whichever data layer drives it:
   its `id` when it has none, and one with neither is not kept. A draft is
   its person's, as the page's root names them (`data-person-id`): it comes
   back for them, also after they sign in again, and never for someone else.
-  A page whose root names nobody loses its kept drafts when the session ends.
+  A page left open past its session restores none until it is loaded again.
+  A page whose root names nobody loses its drafts when it is told the session
+  ended; one whose session lapsed untold cannot tell the next person from the
+  last, so a page with a sign-in names its person.
 - **`holdReload(reason)`**: the app calls it when it starts something a
   reload would break (an upload, an agent turn, a sign-in redirect) and
   calls the release it returns when that ends. The reload waits for the
