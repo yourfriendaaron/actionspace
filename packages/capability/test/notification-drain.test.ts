@@ -287,6 +287,24 @@ describe("delivery (NTF-08)", () => {
     expect(h.provider.calls).toEqual([]);
   });
 
+  it("quarantines a row whose kind's own code throws, and sends the rows after it (NTF-08a)", async () => {
+    const broken = defineNotificationKind({
+      ...awaits,
+      name: "billing.invoice_disputed",
+      render: (p) => {
+        throw new TypeError(`cannot read ${p.submitter_name}`);
+      },
+    });
+    const h = harness({}, { usr_bob: ADDRESS }, { kinds: [awaits, broken] });
+    const bad = h.stage({ kind: broken });
+    const good = h.stage();
+    expect(await h.run()).toMatchObject({ quarantined: 1, sent: 1 });
+    expect(h.store.row(good).status).toBe("sent");
+    expect(h.store.row(bad).status).toBe("quarantined");
+    h.logger.expectEvent("notification_quarantined", { notification_id: bad, reason: "render_threw" });
+    expectNoContent(h.logger);
+  });
+
   it("resolves addresses in batches of at most the lookup's limit", async () => {
     const recipients = Object.fromEntries(Array.from({ length: 150 }, (_, i) => [`usr_${String(i)}`, `p${String(i)}@example.test`]));
     const h = harness({ batch: 200 }, recipients);

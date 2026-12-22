@@ -515,8 +515,8 @@ export function createNotificationDrain(deps: NotificationDrainDeps): (run: Noti
         try {
           rendered = renderNotification(kind, { parameters: row.parameters, record_id: row.record_id, origin: deps.origin });
         } catch (err) {
-          if (!(err instanceof NotificationRenderRefused)) throw err;
-          await finish(row, "quarantined", now, { reason: err.code });
+          // `NTF-08a`: a kind's code that throws is that row's failure alone, so the rows after it are still sent. What it threw may quote a parameter, so the line names only the fixed reason.
+          await finish(row, "quarantined", now, { reason: err instanceof NotificationRenderRefused ? err.code : "render_threw" });
           continue;
         }
 
