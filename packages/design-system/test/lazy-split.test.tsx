@@ -52,6 +52,7 @@ afterEach(() => {
   roots = [];
   document.body.innerHTML = "";
   vi.resetModules();
+  vi.useRealTimers();
 });
 
 /** A split component whose chunk loads when the test says, and whose real input records the `input` events its own effect listens for. */
@@ -120,7 +121,22 @@ describe("splitComponent", () => {
     expect(document.activeElement).not.toBe(byId("due"));
   });
 
-  // Catches text carried into a real input the person has already typed into, overwriting it.
+  // Catches the carried text overwriting what the person typed into the real field in the moment before it arrived.
+  it("leaves a real input the person has already typed into as they left it", async () => {
+    vi.useFakeTimers();
+    const { Split, heard, load } = deferredSplit();
+    render(<Split id="due" />);
+    type(byId("due"), "11/20/2026");
+    await load();
+    type(byId("due"), "12/01/2026");
+    act(() => {
+      vi.runAllTimers();
+    });
+    expect(byId("due").value).toBe("12/01/2026");
+    expect(heard).toEqual(["12/01/2026"]);
+  });
+
+  // Catches text typed elsewhere on the page carried into the real field.
   it("carries nothing focused or typed outside a placeholder", async () => {
     const { Split, heard, load } = deferredSplit();
     const elsewhere = document.createElement("input");
