@@ -68,6 +68,33 @@ const markup = (messages: unknown, catalog?: RendererCatalog) =>
     </AnnouncerProvider>,
   );
 
+/** The browser's clock `hours` from UTC, whatever zone the tests run in: a worker thread cannot change its own. */
+function browserAt(hours: number): void {
+  const Real = globalThis.Date;
+  const offset = hours * 3_600_000;
+  class Zoned extends Real {
+    constructor(...args: unknown[]) {
+      super(...((args.length < 2 ? args : [Real.UTC(...(args as [number, number])) - offset]) as []));
+    }
+    override getTimezoneOffset(): number {
+      return -hours * 60;
+    }
+  }
+  const zoned = Zoned.prototype as unknown as Record<string, (...args: number[]) => number>;
+  const real = Real.prototype as unknown as Record<string, (...args: number[]) => number>;
+  for (const part of ["FullYear", "Month", "Date", "Day", "Hours", "Minutes", "Seconds", "Milliseconds"]) {
+    zoned[`get${part}`] = function (this: Date) {
+      return real[`getUTC${part}`]!.call(new Real(this.getTime() + offset));
+    };
+    zoned[`set${part}`] = function (this: Date, ...args) {
+      const local = new Real(this.getTime() + offset);
+      real[`setUTC${part}`]!.apply(local, args);
+      return this.setTime(local.getTime() - offset);
+    };
+  }
+  vi.stubGlobal("Date", Zoned);
+}
+
 const bind = (key: string) => ({ "@path": `/answer/${key}` });
 const OPTIONS = [{ value: "option_0", label: "First" }, { value: "option_1", label: "Second" }];
 
@@ -262,6 +289,100 @@ describe("a press reports one action", () => {
     act(() => button("Continue")?.click());
     expect(onAction).toHaveBeenCalledTimes(2);
     expect(onAction.mock.calls[1]?.[0]).toMatchObject({ action: { name: "submit", context: { choice: "option_1" } } });
+  });
+
+  const valuesShown = () => [...container.querySelectorAll("input")].map((each) => (each as unknown as { value: string }).value);
+
+  // The server seeds an answer with what it holds; a control that hides it sends a value the person never saw.
+  it.each([
+    ["TextField", {}, "note", "Bring the plans", ["Bring the plans"]],
+    ["NumberField", {}, "copies", 3, ["3"]],
+    ["DatePicker", {}, "date", "2026-11-25", ["2026-11-25"]],
+    ["DatePicker", { min: "2026-12-01", max: "2026-12-31" }, "date", "2026-11-25", ["2026-11-25"]],
+    ["DatePicker", { mode: "range" }, "date", ["2026-11-25", "2026-11-27"], ["2026-11-25", "2026-11-27"]],
+  ])("shows the seeded answer in a %s %o", (name, props, key, seed, shown) => {
+    render(<AgentSurface messages={messagesOf([{ ...VALID[name]!.root, ...props }], { [key]: seed })} onAction={() => {}} />);
+    expect(valuesShown()).toEqual(shown);
+  });
+
+  it("shows the seeded answer in a Select, a Toggle and a Choice", () => {
+    render(
+      <AgentSurface
+        messages={messagesOf(
+          [{ id: "root", component: "Column", children: ["to", "urgent", "choice"] }, ...["Select", "Toggle", "Choice"].map((name, index) => ({ ...VALID[name]!.root, id: ["to", "urgent", "choice"][index] }))],
+          { to: "option_1", urgent: true, choice: "option_1" },
+        )}
+        onAction={() => {}}
+      />,
+    );
+    expect((container.querySelector("select") as unknown as { value: string }).value).toBe("option_1");
+    expect(container.querySelector('[role="switch"]')?.getAttribute("aria-checked")).toBe("true");
+    expect((container.querySelector('input[value="option_1"]') as unknown as { checked: boolean }).checked).toBe(true);
+  });
+
+  describe.each([-8, 13])("a date field in a browser %i hours from UTC", (hours) => {
+    beforeEach(() => browserAt(hours));
+    afterEach(() => {
+      vi.unstubAllGlobals();
+    });
+    const surface = (props: Record<string, unknown>, date: unknown) =>
+      messagesOf(
+        [{ id: "root", component: "Column", children: ["date", "submit"] }, { ...VALID["DatePicker"]!.root, ...props, id: "date" }, { id: "submit", component: "Button", label: "Continue", kind: "primary", action: { event: { name: "submit" } } }],
+        { date },
+      );
+    const type = (index: number, value: string) =>
+      act(() => {
+        const input = container.querySelectorAll("input")[index] as unknown as { value: string; focus(): void; blur(): void; dispatchEvent(event: unknown): boolean };
+        input.focus();
+        input.value = value;
+        input.dispatchEvent(new page.Event("input", { bubbles: true }));
+        input.blur();
+      });
+    const sent = (onAction: ReturnType<typeof vi.fn>) => {
+      act(() => button("Continue")?.click());
+      return (onAction.mock.calls[0]?.[0] as A2uiActionMessage).action.context["date"];
+    };
+
+    it("shows the seeded day and sends the day the person types", () => {
+      const onAction = vi.fn();
+      render(<AgentSurface messages={surface({}, "2026-11-25")} onAction={onAction} />);
+      expect(valuesShown()).toEqual(["2026-11-25"]);
+      type(0, "2026-11-26");
+      expect(valuesShown()).toEqual(["2026-11-26"]);
+      expect(sent(onAction)).toBe("2026-11-26");
+    });
+
+    it("keeps a cleared day cleared", () => {
+      const onAction = vi.fn();
+      render(<AgentSurface messages={surface({}, "2026-11-25")} onAction={onAction} />);
+      type(0, "");
+      render(<AgentSurface messages={surface({}, "2026-11-25")} onAction={onAction} />);
+      expect(valuesShown()).toEqual([""]);
+      expect(sent(onAction)).toBeNull();
+    });
+
+    it("shows and sends a seeded range as it was", () => {
+      const onAction = vi.fn();
+      render(<AgentSurface messages={surface({ mode: "range" }, ["2026-11-25", "2026-11-27"])} onAction={onAction} />);
+      expect(valuesShown()).toEqual(["2026-11-25", "2026-11-27"]);
+      expect(sent(onAction)).toEqual(["2026-11-25", "2026-11-27"]);
+    });
+
+    it("moves one end of a seeded range at a time, and leaves the other where it was", () => {
+      const onAction = vi.fn();
+      render(<AgentSurface messages={surface({ mode: "range" }, ["2026-11-25", "2026-11-27"])} onAction={onAction} />);
+      for (const [index, day, shown] of [[0, "November 10, 2026", ["2026-11-10", "2026-11-27"]], [1, "November 12, 2026", ["2026-11-10", "2026-11-12"]]] as const) {
+        act(() => (container.querySelectorAll("input")[index] as unknown as { focus(): void }).focus());
+        const cell = document.querySelector(`.flatpickr-calendar.open .flatpickr-day[aria-label$="${day}"]`);
+        expect(cell).not.toBeNull();
+        act(() => {
+          cell?.dispatchEvent(new page.MouseEvent("mousedown", { bubbles: true }));
+          (cell as unknown as { click(): void }).click();
+        });
+        expect(valuesShown()).toEqual(shown);
+      }
+      expect(sent(onAction)).toEqual(["2026-11-10", "2026-11-12"]);
+    });
   });
 
   it("cancels with an empty context", () => {

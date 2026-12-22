@@ -10,7 +10,8 @@
  * page's cache: one load per key in flight, a kept answer shown at once and
  * read again behind it, a prefetched one used without a read, writes and the
  * live change read marking keys stale, nothing kept from a failed or aborted
- * read, past the bounds or across a sign-out.
+ * read, past the bounds or across a sign-out, when every read, keyed or not,
+ * is loading again.
  */
 import { act, useLayoutEffect, useState, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -21,7 +22,7 @@ import { ApiError, SignInRedirect, createApiClient } from "../src/app/api.js";
 import { BELOW_MD_QUERY, useBelowLg, useBelowMd } from "../src/app/breakpoints.js";
 import { prefetchResource, useResource, type Resource } from "../src/app/states.js";
 import { createLiveClient } from "../src/live/client.js";
-import { invalidateResourcePrefixes } from "../src/live/resources.js";
+import { endSession, invalidateResourcePrefixes } from "../src/live/resources.js";
 import { DesignSystemRefusal } from "../src/refusals.js";
 
 (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -748,7 +749,8 @@ describe("useResource with a key", () => {
     await vi.waitFor(() => {
       expect(runs).toHaveLength(2);
     });
-    expect(latest("i")).toMatchObject({ state: "ready", data: "invoice 1", refreshing: true });
+    // The ended session's answer left the screen with the first render after: never shown as refreshing.
+    expect(latest("i")).toMatchObject({ state: "loading", data: undefined, refreshing: false });
     const project = scripted();
     show(<Read key="i" name="i" loader={loader} cacheKey={INVOICE} />, <Read key="p" name="p" loader={project.loader} cacheKey={PROJECT} />);
     expect(latest("p")?.state).toBe("loading");
@@ -790,6 +792,122 @@ describe("useResource with a key", () => {
     const project = scripted();
     show(<Read key="i" name="i" loader={loader} cacheKey={INVOICE} />, <Read key="p" name="p" loader={project.loader} cacheKey={PROJECT} />);
     expect(latest("p")?.state).toBe("loading");
+  });
+
+  /** A live client whose change reads are answered with `statuses` in turn, then left waiting; `reads` counts them. */
+  function changeReads(...statuses: number[]) {
+    let reads = 0;
+    const live = createLiveClient({
+      build: "b1",
+      compat: 1,
+      resourceTypes: ["billing.invoices"],
+      initialCursor: "1",
+      isVisible: () => true,
+      random: () => 0,
+      fetch: (_input, init) => {
+        const status = statuses[reads++];
+        if (status === 200) return Promise.resolve(Response.json({ cursor: "2", changed: [] }));
+        if (status !== undefined) return Promise.resolve(new Response(null, { status }));
+        return new Promise<Response>((_resolve, reject) => {
+          init?.signal?.addEventListener("abort", () => reject(new DOMException("Aborted", "AbortError")));
+        });
+      },
+    });
+    return { live, reads: () => reads };
+  }
+
+  // Catches a screen's own read, one with no key, keeping the ended session's answer on screen for good.
+  it("takes a read without a key off the screen and reads it again when the change read is answered 401", async () => {
+    const { runs, loader } = scripted();
+    // The change read runs while a screen reads a key it watches.
+    show(<Read key="own" name="own" loader={loader} />, <Read key="i" name="i" loader={scripted().loader} cacheKey={INVOICE} />);
+    await act(async () => {
+      runs[0]?.resolve("invoice 1");
+    });
+    const { live, reads } = changeReads(401);
+    await act(async () => {
+      live.start();
+      await vi.waitFor(() => {
+        expect(reads()).toBe(2);
+      });
+    });
+    live.stop();
+    expect(runs).toHaveLength(2);
+    expect(latest("own")).toMatchObject({ state: "loading", data: undefined });
+    await act(async () => {
+      runs[1]?.reject(new ApiError({ status: 403, code: "forbidden", title: "Not yours", correlationId: null }));
+    });
+    expect(latest("own")).toMatchObject({ state: "error", data: undefined });
+  });
+
+  // Catches a server that is briefly down being taken for a sign-out: every screen would blank on each failed poll.
+  it("keeps every answer on screen while the change read only fails, and when another read fails to refresh", async () => {
+    const { runs, loader } = scripted();
+    const other = scripted();
+    show(<Read key="i" name="i" loader={loader} cacheKey={INVOICE} />, <Read key="own" name="own" loader={other.loader} />);
+    await act(async () => {
+      runs[0]?.resolve("invoice 1");
+      other.runs[0]?.resolve("mine");
+    });
+    const { live, reads } = changeReads(503, 503);
+    await act(async () => {
+      live.start();
+      await vi.waitFor(() => {
+        expect(reads()).toBe(3);
+      });
+    });
+    live.stop();
+    expect(latest("i")).toMatchObject({ state: "ready", data: "invoice 1" });
+    expect(latest("own")).toMatchObject({ state: "ready", data: "mine" });
+    act(() => latest("i")?.reload());
+    await act(async () => {
+      runs.at(-1)?.reject(new ApiError({ status: 503, code: "service_unavailable", title: "Down", correlationId: null }));
+    });
+    expect(latest("i")).toMatchObject({ state: "error" });
+    expect(latest("own")).toMatchObject({ state: "ready", data: "mine" });
+  });
+
+  // Catches the tab that signs out reading again while the old session can still answer, and staying blank when it never left.
+  it("on the tab that signs out, lets go of an answer still being read and reads again once a change read is answered", async () => {
+    const { runs, loader } = scripted();
+    const keyed = scripted();
+    show(<Read key="own" name="own" loader={loader} />, <Read key="i" name="i" loader={keyed.loader} cacheKey={INVOICE} />);
+    await act(async () => {
+      keyed.runs[0]?.resolve("invoice 1");
+    });
+    act(() => endSession());
+    expect(runs[0]?.signal.aborted).toBe(true);
+    await act(async () => {
+      runs[0]?.resolve("the ended session's");
+    });
+    expect([latest("own")?.state, latest("i")?.state]).toEqual(["loading", "loading"]);
+    expect([runs.length, keyed.runs.length]).toEqual([1, 1]);
+    const { live } = changeReads(200);
+    live.start();
+    await vi.waitFor(async () => {
+      await act(async () => undefined);
+      expect([runs.length, keyed.runs.length]).toEqual([2, 2]);
+    });
+    live.stop();
+    await act(async () => {
+      runs[1]?.resolve("after all");
+    });
+    expect(latest("own")).toMatchObject({ state: "ready", data: "after all" });
+  });
+
+  // Catches Back to the page a sign-out left showing a loading state for good.
+  it("reads a stopped screen again when Back brings the page out of the back/forward cache", async () => {
+    const { runs, loader } = scripted();
+    show(<Read key="own" name="own" loader={loader} />);
+    await act(async () => {
+      runs[0]?.resolve("invoice 1");
+    });
+    act(() => endSession());
+    expect(runs).toHaveLength(1);
+    await act(async () => {
+      page.dispatchEvent(new page.Event("pageshow"));
+    });
+    expect(runs).toHaveLength(2);
   });
 
   // Catches the app's own query cache keeping answers read under a session another tab ended.

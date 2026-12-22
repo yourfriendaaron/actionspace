@@ -26,7 +26,7 @@
 import { Button, Link, Stack, Tile } from "@carbon/react";
 import { createContext, useCallback, useContext, useEffect, useEffectEvent, useMemo, useState, type DependencyList, type ReactNode } from "react";
 import { errorCodes, stateForCode, type ErrorCode } from "../error-codes.js";
-import { peekResource, prefetchKey, readResource, resourceHash, watchResource } from "../live/resources.js";
+import { onReadAgain, onSessionEnd, peekResource, prefetchKey, readResource, resourceHash, watchResource } from "../live/resources.js";
 import { ScreenState } from "../states.js";
 import { ApiError, SignInRedirect, failureOf } from "./api.js";
 import { isBootData, isRestore } from "./boot-data.js";
@@ -277,8 +277,14 @@ export function prefetchResource<T>(key: readonly unknown[], loader: (signal: Ab
  * a prefetch fetched it within 10 s; a change of deps under the same key
  * always reads. A write through the API client or the live change read marks
  * the key stale, and every mounted reader reads again behind its data; a
- * keyed read is also read again on a back/forward cache restore and when the
- * session ends in another tab. A failed or aborted read is never kept.
+ * keyed read is also read again on a back/forward cache restore. A failed or
+ * aborted read is never kept.
+ *
+ * When the session ends, every read, keyed or not, is loading again before
+ * any render, so no screen holds the ended session's answer: one another tab
+ * ended is read again at once, and one this page ended waits for the page to
+ * leave, or for the session to answer after all. A read that only failed
+ * shows its error, and leaves the other reads' answers where they are.
  */
 export function useResource<T>(
   loader: (signal: AbortSignal) => Promise<T>,
@@ -295,24 +301,25 @@ export function useResource<T>(
   // fresh answer settled as it started, which reads nothing: only the first run and a change of key may be one.
   // A change of deps under the same key, a reload, an invalidation or a restore always reads.
   const [first] = useState(() => keptSettled<T>(hash, ask, 0, true));
-  const [seen, setSeen] = useState<{ deps: DependencyList; ask: DependencyList; hash: string | undefined; run: number; answered: boolean }>({
+  const [seen, setSeen] = useState<{ deps: DependencyList; ask: DependencyList; hash: string | undefined; run: number; answered: boolean; stopped: boolean }>({
     deps: watched,
     ask,
     hash,
     run: 0,
     answered: first?.run === 0,
+    stopped: false,
   });
   const [settled, setSettled] = useState<Settled<T> | undefined>(first);
   if (!sameDeps(seen.deps, watched)) {
     const next = seen.run + 1;
     // A key with an answer kept shows it at once rather than another ask's data.
     const kept = keptSettled<T>(hash, ask, next, hash !== seen.hash);
-    setSeen({ deps: watched, ask, hash, run: next, answered: kept?.run === next });
+    setSeen({ deps: watched, ask, hash, run: next, answered: kept?.run === next, stopped: false });
     if (kept !== undefined) setSettled(kept);
   }
   const run = seen.run;
   const reload = useCallback(() => {
-    setSeen((current) => ({ ...current, run: current.run + 1, answered: false }));
+    setSeen((current) => ({ ...current, run: current.run + 1, answered: false, stopped: false }));
   }, []);
   // `loader` is new on every render; the run says when its inputs change.
   const load = useEffectEvent(loader);
@@ -325,7 +332,7 @@ export function useResource<T>(
     const window = pageWindow();
     if (!rereadOnRestore || window === undefined) return undefined;
     const reread = (event: unknown): void => {
-      if (isRestore(event)) setSeen((current) => ({ ...current, run: current.run + 1, answered: false }));
+      if (isRestore(event)) setSeen((current) => ({ ...current, run: current.run + 1, answered: false, stopped: false }));
     };
     window.addEventListener("pageshow", reread);
     return () => {
@@ -340,8 +347,21 @@ export function useResource<T>(
     return watchResource(current, reload);
   }, [hash, reload]);
 
+  // An answer read under a session that ended is taken off the screen, and one still being read is let go. The page another
+  // tab signed out reads again at once; the one leaving for sign-in waits, since its read could still be answered under the old session.
+  useEffect(
+    () =>
+      onSessionEnd((readAgain) => {
+        setSettled(undefined);
+        setSeen((current) => ({ ...current, run: current.run + 1, answered: false, stopped: !readAgain }));
+      }),
+    [],
+  );
+  useEffect(() => onReadAgain(() => setSeen((current) => (current.stopped ? { ...current, run: current.run + 1, stopped: false } : current))), []);
+
   // `seen` is a new object exactly when the run changes, so this runs once per run, with the deps it reads for.
   useEffect(() => {
+    if (seen.stopped) return undefined;
     const asked = { run: seen.run, ask: seen.ask };
     const current = keyNow();
     if (current !== undefined) {

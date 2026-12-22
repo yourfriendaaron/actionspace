@@ -120,6 +120,28 @@ export function hasDimension(series: readonly MetricSeriesRow[]): boolean {
 }
 
 /**
+ * Each dimension value in the series and its label, in the metric's order. A
+ * chart groups by the label, so a label two values share is numbered from the
+ * second on ("Other region (2)"): one group would drop or join their numbers.
+ */
+export function dimensionLabels(
+  series: readonly MetricSeriesRow[],
+  dimension: MetricDimensionLabels,
+): ReadonlyMap<string | null, string> {
+  const labels = new Map<string | null, string>();
+  const taken = new Set<string>();
+  for (const { dimension: value } of series) {
+    if (value === undefined || labels.has(value)) continue;
+    const label = dimension.label(value);
+    let own = label;
+    for (let count = 2; taken.has(own); count += 1) own = `${label} (${String(count)})`;
+    taken.add(own);
+    labels.set(value, own);
+  }
+  return labels;
+}
+
+/**
  * Every series row, in the metric's order, as both views show it. A series
  * cut by a dimension needs the caller's labels, or a raw value would reach the
  * page; that is refused rather than printed.
@@ -139,15 +161,17 @@ export function metricRows(
         "so each value reaches the page as the reader names it.",
     );
   }
+  const labels = cut && dimension !== undefined ? dimensionLabels(result.series, dimension) : undefined;
   return result.series.map((row) => {
     const period = formatBucket(row.bucket, grain, locale);
-    if (!cut || dimension === undefined) return { id: row.bucket, period, value: row.value };
+    if (labels === undefined) return { id: row.bucket, period, value: row.value };
     const value = row.dimension ?? null;
+    const label = labels.get(value);
     return {
       // `=` before a value, so a null and an empty string stay two ids.
       id: value === null ? `${row.bucket}|none` : `${row.bucket}|=${value}`,
       period,
-      dimension: dimension.label(value),
+      ...(label === undefined ? {} : { dimension: label }),
       value: row.value,
     };
   });

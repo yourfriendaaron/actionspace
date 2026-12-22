@@ -145,6 +145,7 @@ const LIVE_ELSEWHERE = ["packages/kernel-fixture/test/sign-in-journey.test.ts"];
 const ISOLATED_TESTS = [
   "packages/capability/test/operator.test.ts",
   "packages/conformance/test/repository.test.ts",
+  "packages/design-system/test/app-build.test.ts",
   "packages/design-system/test/billing-overview-page.test.tsx",
   "packages/design-system/test/calendar-chain.test.tsx",
   "packages/design-system/test/dashboard-page.test.tsx",

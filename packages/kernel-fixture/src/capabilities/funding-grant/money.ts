@@ -736,7 +736,10 @@ export function defineFundingMoney(registry: Registry, deps: FundingMoneyDeps): 
     rest: { method: "POST", path: "/v1/supplier-payees" },
     concurrency: { expected_version: "expected_version" },
     reversal: { none: true, reason: "a payee is changed by recording it again; a mandate that named it keeps its snapshot" },
-    failure_states: [{ code: "conflict", status: 409, when: "the payee changed since it was read" }],
+    failure_states: [
+      { code: "conflict", status: 409, when: "the payee changed since it was read" },
+      { code: "not_found", status: 404, when: "the payee is not recorded, or a delivery on a grant the caller is no officer of is paid to it" },
+    ],
     input: z.strictObject({
       funding_grant_id: MONEY_ID,
       payee_id: MONEY_ID.optional(),
@@ -757,6 +760,11 @@ export function defineFundingMoney(registry: Registry, deps: FundingMoneyDeps): 
         if (recorded === "duplicate") throw new Conflict("payee_exists", "A payee with that id exists.");
         return { id: recorded.payee_id, version: recorded.version };
       }
+      // A payee names no grant: the grants whose deliveries it is paid for govern it, never the one the caller names.
+      const outside = [...store.deliveries.values()].some(
+        (delivery) => delivery.payee_id === input.payee_id && !officer.some((relation) => store.related(delivery.funding_grant_id, relation).includes(ctx.acting_for.sub)),
+      );
+      if (outside) throw new NotFound(N.resource_payee, input.payee_id);
       const changed = await deps.money.updatePayee(tx(ctx), { payee_id: input.payee_id, expected_version: input.expected_version ?? 0, write });
       if (changed === "not_found") throw new NotFound(N.resource_payee, input.payee_id);
       if (changed === "stale") throw new Conflict("version_mismatch", "The payee changed since it was read.");

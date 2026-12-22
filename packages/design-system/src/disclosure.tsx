@@ -100,7 +100,8 @@ function Sources({ sources }: { sources: readonly SafeSource[] }): ReactNode {
             >
               {source.title}
             </Link>{" "}
-            <span data-cf="agent-source-host">{source.host}</span>
+            {/* Isolated left to right, so no control in the title reorders the address. */}
+            <span data-cf="agent-source-host" dir="ltr">{source.host}</span>
           </ListItem>
         ))}
       </UnorderedList>

@@ -50,7 +50,7 @@ export interface FeatureContext {
   readonly props: CalendarProps;
   /** The team zone the calendar draws in. */
   readonly timeZone: string;
-  /** The instant that is now: `props.now`, else the clock at mount. */
+  /** The instant that is now: `props.now`, else the clock as last read, on a move or as the team's date turned. */
   readonly now: Date;
   /** Today in the team zone, `YYYY-MM-DD`. */
   readonly today: string;

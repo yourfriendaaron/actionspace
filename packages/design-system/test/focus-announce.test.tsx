@@ -5,13 +5,13 @@
  * through it.
  */
 
-import { act, useState, type ReactNode } from "react";
+import { act, StrictMode, useState, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Window } from "happy-dom";
 
-import { ANNOUNCE_CLEAR_MS, AnnouncerProvider, Toast, useAnnounce } from "../src/announce.js";
+import { ANNOUNCE_CLEAR_MS, ANNOUNCE_HOLD_MS, AnnouncerProvider, Toast, useAnnounce } from "../src/announce.js";
 // The class an app's API client rejects with, from that client, so the Toast is proved to match the same class.
 import { SignInRedirect } from "../src/app/api.js";
 import { useFocusOnceRendered } from "../src/focus.js";
@@ -160,6 +160,10 @@ describe("AnnouncerProvider", () => {
       vi.advanceTimersByTime(ANNOUNCE_CLEAR_MS);
     });
     expect(region?.textContent).toBe("Saved.");
+    act(() => {
+      vi.advanceTimersByTime(ANNOUNCE_HOLD_MS);
+    });
+    expect(region?.textContent, "the last message said stays").toBe("Saved.");
 
     act(() => {
       container.querySelector("button")?.click();
@@ -169,6 +173,69 @@ describe("AnnouncerProvider", () => {
       vi.advanceTimersByTime(ANNOUNCE_CLEAR_MS);
     });
     expect(region?.textContent).toBe("Saved.");
+  });
+
+  /** What the region holds, one entry per change, over the next `ms`. */
+  function heard(ms: number): { at: number; text: string }[] {
+    const region = container.querySelector('[data-cf="announcer"]');
+    const changes = [{ at: 0, text: region?.textContent ?? "" }];
+    for (let at = 10; at <= ms; at += 10) {
+      act(() => {
+        vi.advanceTimersByTime(10);
+      });
+      const text = region?.textContent ?? "";
+      if (text !== changes.at(-1)?.text) changes.push({ at, text });
+    }
+    return changes;
+  }
+
+  // Catches a message lost to the one after it, said out of order, replaced before a screen reader read it, or said twice for one wait.
+  it("says messages given together in order, each held, and one already waiting once", () => {
+    vi.useFakeTimers();
+    function Three(): ReactNode {
+      const announce = useAnnounce();
+      return (
+        <button
+          onClick={() => {
+            for (const message of ["Invoice sent.", "Sync failed.", "Invoice paid.", "Sync failed."]) announce(message);
+          }}
+        >
+          Say
+        </button>
+      );
+    }
+    render(
+      <AnnouncerProvider>
+        <Three />
+      </AnnouncerProvider>,
+    );
+    act(() => {
+      container.querySelector("button")?.click();
+    });
+    const said = heard(5000);
+    expect(said.filter((each) => each.text !== "").map((each) => each.text)).toEqual(["Invoice sent.", "Sync failed.", "Invoice paid."]);
+    for (const [index, each] of said.entries()) {
+      const next = said[index + 1];
+      // 350 ms is the least a message is left before the region is emptied for the next.
+      if (each.text !== "" && next !== undefined) expect(next.at - each.at, each.text).toBeGreaterThanOrEqual(350);
+    }
+    expect(container.querySelector('[data-cf="announcer"]')?.textContent, "the last stays").toBe("Invoice paid.");
+  });
+
+  // Catches a StrictMode remount that queues a toast's message twice or loses it, and a stopped queue that never speaks again.
+  it("says a toast's message once under StrictMode, then the next", () => {
+    vi.useFakeTimers();
+    const tree = (title: string): ReactNode => (
+      <StrictMode>
+        <AnnouncerProvider>
+          <Toast kind="success" title={title} />
+        </AnnouncerProvider>
+      </StrictMode>
+    );
+    render(tree("Saved."));
+    expect(heard(2000).map((each) => each.text)).toEqual(["", "Saved."]);
+    render(tree("Sent."));
+    expect(heard(ANNOUNCE_CLEAR_MS + ANNOUNCE_HOLD_MS).at(-1)?.text).toBe("Sent.");
   });
 
   it("refuses a hook used outside it, because the toast would be silent", () => {
@@ -330,7 +397,7 @@ describe("Toast", () => {
     const sent = request();
     const said = (): string | null | undefined => {
       act(() => {
-        vi.advanceTimersByTime(ANNOUNCE_CLEAR_MS);
+        vi.advanceTimersByTime(ANNOUNCE_CLEAR_MS + ANNOUNCE_HOLD_MS);
       });
       return container.querySelector('[data-cf="announcer"]')?.textContent;
     };
@@ -599,6 +666,9 @@ describe("Toast", () => {
       </AnnouncerProvider>,
     );
     act(() => {
+      vi.advanceTimersByTime(ANNOUNCE_CLEAR_MS);
+    });
+    act(() => {
       (actionButton() as unknown as { click(): void }).click();
     });
     await act(async () => {
@@ -606,7 +676,7 @@ describe("Toast", () => {
       await sent.promise;
     });
     act(() => {
-      vi.advanceTimersByTime(ANNOUNCE_CLEAR_MS);
+      vi.advanceTimersByTime(ANNOUNCE_CLEAR_MS + ANNOUNCE_HOLD_MS);
     });
     expect(container.querySelector('[data-cf="announcer"]')?.textContent).toBe("Restored.");
   });
@@ -696,6 +766,52 @@ describe("Toast", () => {
     expect(toast(), "closed once they have run, with no exit to play in a test DOM").toBeNull();
   });
 
+  // Catches a toast closed under the pointer, which hears no pointerleave once inert, held for good when it opens again.
+  it("counts its timeout again after it went under the pointer and opens anew", () => {
+    vi.useFakeTimers();
+    const tree = (open: boolean): ReactNode => (
+      <AnnouncerProvider>
+        <Toast kind="success" title="Event moved." timeout={5000} open={open} />
+      </AnnouncerProvider>
+    );
+    const toast = () => container.querySelector(".as-ds-toast");
+    render(tree(true));
+    act(() => {
+      toast()?.dispatchEvent(new page.PointerEvent("pointerover", { bubbles: true }));
+    });
+    render(tree(false));
+    expect(toast()).toBeNull();
+    render(tree(true));
+    act(() => {
+      vi.advanceTimersByTime(4999);
+    });
+    expect(toast()).not.toBeNull();
+    act(() => {
+      vi.advanceTimersByTime(1);
+    });
+    expect(toast(), "closed once its five seconds ran").toBeNull();
+  });
+
+  // Catches a hold dropped while the toast stays: the pointer is still on the button it pressed, and enters nothing again.
+  it("stays held under the pointer that pressed an action it keeps open for", async () => {
+    vi.useFakeTimers();
+    render(
+      <AnnouncerProvider>
+        <Toast kind="success" title="Event moved." timeout={5000} action={{ label: "Undo", onClick: () => Promise.resolve(), keepOpen: true }} />
+      </AnnouncerProvider>,
+    );
+    const toast = () => container.querySelector(".as-ds-toast");
+    await act(async () => {
+      toast()?.dispatchEvent(new page.PointerEvent("pointerover", { bubbles: true }));
+      (actionButton() as unknown as { click(): void }).click();
+      await Promise.resolve();
+    });
+    act(() => {
+      vi.advanceTimersByTime(60_000);
+    });
+    expect(toast()).not.toBeNull();
+  });
+
   it("pauses its timeout while focus is inside it, and resumes once focus leaves", () => {
     vi.useFakeTimers();
     const outside = document.createElement("button");
@@ -715,6 +831,14 @@ describe("Toast", () => {
       vi.advanceTimersByTime(10_000);
     });
     expect(toast(), "held while focus is inside").not.toBeNull();
+    // Tab to the close control: focus leaves the button, not the toast.
+    act(() => {
+      (container.querySelector(".cds--actionable-notification__close-button") as unknown as { focus(): void }).focus();
+    });
+    act(() => {
+      vi.advanceTimersByTime(10_000);
+    });
+    expect(toast(), "still held while focus moves inside").not.toBeNull();
     act(() => {
       outside.focus();
     });

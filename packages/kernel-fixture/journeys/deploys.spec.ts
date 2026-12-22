@@ -72,6 +72,7 @@ test("create-form: a browser create writes, names what to correct, and leaves th
   await page.goto(APP_BASE);
   await expect(page.getByTestId("invoices-page")).toBeVisible({ timeout: 15_000 });
   await expectNoAxeViolations(page, SHIPPED.fixture);
+  await expect(page).toHaveTitle("Invoices · Fixture app");
   // The document is noindex in every environment, metadata and header alike.
   await expect(page.locator('meta[name="robots"]')).toHaveAttribute("content", "noindex, nofollow");
   const form = page.getByTestId("invoice-create");
@@ -84,6 +85,7 @@ test("create-form: a browser create writes, names what to correct, and leaves th
   const refusal = page.getByTestId("create-error");
   await expect(refusal).toContainText("a currency is three upper-case letters", { timeout: 15_000 });
   await expect(refusal).not.toContainText("422");
+  await expect(page.getByLabel("Currency")).toBeFocused();
   await expectNoAxeViolations(page, SHIPPED.fixture);
 
   // A new build reaches the page while the form is dirty, which holds the
@@ -93,6 +95,8 @@ test("create-form: a browser create writes, names what to correct, and leaves th
   await page.getByLabel("Currency").fill("USD");
   await form.getByRole("button", { name: "Create" }).click();
   await expect(page.getByText("PO-FORM-1")).toBeVisible({ timeout: 15_000 });
+  // The amount typed is the amount the list prints, in dollars and not cents.
+  await expect(page.locator("li", { hasText: "PO-FORM-1" })).toContainText("USD 1234.00");
   // The state reads as a label, never the API's raw enum.
   await expect(page.locator("li", { hasText: "PO-FORM-1" }).getByText("Draft")).toBeVisible();
   await expect(page.getByLabel("Purchase order")).toHaveValue("");
