@@ -1,0 +1,12 @@
+{
+  "steps": [
+    {
+      "when": "an app whose screens read through the live client or useResource",
+      "do": "Nothing required. A read asked after the session ended sends its own request and never joins one sent before, and an unkeyed useResource aborts its read when the session ends. A test that counts requests across a session's end sees one more."
+    },
+    {
+      "when": "an app whose migrations name an identifier outside ASCII directly before a quoted string",
+      "do": "Nothing required. The SQL checks read that string as PostgreSQL does, so a finding they missed after it can now appear."
+    }
+  ]
+}
