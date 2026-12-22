@@ -309,7 +309,11 @@ export function createFundingGrantRegistry(deps: FundingGrantRegistryDeps): Regi
       };
       const stored = store.insertHold(hold);
       // After commit, through the dispatch check, to the kernel's inbox (CONTRACT-NOTES 8).
-      await ctx.dispatch({ provider: KERNEL_INBOX_PROVIDER, target: stored.id, idempotency_key: `inbox:${stored.id}` });
+      await ctx.dispatch({ provider: KERNEL_INBOX_PROVIDER, target: stored.id, idempotency_key: `inbox:${stored.id}` }).catch((err: unknown) => {
+        // A refused inbox dispatch rolls the invocation back: the hold it staged is not kept either.
+        if (stored === hold) store.holds.delete(hold.id);
+        throw err;
+      });
       return { hold_id: stored.id, status: stored.status };
     },
   });

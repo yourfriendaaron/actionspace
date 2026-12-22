@@ -270,7 +270,7 @@ async function agentWorld(
           principal: { sub, type: "user" },
           acting_for: { sub, type: "user" },
           roles: [],
-          scopes: [N.scope_read, N.scope_money_move, N.scope_money_record],
+          scopes: [N.scope_read, N.scope_hold, N.scope_money_move, N.scope_money_record],
           claims: "fresh",
           token: { jti: `jti_${sub}_${String(requests)}`, ...token },
         }),
@@ -425,6 +425,18 @@ describe("mandate bounds", () => {
     // This grant's own officer changes it, whichever of their grants they name.
     store.relations.push({ resource: N.resource_funding_grant, id: "grant_other", relation: N.relation_finance_officer, subjectSub: OFFICER });
     await expect(w.person(change)).resolves.toMatchObject({ id: office.payee_id });
+  });
+
+  it("keeps no hold whose inbox post was refused, so the retry reaches the grant manager (CAP-30c)", async () => {
+    const w = await agentWorld();
+    const hold = { capability: N.stage_hold, input: { ...grantId, purchase_request_id: j8PurchaseId("A") } };
+    const stage = w.funding.ports.effects.stage;
+    w.funding.ports.effects.stage = () => Promise.reject(new Error("the outbox refused the row"));
+    await expect(w.person(hold)).rejects.toThrow();
+    expect(w.funding.store.holds.size).toBe(0);
+    w.funding.ports.effects.stage = stage;
+    const held = (await w.person(hold)) as { hold_id: string };
+    expect(w.inbox.items).toEqual([expect.objectContaining({ ref_id: held.hold_id, recipient_sub: J8_PEOPLE.grant_manager })]);
   });
 
   it.each([N.record_supplier_payee, N.record_purchase_delivery])("answers a cloud agent's call to %s 403, and writes nothing", async (name) => {

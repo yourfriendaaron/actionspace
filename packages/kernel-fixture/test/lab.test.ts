@@ -122,7 +122,14 @@ function compose() {
       }),
       { correlation_id: `cor_settle_${String(++requests)}`, request_id: `req_${String(requests)}`, surface: "rest" },
     );
-  return { store, paper, repository, inbox, memory, act, settle, clock };
+  /** Runs `work` while the outbox refuses every row. */
+  const refusing = async (work: () => Promise<unknown>): Promise<void> => {
+    const stage = ports.effects.stage;
+    ports.effects.stage = () => Promise.reject(new Error("the outbox refused the row"));
+    await expect(work()).rejects.toThrow();
+    ports.effects.stage = stage;
+  };
+  return { store, paper, repository, inbox, memory, act, settle, clock, refusing };
 }
 
 describe("the lab app's mitigation step (CAP-31c, CAP-22)", () => {
@@ -192,6 +199,28 @@ describe("the lab app's outward acts on request (SEC-21f, AUTHZ-15a)", () => {
     const staged = app.store.stagedActs.get(out.staged_act_id)!;
     expect(await app.settle({ staged_act_id: staged.id, outcome: "refused", confirmer_sub: REQUESTER, payload_hash: staged.payload_hash })).toMatchObject({ status: "refused" });
     expect(app.store.allocations.get(app.paper.allocation_id)).toMatchObject({ state: "open", holder_sub: null });
+  });
+
+  it.each([
+    [N.reserve_gpu_allocation, (paper: { id: string; allocation_id: string }) => ({ paper_id: paper.id, allocation_id: paper.allocation_id, days: 2 })],
+    [N.file_deposit_request, (paper: { id: string; repository_id: string }) => ({ paper_id: paper.id, repository_id: paper.repository_id, slots: ["title"] })],
+  ] as const)("keeps no staged %s whose inbox post was refused, so the retry reaches the requester (CAP-30c)", async (name, inputOf) => {
+    const app = compose();
+    await app.refusing(() => app.act(name, inputOf(app.paper)));
+    expect(app.store.stagedActs.size).toBe(0);
+    const out = (await app.act(name, inputOf(app.paper))) as { staged_act_id: string };
+    expect(app.inbox.items).toEqual([expect.objectContaining({ ref_id: out.staged_act_id, recipient_sub: REQUESTER })]);
+  });
+
+  it("keeps no deposit whose send was refused, so the redelivered confirmation files it", async () => {
+    const app = compose();
+    const out = (await app.act(N.file_deposit_request, { paper_id: app.paper.id, repository_id: app.paper.repository_id, slots: ["title"] })) as { staged_act_id: string };
+    const confirm = { staged_act_id: out.staged_act_id, outcome: "confirmed", confirmer_sub: REQUESTER, payload_hash: app.store.stagedActs.get(out.staged_act_id)!.payload_hash };
+    await app.refusing(() => app.settle(confirm));
+    expect(app.store.deposits.size).toBe(0);
+    expect(app.store.stagedActs.get(out.staged_act_id)).toMatchObject({ status: "staged" });
+    expect(await app.settle(confirm)).toMatchObject({ status: "confirmed" });
+    expect(app.repository.outcomes.filter((one) => one.effect.provider === N.deposit_provider).map((one) => one.outcome)).toEqual(["sent"]);
   });
 
   it("lapses a staged act whose deadline passed instead of running it on a late confirmation, and frees its slot (CAP-30)", async () => {
