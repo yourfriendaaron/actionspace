@@ -12,7 +12,7 @@ import objectKeyFromGenerator from "../../src/eslint/rules/object-key-from-gener
 import noUnsanitizedHtml from "../../src/eslint/rules/no-unsanitized-html.js";
 import noEmptyCatch from "../../src/eslint/rules/no-empty-catch.js";
 import requireNoindex from "../../src/eslint/rules/require-noindex.js";
-import { capabilityFile, jsxTester, surfaceFile, tester } from "./tester.js";
+import { capabilityFile, surfaceFile, tester } from "./tester.js";
 
 const kernelFile = "/repo/apps/kernel/src/identity/issue.ts";
 const testFile = "/repo/apps/crm/test/firm.test.ts";
@@ -911,6 +911,7 @@ tester.run("cookie-carries-flags", cookieCarriesFlags, {
     { code: "cookies().set({ name: 'session', value: id, httpOnly: true, secure: true, sameSite: 'strict' });", filename: surfaceFile },
     { code: "headers.append('Set-Cookie', `session=${id}; Path=/; HttpOnly; Secure; SameSite=Strict`);", filename: surfaceFile },
     { code: "return new Response(null, { headers: { 'Set-Cookie': 'session=; Max-Age=0; HttpOnly; Secure; SameSite=Lax' } });", filename: surfaceFile },
+    { code: "setCookie(c, 'session', id, { httpOnly: true, secure: true, sameSite: 'lax' as const });", filename: surfaceFile },
     // Built elsewhere: the rule cannot see through.
     { code: "res.cookie('session', id, sessionCookieOptions);", filename: surfaceFile },
     { code: "res.cookie('session', id, { ...sessionCookieOptions });", filename: surfaceFile },
@@ -978,6 +979,11 @@ tester.run("cookie-carries-flags", cookieCarriesFlags, {
       // A value the rule cannot read (`undefined`, a template, an identifier) is
       // one the environment decides, as `none` is.
       code: "res.cookie('session', id, { httpOnly: true, secure: true, sameSite: undefined });",
+      filename: surfaceFile,
+      errors: [{ messageId: "missingFlags", data: { missing: "sameSite" } }],
+    },
+    {
+      code: "res.cookie('session', id, { httpOnly: true, secure: true, sameSite: 'none' as const });",
       filename: surfaceFile,
       errors: [{ messageId: "missingFlags", data: { missing: "sameSite" } }],
     },
