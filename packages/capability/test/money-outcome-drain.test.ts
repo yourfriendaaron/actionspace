@@ -288,6 +288,50 @@ describe("the seven money states (CONN-22d)", () => {
     w.log.expectEvent("vendor_refund_unrecorded", { payment_id: payment.payment_id, amount_minor: 7_000 });
   });
 
+  it("leaves the app's refund pending while the vendor's total covers only refunds the vendor made itself", async () => {
+    const w = await world();
+    const collection_id = await w.collect("pr_a", 35_000);
+    const paymentOf = () => [...w.store.state.payments.values()].find((one) => one.collection_id === collection_id)!;
+    /** The vendor's total from its next read on: the read here spends the state its script still repeats. */
+    const refunded = async (refunded_minor: number) => {
+      w.provider.outcomes(recordRefOf(purchase("pr_a")), { state: "partially_refunded", amount_minor: 35_000, refunded_minor });
+      await w.provider.status({ payment_id: paymentOf().vendor_ref!, rail: "card_link" });
+    };
+    const poll = async () => {
+      w.advance(MONEY_OUTCOME_DRAIN.poll_seconds * 1000);
+      await w.run();
+    };
+    const refund = (refund_id: string, amount_minor: number) =>
+      w.inUnit(async (tx) => {
+        const payment = paymentOf();
+        await w.store.recordRefund(tx, { refund_id, payment_id: payment.payment_id, operation_id: `op:${refund_id}`, amount_minor, source: "capability" });
+        await w.store.watchOutcome(tx, { kind: "refund", row_id: refund_id, reservation_id: `rsv_${refund_id}`, accountable_sub: GRANTOR, watched_at: T0 });
+        await w.store.markSent(tx, { kind: "refund", row_id: refund_id, vendor_ref: `re_${refund_id}` });
+      });
+    const states = () => Object.fromEntries([...w.store.state.refunds.values()].filter((row) => row.source !== "vendor").map((row) => [row.refund_id, row.state]));
+    w.provider.outcomes(recordRefOf(purchase("pr_a")), "succeeded");
+    await w.run();
+    await refunded(7_000);
+    await poll();
+    // The vendor's 7,000 came first: it covers none of the app's 5,000.
+    await refund("rfd_1", 5_000);
+    await poll();
+    expect(states()).toEqual({ rfd_1: "pending" });
+    expect(w.settles.map((one) => one.reservation_id)).not.toContain("rsv_rfd_1");
+    await refunded(12_000);
+    await poll();
+    expect(states()).toEqual({ rfd_1: "succeeded" });
+    // The vendor makes 2,000 more after that refund, and another of the app's waits behind both.
+    await refunded(14_000);
+    await poll();
+    await refund("rfd_2", 3_000);
+    await poll();
+    expect(states()).toEqual({ rfd_1: "succeeded", rfd_2: "pending" });
+    await refunded(17_000);
+    await poll();
+    expect(states()).toEqual({ rfd_1: "succeeded", rfd_2: "succeeded" });
+  });
+
   it("records a succeeded amount other than the link's as reported and logs payment_amount_mismatch", async () => {
     const w = await world();
     const col = await w.collect("pr_a", 35_000);
