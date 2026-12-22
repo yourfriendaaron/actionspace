@@ -28,6 +28,8 @@ import { securityHeaders } from "./security-headers.js";
 
 /** What a caller is told. The size is not quoted: it is a bound, not a budget. */
 const OVERSIZED_DETAIL = "The request body is larger than this endpoint will read.";
+/** What the bridge carries (`API-08`). Node's server also hands on TRACE, which `Request` refuses. */
+const ALLOWED = "GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS";
 const BAD_HOST_DETAIL = "The Host header does not name a host.";
 
 export interface ListenOptions {
@@ -140,9 +142,16 @@ function writeNodeResponse(
 }
 
 /** A refusal the bridge answers itself: the problem document under the correlation id. */
-function refuse(nodeResponse: ServerResponse, err: DomainError, correlation_id: string, typeBaseUri: string, close: boolean): void {
+function refuse(
+  nodeResponse: ServerResponse,
+  err: DomainError,
+  correlation_id: string,
+  typeBaseUri: string,
+  close: boolean,
+  extra: Record<string, string> = {},
+): void {
   const body = problemDetails({ err, correlation_id, typeBaseUri });
-  const headers: Record<string, string> = { "content-type": "application/problem+json", "x-correlation-id": correlation_id };
+  const headers: Record<string, string> = { "content-type": "application/problem+json", "x-correlation-id": correlation_id, ...extra };
   if (close) headers.connection = "close";
   writeNodeResponse(nodeResponse, body.status, headers, Buffer.from(JSON.stringify(body)), close);
 }
@@ -194,6 +203,11 @@ export async function listen(app: Hono, options: ListenOptions): Promise<Listeni
           return;
         }
         const method = req.method ?? "GET";
+        if (method === "TRACE") {
+          const err = new DomainError({ code: "method_not_allowed", detail: `Allowed: ${ALLOWED}.` });
+          refuse(nodeResponse, err, newCorrelationId(), options.typeBaseUri, true, { allow: ALLOWED });
+          return;
+        }
         // The socket's peer, for a per-address limit: `nodePeerAddress` reads it back.
         const env: NodeServerEnv = { remoteAddress: req.socket.remoteAddress };
         // GET and HEAD carry no body (`API-19`).

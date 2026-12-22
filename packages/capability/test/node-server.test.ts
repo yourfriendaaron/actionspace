@@ -116,6 +116,18 @@ describe("listen", () => {
     expect(lines[0]?.fields.correlation_id).toBe("corr-2");
   });
 
+  it("answers TRACE with 405 and the methods it carries, and logs no failure of its own", async () => {
+    const lines: string[] = [];
+    const app = new Hono();
+    app.get("/hello", (c) => c.text("hi"));
+    running = await listen(app, { host: "127.0.0.1", port: 0, maxBodyBytes: MAX, typeBaseUri, logger: { internal: (event) => lines.push(event) } });
+    const res = await plainCall(running.port, "TRACE", "/hello", {});
+    expect(res.status).toBe(405);
+    expect(res.headers.allow).toBe("GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS");
+    expect(JSON.parse(res.text)).toMatchObject({ code: "method_not_allowed", status: 405 });
+    expect(lines).toEqual([]);
+  });
+
   /** A POST whose body stops part way, then `end`; what the bridge logged once its request closed. */
   const cutOff = async (end: (req: IncomingMessage, client: Socket) => void): Promise<{ event: string; fields: Record<string, unknown> }[]> => {
     const lines: { event: string; fields: Record<string, unknown> }[] = [];
