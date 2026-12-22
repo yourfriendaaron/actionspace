@@ -12,7 +12,7 @@ import type { RuntimePgConnection } from "@yourfriendaaron/runtime-pg";
 import { migrateKernel } from "../../src/commands/migrate.js";
 import type { KernelDatabaseRoles } from "../../src/commands/role-split.js";
 import type { SqlClient } from "../../src/db-client.js";
-import { provisionPartitions, pruneAuditPeriodEnvelope, runAuditOps, setFlag, clearFlag } from "../../src/db/audit/jobs.js";
+import { provisionPartitions, pruneAuditPeriodEnvelope, runAuditOps, runRetention, setFlag, clearFlag } from "../../src/db/audit/jobs.js";
 import { createAuditStore } from "../../src/db/audit/store.js";
 import { liveDbConfig } from "../../../runtime-pg/test/live/env.js";
 
@@ -36,7 +36,7 @@ function monthsAfter(from: string, months: number): string {
 }
 
 beforeAll(async () => {
-  db = await createIsolatedDatabase(liveDbConfig, { prefix: "kernel_auditops", maxConnections: 2 });
+  db = await createIsolatedDatabase(liveDbConfig, { prefix: "kernel_auditops", maxConnections: 4 });
   for (const role of Object.values(ROLES)) await createRoleOnce(db, `CREATE ROLE ${role} NOLOGIN`);
   await db.raw(`GRANT CREATE ON DATABASE ${db.name} TO ${ROLES.owner}`);
   await migrateKernel(db.client, { roles: ROLES });
@@ -58,8 +58,8 @@ afterAll(async () => {
   await db?.close();
 });
 
-const partitionStands = async () =>
-  (await db.raw(`SELECT to_regclass($1) AS t`, [`kernel.audit_log_${period.replace("-", "_")}`])).rows[0]?.["t"] !== null;
+const partitionStands = async (month = period) =>
+  (await db.raw(`SELECT to_regclass($1) AS t`, [`kernel.audit_log_${month.replace("-", "_")}`])).rows[0]?.["t"] !== null;
 
 describe("the audit-maintenance run as the operator role (AUD-14, AUD-15a)", () => {
   it("anchors and verifies, keeps an unexported or held period, then drops it exported with one audit row", async () => {
@@ -88,5 +88,60 @@ describe("the audit-maintenance run as the operator role (AUD-14, AUD-15a)", () 
     expect(audited.rows).toEqual([{ id: period }]);
     // The chain still verifies from its last anchor.
     expect((await run()).verification.ok).toBe(true);
+  });
+
+  it("stops at a hold another session commits between two drops, and a hold set during a drop waits for it", async () => {
+    const [second, third] = [monthsAfter(period, 1).slice(0, 7), monthsAfter(period, 2).slice(0, 7)] as [string, string];
+    const now = monthsAfter(period, 27);
+    await provisionPartitions(db.client, { now: monthsAfter(period, 1), ahead_months: 1, owner: ROLES.operator });
+    await provisionPartitions(db.client, { now, ahead_months: 1, owner: ROLES.operator });
+    await db.raw(`UPDATE kernel.audit_anchors SET exported_at = now()`);
+    const other = await db.connect();
+    try {
+      await other.query(`SET ROLE ${ROLES.operator}`);
+      const holder: SqlClient = { query: (text, values) => other.query(text, values) };
+      const options = { now, retention_months: 24, build_stamp: () => STAMP };
+
+      // The hold commits once the first period dropped, before the second one's transaction opens.
+      let begun = 0;
+      const between: SqlClient = {
+        query: async (text, values) => {
+          if (text === "BEGIN" && (begun += 1) === 2) await setFlag(holder, "legal_hold", "test");
+          return connection.query(text, values);
+        },
+      };
+      expect(await runRetention(between, options)).toEqual({ dropped: [second], held: true, pending_export: [] });
+      expect(await partitionStands(second)).toBe(false);
+      expect(await partitionStands(third)).toBe(true);
+      await clearFlag(holder, "legal_hold");
+
+      // The hold arrives while the second period's drop is running.
+      let hold: Promise<void> | undefined;
+      let settled = false;
+      const during: SqlClient = {
+        query: async (text, values) => {
+          if (text.startsWith("DROP TABLE")) {
+            hold = setFlag(holder, "legal_hold", "test").finally(() => {
+              settled = true;
+            });
+            await expect
+              .poll(
+                async () =>
+                  settled ||
+                  (await db.raw(`SELECT 1 FROM pg_locks WHERE relation = 'kernel.audit_retention_flags'::regclass AND NOT granted`)).rows.length > 0,
+              )
+              .toBe(true);
+            expect(settled).toBe(false);
+          }
+          return connection.query(text, values);
+        },
+      };
+      expect(await runRetention(during, options)).toEqual({ dropped: [third], held: false, pending_export: [] });
+      await hold;
+      expect((await runRetention(operator, options)).held).toBe(true);
+    } finally {
+      await other.query("RESET ROLE");
+      await other.release();
+    }
   });
 });
