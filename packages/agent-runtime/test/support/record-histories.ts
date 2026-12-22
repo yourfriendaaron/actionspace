@@ -150,6 +150,23 @@ const scenarios: Scenario[] = [
       await h.result();
     },
   },
+  {
+    // Past `LATE_TRIGGER_PATCH`: a trigger arrives while the model gives its finish, and the task reads it in another round.
+    name: "late-trigger",
+    rounds: [{ output: { finish: "Watched." } }, { output: { finish: "Read the change." } }],
+    prepare: (app, signal) => {
+      const settle = app.authority.ledger.settle.bind(app.authority.ledger);
+      let sent = false;
+      app.authority.ledger.settle = async (args) => {
+        if (!sent) await signal(trigger("v2"));
+        sent = true;
+        await settle(args);
+      };
+    },
+    drive: async (h) => {
+      await h.result();
+    },
+  },
 ];
 
 // Named scenarios only: a history committed before a patch is never recorded again by the code after

@@ -120,6 +120,43 @@ describe("an agent task on the time-skipping server", () => {
     expect(app.effects.notes).toHaveLength(1);
   }, 60_000);
 
+  /** Runs a task whose model answers `outputs` in turn, while a second trigger arrives during model call `during`. */
+  const triggeredMidRound = async (outputs: unknown[], during: number, max_rounds: number) => {
+    const read: number[] = [];
+    let signal: () => Promise<unknown> = async () => undefined;
+    const model = async (request: unknown) => {
+      read.push((request as { history: { kind: string }[] }).history.filter((entry) => entry.kind === "trigger").length);
+      if (read.length === during) await signal();
+      return { output: outputs[read.length - 1] };
+    };
+    const app = appFixture({ model: Object.assign(model, { calls: [] }) as never });
+    const taskQueue = freshQueue();
+    const worker = await startWorker({ env, taskQueue, workflowBundle: current, activities: app.activities });
+    const base = taskSpec();
+    const spec = { ...base, limits: { ...base.limits, max_rounds } };
+    signal = () => env.client.workflow.getHandle(spec.task_id).signal(AGENT_RUNTIME_NAMES.signal_trigger, trigger("v2"));
+    const end: TaskEnd = await (await start(spec, taskQueue)).result();
+    await worker.stop();
+    return { end: endWithText(app.store, end), read, posted: app.authority.inbox.items };
+  };
+
+  // Catches: a trigger the drain marked dispatched, dropped by a task whose last word came after it.
+  it.each([
+    ["a finish", { finish: "Grant watched." }],
+    ["the agent's own handoff", { handoff: { ask: "a", collected: "c", found: "f", why_stopped: "w", recommended_step: "r" } }],
+  ])("reads a trigger that arrives while the model gives %s, in another round", async (_what, first) => {
+    const { end, read } = await triggeredMidRound([first, { finish: "Read the change." }], 1, 10);
+    expect(end).toEqual({ kind: "completed", summary: "Read the change." });
+    expect(read).toEqual([1, 2]);
+  }, 60_000);
+
+  it("hands a trigger it has no round left to read to a person, naming its record", async () => {
+    const { end, read, posted } = await triggeredMidRound([note("first look"), { finish: "Grant watched." }], 2, 2);
+    expect(read).toEqual([1, 1]);
+    expect(end).toMatchObject({ kind: "handed_off", reason: "round_limit" });
+    expect(posted).toEqual([expect.objectContaining({ handoff: expect.objectContaining({ why_stopped: expect.stringContaining(`${APP}.grant g-1`) }) })]);
+  }, 60_000);
+
   /** Runs one task on `app`'s activities and gives its end, or `running` once `patience` of simulated time passed. */
   const endWithin = async (app: ReturnType<typeof appFixture>, limits: Partial<AgentTaskSpec["limits"]>, patience: string, during?: (task_id: string) => Promise<unknown>) => {
     const taskQueue = freshQueue();

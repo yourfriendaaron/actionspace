@@ -21,7 +21,7 @@
 import { CancellationScope, ParentClosePolicy, condition, defineSignal, isCancellation, patched, proxyActivities, setHandler, startChild } from "@temporalio/workflow";
 import type { HandoffRecord } from "@yourfriendaaron/capability";
 import type { AgentTaskActivities } from "./activities.js";
-import { boundReply, whatRemains, whatWasDone, whyStopped } from "./bound-reply.js";
+import { boundReply, whatRemains, whatWasDone, whyStopped, withUnreadTriggers } from "./bound-reply.js";
 import { ListSets } from "./list-sets.js";
 import { toolNameOf } from "./harness.js";
 import { AGENT_RUNTIME_NAMES } from "./names.js";
@@ -87,6 +87,9 @@ export const TRANSCRIPT_STORE_PATCH = "transcript-store-v1";
  * once, after the task's start.
  */
 export const BOUNDED_ROUND_PATCH = "bounded-model-round-v1";
+
+/** `patched()` id of the late trigger: a task whose last word came after a trigger it had not read reads it, or hands it to a person. */
+export const LATE_TRIGGER_PATCH = "late-trigger-v1";
 
 /** One run of an activity, and its retries, which only a caller's own bound ends. */
 const ACTIVITY_RUN_MS = 120_000;
@@ -237,8 +240,12 @@ export function makeAgentTask(extensions: AgentTaskExtensions = {}, options: Age
       await acts.endTask({ spec, end: result, started_at_ms: startedAt, rounds: round, ...(open_worker_task_ids.length === 0 ? {} : { open_worker_task_ids }) });
       return result;
     };
-    const handOff = (reason: HandoffReason, handoff?: HandoffRecord): Promise<TaskEnd> =>
-      end({ kind: "handed_off", reason, handoff: handoff ?? boundReply(spec, reason, history) });
+    const handOff = (reason: HandoffReason, own?: HandoffRecord): Promise<TaskEnd> => {
+      const handoff = own ?? boundReply(spec, reason, history);
+      // A trigger the task never read goes to the person with the rest: no later drain sends it again.
+      const names = pending.length > 0 && patched(LATE_TRIGGER_PATCH);
+      return end({ kind: "handed_off", reason, handoff: names ? withUnreadTriggers(handoff, pending) : handoff });
+    };
     const takeTriggers = (): void => {
       for (const trigger of pending.splice(0)) history.push({ kind: "trigger", trigger });
     };
@@ -361,6 +368,18 @@ export function makeAgentTask(extensions: AgentTaskExtensions = {}, options: Age
       // An empty finish on the closing round answers through the bound reply, never a blank summary.
       const blank = turn?.kind === "finish" ? turn.summary.trim() === "" : outcome.kind === "recorded_turn" && outcome.blank === true;
       if (closing && turnKind === "finish" && blank) return handOff("round_limit");
+      // A trigger that arrived while the model gave its last word is one that word never saw. The drain has marked
+      // it dispatched and starts no ended task again, so the task reads it in another round before it ends.
+      if ((turnKind === "finish" || turnKind === "handoff") && control() === undefined && pending.length > 0 && patched(LATE_TRIGGER_PATCH)) {
+        if (round < spec.limits.max_rounds && Date.now() < deadline) {
+          takeTriggers();
+          // `MCP-32`: a set read before the trigger may have changed with it.
+          listSets.clear();
+          continue;
+        }
+        // No round is left: a person gets the trigger. The agent's own handoff already goes to one, in its own words.
+        if (turnKind === "finish") return handOff(round >= spec.limits.max_rounds ? "round_limit" : "wall_clock_limit");
+      }
       switch (turnKind) {
         case "finish":
           return end(turn?.kind === "finish" ? { kind: "completed", summary: turn.summary } : { kind: "completed", transcript_id: turnId ?? "" });
