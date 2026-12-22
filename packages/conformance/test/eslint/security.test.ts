@@ -1,13 +1,14 @@
 /** The security rules: `SEC-02` to `SEC-07`, `SEC-16`, `SEC-22`, `SEC-27`, `ERR-11`, `JWT-01`. The verifier-only clauses are in `verifier-only.test.ts`. */
 
+import { readFileSync } from "node:fs";
 import cookieCarriesFlags from "../../src/eslint/rules/cookie-carries-flags.js";
 import noAuthMockInTest from "../../src/eslint/rules/no-auth-mock-in-test.js";
 import noIdentitySdk from "../../src/eslint/rules/no-identity-sdk-outside-kernel.js";
-import noUnverifiedJwt from "../../src/eslint/rules/no-unverified-jwt.js";
+import noUnverifiedJwt, { renamedUnverifiedJwt } from "../../src/eslint/rules/no-unverified-jwt.js";
 import noMultiAlgorithm from "../../src/eslint/rules/no-multi-algorithm-validator.js";
 import noRawEnv from "../../src/eslint/rules/no-raw-env.js";
-import noSecretLogging from "../../src/eslint/rules/no-secret-logging.js";
-import noSqlInterpolation from "../../src/eslint/rules/no-sql-interpolation.js";
+import noSecretLogging, { optionalSecretLogging } from "../../src/eslint/rules/no-secret-logging.js";
+import noSqlInterpolation, { nestedSqlInterpolation } from "../../src/eslint/rules/no-sql-interpolation.js";
 import objectKeyFromGenerator from "../../src/eslint/rules/object-key-from-generator.js";
 import noUnsanitizedHtml from "../../src/eslint/rules/no-unsanitized-html.js";
 import noEmptyCatch from "../../src/eslint/rules/no-empty-catch.js";
@@ -16,6 +17,31 @@ import { capabilityFile, jsxTester, surfaceFile, tester } from "./tester.js";
 
 const kernelFile = "/repo/apps/kernel/src/identity/issue.ts";
 const testFile = "/repo/apps/crm/test/firm.test.ts";
+
+tester.run("no-unverified-jwt-renamed", renamedUnverifiedJwt, {
+  valid: [
+    { code: 'import { jwtVerify as check } from "jose"; await check(token, keys);', filename: capabilityFile },
+    { code: 'import type { decodeJwt as Decode } from "jose";', filename: capabilityFile },
+    { code: 'import JWT from "jsonwebtoken"; JWT.verify(token, key);', filename: capabilityFile },
+    // jose decodes base64url under the same method name, and no token.
+    { code: 'import * as base64url from "jose/base64url"; base64url.decode(text);', filename: capabilityFile },
+    { code: "const text = new TextDecoder(); text.decode(bytes);", filename: capabilityFile },
+    { code: 'import codec from "./codec.js"; codec.decode(bytes);', filename: capabilityFile },
+    // A later alias is not an import binding.
+    { code: 'import * as jose from "jose"; const read = jose.decodeJwt;', filename: capabilityFile },
+    // `no-unverified-jwt` reports these; a finding is not reported twice.
+    { code: 'import { decodeJwt } from "jose"; decodeJwt(token);', filename: capabilityFile },
+    { code: 'import { decode as read } from "hono/jwt"; read(token);', filename: capabilityFile },
+    { code: 'import jwt from "jsonwebtoken"; jwt.decode(token);', filename: capabilityFile },
+  ],
+  invalid: [
+    'import { jwtDecode as decode } from "jwt-decode"; decode(token);',
+    'import jwt_decode from "jwt-decode"; jwt_decode(token);',
+    'import { decodeJwt as read } from "jose"; read(token);',
+    'import JWT from "jsonwebtoken"; JWT.decode(token);',
+    'import * as tokens from "jsonwebtoken"; tokens.decode(token);',
+  ].map((code) => ({ code, filename: capabilityFile, errors: [{ messageId: "decodeWithoutVerify" as const }] })),
+});
 
 tester.run("no-unverified-jwt", noUnverifiedJwt, {
   valid: [
@@ -149,8 +175,15 @@ tester.run("no-raw-env", noRawEnv, {
     // A test reads a named, non-secret variable to find what it runs against.
     { code: 'const pipeline = process.env.PIPELINE ?? "local"; const ci = process.env["CI"] === "true";', filename: "/repo/apps/crm/test/pipeline.test.ts" },
     { code: "const mode = import.meta.env.MODE;", filename: "/repo/packages/scopes/test/scopes.test.ts" },
+    // The probe an adopter copies to scripts/ passes the rule where it lands.
+    { code: readFileSync(new URL("../../../../templates/probe-default-routes.mjs", import.meta.url), "utf8"), filename: "/repo/scripts/probe-default-routes.mjs" },
   ],
   invalid: [
+    {
+      code: 'const signin = process.env.SIGNIN_PREFIX ?? "";',
+      filename: "/repo/scripts/probe-default-routes.mjs",
+      errors: [{ messageId: "rawEnv" }],
+    },
     {
       code: "const url = process.env.DATABASE_URL;",
       filename: capabilityFile,
@@ -278,6 +311,40 @@ tester.run("no-secret-logging", noSecretLogging, {
       errors: [{ messageId: "secretLogged", data: { name: "headers" } }],
     },
   ],
+});
+
+tester.run("no-secret-logging-optional", optionalSecretLogging, {
+  valid: [
+    { code: 'logger.info("signed in", { id: ctx?.token?.jti });', filename: capabilityFile },
+    { code: 'logger.info("answered", { status: response?.status });', filename: capabilityFile },
+    // `no-secret-logging` reports these; a finding is not reported twice.
+    { code: 'logger.info("x", { h: req.headers });', filename: capabilityFile },
+    { code: 'logger.info("x", { headers: req?.headers });', filename: capabilityFile },
+  ],
+  invalid: [
+    'logger.info("x", { h: req?.headers });',
+    'logger.info("x", { t: ctx.session?.token });',
+    "logger.info(`signed in ${user?.password}`);",
+    'logger.info("x", { t: request?.headers.get("x-key") });',
+  ].map((code) => ({ code, filename: capabilityFile, errors: [{ messageId: "secretLogged" as const }] })),
+});
+
+tester.run("no-sql-interpolation-nested", nestedSqlInterpolation, {
+  valid: [
+    { code: 'db.query({ text: "select * from firm where id = $1", values: [id] });', filename: capabilityFile },
+    { code: 'db.query(all ? "select * from firm" : "select * from firm where id = $1", values);', filename: capabilityFile },
+    { code: "db.query({ text: `select * from ${assertIdentifier(table)}` });", filename: capabilityFile },
+    // Only a query config carries SQL under `text`.
+    { code: "tool.execute({ text: `Hello ${name}` });", filename: capabilityFile },
+    // `no-sql-interpolation` reports this; a finding is not reported twice.
+    { code: "db.query(`select * from firm where id = ${id}`);", filename: capabilityFile },
+  ],
+  invalid: [
+    "db.query({ text: `select * from firm where id = ${id}`, values: [] });",
+    "db.query(all ? 'select * from firm' : `select * from firm where id = ${id}`);",
+    "db.query(given ?? `select * from firm where id = ${id}`);",
+    "db.query({ text: all ? 'select * from firm' : 'select * from firm where id = ' + id });",
+  ].map((code) => ({ code, filename: capabilityFile, errors: [{ messageId: "interpolatedSql" as const }] })),
 });
 
 tester.run("no-sql-interpolation", noSqlInterpolation, {
@@ -696,6 +763,20 @@ tester.run("no-empty-catch", noEmptyCatch, {
   ],
 });
 
+const metaLayout = (meta: string): string => `export default () => <html><head>${meta}</head></html>;`;
+jsxTester.run("require-noindex over a meta element", requireNoindex, {
+  valid: [
+    { code: metaLayout('<meta name="robots" content="noindex, nofollow" />'), filename: "/repo/apps/crm/ui/app/layout.tsx" },
+    { code: metaLayout('<meta name={"robots"} content={"noindex"} />'), filename: "/repo/apps/crm/ui/app/layout.tsx" },
+  ],
+  invalid: [
+    '<meta name="robots" content="index, follow" />',
+    '<meta name="description" content="noindex" />',
+    '<meta name="googlebot" content="noindex" />',
+    '<meta name="robots" content={directive} />',
+  ].map((meta) => ({ code: metaLayout(meta), filename: "/repo/apps/crm/ui/app/layout.tsx", errors: [{ messageId: "missingNoindex" as const }] })),
+});
+
 /** RuleTester only: every layout glob is `.tsx`, and this repository lints none. */
 tester.run("require-noindex", requireNoindex, {
   valid: [
@@ -724,6 +805,10 @@ tester.run("require-noindex", requireNoindex, {
     // The meta-tag shape carries the object form too.
     {
       code: "export const meta = [{ name: 'robots', content: { index: false } }];",
+      filename: "/repo/apps/crm/ui/app/layout.tsx",
+    },
+    {
+      code: "export const metadata = { robots: { index: false } as const };",
       filename: "/repo/apps/crm/ui/app/layout.tsx",
     },
     // No `index` key emits no directive either way.
@@ -911,6 +996,7 @@ tester.run("cookie-carries-flags", cookieCarriesFlags, {
     { code: "cookies().set({ name: 'session', value: id, httpOnly: true, secure: true, sameSite: 'strict' });", filename: surfaceFile },
     { code: "headers.append('Set-Cookie', `session=${id}; Path=/; HttpOnly; Secure; SameSite=Strict`);", filename: surfaceFile },
     { code: "return new Response(null, { headers: { 'Set-Cookie': 'session=; Max-Age=0; HttpOnly; Secure; SameSite=Lax' } });", filename: surfaceFile },
+    { code: "setCookie(c, 'session', id, { httpOnly: true, secure: true, sameSite: 'lax' as const });", filename: surfaceFile },
     // Built elsewhere: the rule cannot see through.
     { code: "res.cookie('session', id, sessionCookieOptions);", filename: surfaceFile },
     { code: "res.cookie('session', id, { ...sessionCookieOptions });", filename: surfaceFile },
@@ -978,6 +1064,11 @@ tester.run("cookie-carries-flags", cookieCarriesFlags, {
       // A value the rule cannot read (`undefined`, a template, an identifier) is
       // one the environment decides, as `none` is.
       code: "res.cookie('session', id, { httpOnly: true, secure: true, sameSite: undefined });",
+      filename: surfaceFile,
+      errors: [{ messageId: "missingFlags", data: { missing: "sameSite" } }],
+    },
+    {
+      code: "res.cookie('session', id, { httpOnly: true, secure: true, sameSite: 'none' as const });",
       filename: surfaceFile,
       errors: [{ messageId: "missingFlags", data: { missing: "sameSite" } }],
     },

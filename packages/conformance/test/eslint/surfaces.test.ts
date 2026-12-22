@@ -174,8 +174,47 @@ tester.run("no-foreign-framework-idiom", noIdiom, {
     { code: "function next() { return items[0]; }\nconst a = next();", filename: surfaceFile },
     // A computed variable key names nothing at author time.
     { code: "res[method](payload);", filename: surfaceFile },
+    // The web's own Response and Request under the short names.
+    { code: "async function read() { const res = await fetchWithDeadline(url, {}); if (!res.ok) throw new Error(); return res.json(); }", filename: surfaceFile },
+    { code: "const res = new Response(null); res.headers.set('a', 'b');", filename: surfaceFile },
+    { code: "function read(res: Response) { return res.ok; }", filename: surfaceFile },
+    { code: "async function handler(req: Request): Promise<Response> { return forward(req.body); }", filename: surfaceFile },
+    { code: "const req = c.req.raw; forward(req.body);", filename: surfaceFile },
   ],
   invalid: [
+    {
+      code: 'app.get("/x", (req, res) => { res.json(req.body); });',
+      filename: surfaceFile,
+      errors: [{ messageId: "expressResponse" }, { messageId: "expressRequest" }],
+    },
+    {
+      // Express's types carry the web's names.
+      code: 'import type { Request, Response } from "express"; function h(req: Request, res: Response) { res.json(req.body); }',
+      filename: surfaceFile,
+      errors: [{ messageId: "expressResponse" }, { messageId: "expressRequest" }],
+    },
+    {
+      code: 'import type { Request } from "express"; function h(req: Request) { return req.body; }',
+      filename: surfaceFile,
+      errors: [{ messageId: "expressRequest" }],
+    },
+    {
+      // The import is missing; the pair is still an Express handler's.
+      code: "function h(req: Request, res: Response) { res.json(req.body); }",
+      filename: surfaceFile,
+      errors: [{ messageId: "expressResponse" }, { messageId: "expressRequest" }],
+    },
+    {
+      // A standard Request has no `params`.
+      code: "function h(req: Request) { return req.params.id; }",
+      filename: surfaceFile,
+      errors: [{ messageId: "expressRequest" }],
+    },
+    {
+      code: "const res = ctx.res; res.send(payload);",
+      filename: surfaceFile,
+      errors: [{ messageId: "expressResponse" }],
+    },
     {
       code: "res.json({ ok: true });",
       filename: surfaceFile,

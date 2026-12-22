@@ -9,7 +9,7 @@ import { type ESLint, Linter } from "eslint";
 import { describe, expect, it } from "vitest";
 import plugin from "../../src/eslint/index.js";
 import { matchesFile } from "../../src/eslint/layout.js";
-import connectorFailureLogged from "../../src/eslint/rules/connector-failure-logged.js";
+import connectorFailureLogged, { deadlineFailureLogged } from "../../src/eslint/rules/connector-failure-logged.js";
 import jobCarriesCorrelation from "../../src/eslint/rules/job-carries-correlation.js";
 import noConnectorInKernel from "../../src/eslint/rules/no-connector-in-kernel.js";
 import noJobDbAccess from "../../src/eslint/rules/no-job-db-access.js";
@@ -45,6 +45,34 @@ tester.run("job-carries-correlation", jobCarriesCorrelation, {
       filename: capabilityFile,
       options: [{ callees: ["run"] }],
       errors: [{ messageId: "missingCorrelation" }],
+    },
+  ],
+});
+
+tester.run("connector-failure-logged-deadline", deadlineFailureLogged, {
+  valid: [
+    {
+      code: `
+        async function call() {
+          const r = await fetchWithDeadline(url, { deadlineMs: 5000 });
+          if (!r.ok) logger.internal('connector_call_failed', { provider: 'acme', operation: 'list' });
+        }`,
+      filename: connectorFile,
+    },
+    { code: "await fetchWithDeadline(url, {});", filename: capabilityFile },
+    // `connector-failure-logged` reports this file; a finding is not reported twice.
+    { code: "await fetchWithDeadline(url, {}); await fetch(url);", filename: connectorFile },
+  ],
+  invalid: [
+    {
+      code: "export async function send() { return await fetchWithDeadline(url, { deadlineMs: 5000 }); }",
+      filename: connectorFile,
+      errors: [{ messageId: "failureNotLogged" }],
+    },
+    {
+      code: "await fetchWithDeadline(url, {}); logger.internal('connector_call_failed', { provider: 'acme' });",
+      filename: connectorFile,
+      errors: [{ messageId: "failureNotLogged" }],
     },
   ],
 });
