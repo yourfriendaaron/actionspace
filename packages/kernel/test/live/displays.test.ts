@@ -415,28 +415,72 @@ describe("a stopped or replaced display's codes and families over the real store
     expect(await liveCodes(display.id)).toBe(0);
   });
 
-  it("ends, on resume, the family a redemption founded in the instant of the suspend", async () => {
+  const liveFamilies = async (displayId: string) =>
+    Number((await handle.query(`SELECT count(DISTINCT family_id)::int AS n FROM kernel.display_refresh_token WHERE display_id = $1 AND revoked_at IS NULL`, [displayId])).rows[0]?.["n"]);
+
+  /** Redeems `code` with `act` committed between the redemption's two writes, its burn of the code and its insert of the family. */
+  const redeemAround = async (code: string, act: () => Promise<unknown>): Promise<Response> => {
+    const insert = displayStore.insertRefresh.bind(displayStore);
+    const consume = displayStore.consumeCode.bind(displayStore);
+    let writes = 0;
+    const second = async () => {
+      writes += 1;
+      if (writes === 2) await act();
+    };
+    displayStore.insertRefresh = async (token) => {
+      await second();
+      return insert(token);
+    };
+    displayStore.consumeCode = async (id, at) => {
+      await second();
+      return consume(id, at);
+    };
+    try {
+      const answer = await redeem(code);
+      expect(writes).toBe(2);
+      return answer;
+    } finally {
+      displayStore.insertRefresh = insert;
+      displayStore.consumeCode = consume;
+    }
+  };
+
+  it("leaves a replaced or stopped screen no session when the change commits between a redemption's two writes", async () => {
+    now = new Date(now.getTime() + 120_000);
+    const first = await authorize();
+    const display = await enroll(first.user_code);
+    const fresh = await authorize();
+    const replaced = await redeemAround(first.device_code, () => enroll(fresh.user_code, display.id));
+    expect(await liveFamilies(display.id)).toBe(0);
+    expect(await replaced.json()).toMatchObject({ error: "invalid_grant" });
+    const suspended = await redeemAround(fresh.device_code, () => suspendDisplay(displayStore, { displayId: display.id, now }));
+    expect(await liveFamilies(display.id)).toBe(0);
+    expect(await suspended.json()).toMatchObject({ error: "invalid_grant" });
+    // The screen enrolled last signs in.
+    await resumeDisplay(displayStore, { displayId: display.id });
+    const last = await authorize();
+    await enroll(last.user_code, display.id);
+    expect((await redeem(last.device_code)).status).toBe(200);
+  });
+
+  it("ends, on resume, a family still live from before the suspend", async () => {
     now = new Date(now.getTime() + 120_000);
     const pair = await authorize();
     const display = await enroll(pair.user_code);
-    const insert = displayStore.insertRefresh.bind(displayStore);
-    // The suspend commits between the redemption's burn of its code and the family it founds.
-    displayStore.insertRefresh = async (token) => {
-      await suspendDisplay(displayStore, { displayId: display.id, now });
-      return insert(token);
-    };
-    let issued: { refresh_token: string };
-    try {
-      const answer = await redeem(pair.device_code);
-      expect(answer.status).toBe(200);
-      issued = (await answer.json()) as { refresh_token: string };
-    } finally {
-      displayStore.insertRefresh = insert;
-    }
+    await suspendDisplay(displayStore, { displayId: display.id, now });
+    await displayStore.insertRefresh({
+      id: "tok_01DISPLAYLIVELATE",
+      familyId: "fam_01DISPLAYLIVELATE",
+      rotation: 1,
+      tokenHash: "f".repeat(64),
+      displayId: display.id,
+      clientId: CLIENT_ID,
+      issuedAt: now,
+      expiresAt: new Date(now.getTime() + DAY_MS),
+    });
+    expect(await liveFamilies(display.id)).toBe(1);
     expect((await resumeDisplay(displayStore, { displayId: display.id })).outcome).toBe("resumed");
-    now = new Date(now.getTime() + 5000);
-    const refreshed = await form("/token", { grant_type: "refresh_token", client_id: CLIENT_ID, client_secret: SECRET, refresh_token: issued.refresh_token });
-    expect(await refreshed.json()).toMatchObject({ error: "invalid_grant" });
+    expect(await liveFamilies(display.id)).toBe(0);
   });
 
   it("leaves one code standing when two administrators rebind one display at once", async () => {

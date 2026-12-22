@@ -504,6 +504,19 @@ describe("the device-code grant", () => {
     expect((await tokens(pair.device_code)).scope).toBe("notes:read");
   });
 
+  it("keeps an approved code redeemable when the refresh row fails to write", async () => {
+    const pair = await authorizeDevice();
+    await enroll(pair.user_code);
+    const insert = store.insertRefresh.bind(store);
+    store.insertRefresh = async () => {
+      throw new Error("the store is down");
+    };
+    expect(await (await poll(pair.device_code)).json()).toMatchObject({ error: "server_error" });
+    store.insertRefresh = insert;
+    now = new Date(now.getTime() + 5000);
+    expect((await poll(pair.device_code)).status).toBe(200);
+  });
+
   it("hands nothing to a poll that loses the code to another", async () => {
     const pair = await authorizeDevice();
     await enroll(pair.user_code);
@@ -515,7 +528,7 @@ describe("the device-code grant", () => {
     const lost = await poll(pair.device_code);
     expect(lost.status).toBe(400);
     expect(await lost.json()).toEqual({ error: "invalid_grant", error_description: "The device code has already been redeemed." });
-    expect(store.refresh.size).toBe(0);
+    expect([...store.refresh.values()].filter((row) => row.revokedAt === undefined)).toEqual([]);
   });
 
   it("logs a failure behind /device_authorization once, with its class (OBS-06)", async () => {
