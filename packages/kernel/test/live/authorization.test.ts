@@ -1095,6 +1095,41 @@ describe("Automatic grants at sign-in (AUTHZ-14), as the runtime role", () => {
     expect(await rolesOf(subject)).toEqual([]);
   });
 
+  it("marks removed a person whose last two roles are revoked at once, so an automatic grant declared later gives nothing back", async () => {
+    declare([]);
+    try {
+      const subject = await signIn("idp-auto-two-revokes", "two-revokes@auto.test");
+      const grantIds: string[] = [];
+      for (const role of ["notes.user", "notes.editor"]) {
+        const granted = (await call("grant_role", { user_subject: subject, app: "notes", role })) as { grant_id: string };
+        grantIds.push(granted.grant_id);
+      }
+      // Each revoke holds its transaction open until the other has settled too, or waits on it.
+      let settled = 0;
+      const overlapping = new Registry();
+      declareGrantCapabilities(
+        {
+          onGrantChange: async () => {
+            settled += 1;
+            await vi.waitFor(async () => expect(settled === 2 || (await waitingLocks()) > 0).toBe(true), { timeout: 10_000, interval: 50 });
+          },
+        },
+        overlapping,
+      );
+      const revoke = overlapping.get("revoke_role")!;
+      await Promise.all(grantIds.map((grant_id) => invoke(revoke, { grant_id }, admin(), META)));
+      expect(await rolesOf(subject)).toEqual([]);
+
+      declare([DECLARATION]);
+      later(60);
+      await signIn("idp-auto-two-revokes", "two-revokes@auto.test");
+      expect(await rolesOf(subject)).toEqual([]);
+      expect((await listing()).removed.map((row) => row.subject)).toContain(subject);
+    } finally {
+      declare([DECLARATION]);
+    }
+  });
+
   it("keeps Remove all access: a sign-in after it grants nothing", async () => {
     const subject = await signIn("idp-auto-removed", "removed@auto.test");
     expect(await rolesOf(subject)).toEqual(["notes.user"]);

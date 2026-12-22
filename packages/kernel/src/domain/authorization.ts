@@ -303,7 +303,9 @@ export async function dismissAccessRequest(
  * The bookkeeping a role change owes the plane, run in the change's unit: a
  * grant consumes the person's invite to the app and clears their mark on it;
  * a revoke that leaves them no role on the app marks them removed, by whom and
- * when.
+ * when. The unit holds the person's lock (`lockPerson`) from before the change:
+ * two revokes that each still saw the other's role would leave no mark, and an
+ * automatic grant reads that mark to know an administrator removed them.
  */
 export async function settleAccessChange(
   stores: AuthorizationStores,
