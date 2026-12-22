@@ -893,6 +893,7 @@ function faultHandles(inner: DomainHandles, at: () => Promise<void>, isWrite: ()
         domain: unit.domain,
         read_only: unit.read_only,
         handle: unit.handle,
+        ...(unit.savepoint === undefined ? {} : { savepoint: unit.savepoint.bind(unit) }),
         async commit() {
           try {
             await at();

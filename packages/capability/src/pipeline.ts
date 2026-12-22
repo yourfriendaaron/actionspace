@@ -394,14 +394,18 @@ export function createInvoker(ports: CapabilityRuntimePorts, options: InvokerOpt
 
     const stateDeclaration = cap.audit_state;
 
-    /** `AUD-16`: a throwing or malformed reader omits the digest, never fails the call. */
+    /**
+     * `AUD-16`: a throwing or malformed reader omits the digest, never fails the call.
+     * The unit's savepoint undoes a statement of the reader's that failed, so the write stands.
+     */
     const supplyStateSide = async (
       side: "before" | "after",
+      on: UnitOfWork | undefined,
       read: () => unknown,
     ): Promise<AuditStateSide | undefined> => {
       let supplied: unknown;
       try {
-        supplied = await read();
+        supplied = on?.savepoint === undefined ? await read() : await on.savepoint(async () => read());
       } catch (err) {
         ports.logger.internal("audit_state_side_failed", {
           capability: cap.name,
@@ -1633,7 +1637,7 @@ export function createInvoker(ports: CapabilityRuntimePorts, options: InvokerOpt
     const beforeReader = stateDeclaration?.before;
     const beforeSide = beforeReader === undefined
       ? undefined
-      : await supplyStateSide("before", () =>
+      : await supplyStateSide("before", unit, () =>
           beforeReader({ input: parsedIn.data, ctx: invocationCtx }),
         );
 
@@ -1925,7 +1929,7 @@ export function createInvoker(ports: CapabilityRuntimePorts, options: InvokerOpt
         const afterReader = stateDeclaration?.after;
         const afterSide = afterReader === undefined
           ? undefined
-          : await supplyStateSide("after", () =>
+          : await supplyStateSide("after", unit, () =>
               afterReader({ input: parsedIn.data, output: parsedOut.data, ctx: invocationCtx }),
             );
         const before = await digestStateSide("before", beforeSide);

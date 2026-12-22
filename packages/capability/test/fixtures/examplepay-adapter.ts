@@ -4,7 +4,7 @@
  * major-unit decimal strings for amounts, the idempotency key in a header and
  * the payable record in `metadata.record_ref`. `fault` gives the same adapter
  * with one deliberate defect, each of which the payment kit fails by a named
- * check.
+ * check or reports as a named warning (`ExamplePayWarnedFault`).
  */
 import { currencyExponent, fetchWithDeadline, isMinorAmount, isPaymentRail, paymentDescriptionText } from "../../src/index.js";
 import type { MoneyState, PaymentProvider, PaymentRail, PaymentRefusalReason, PaymentResult } from "../../src/index.js";
@@ -13,7 +13,19 @@ import type { PaymentKitDeps } from "../../src/testing.js";
 export const EXAMPLEPAY_API = "https://api.examplepay.example.test/v1";
 export const EXAMPLEPAY_API_KEY = "examplepay-kit-test-api-key";
 
-export type ExamplePayFault = "fresh_key" | "dropped_record_ref" | "float_amount" | "wrong_exponent" | "refund_above_accepted" | "state_unmapped" | "account_thrown" | "account_status";
+export type ExamplePayFault = "fresh_key" | "dropped_record_ref" | "float_amount" | "wrong_exponent" | "refund_above_accepted" | "state_unmapped" | "account_thrown" | "account_status" | ExamplePayWarnedFault;
+
+/** The defects no check of the kit's catches, each reported to its `on_warning`. */
+export type ExamplePayWarnedFault =
+  | "refund_unanswered_refused"
+  | "refund_throws"
+  | "refund_fresh_key"
+  | "refund_in_major_units"
+  | "payout_fresh_key"
+  | "payout_in_major_units"
+  | "cancel_unanswered_refused"
+  | "status_throws"
+  | "reconcile_unanswered_failed";
 
 const LINK_STATES: Readonly<Record<string, MoneyState>> = {
   open: "pending",
@@ -132,6 +144,7 @@ export function createExamplePayAdapter(fetch: typeof globalThis.fetch, deps: Pa
 
     async cancelCollection(request) {
       const answer = await send("POST", `/links/${encodeURIComponent(request.payment_id)}/cancel`, {}, request.idempotency_key);
+      if (!answer.ok && fault === "cancel_unanswered_refused") return { outcome: "refused", reason: "vendor_refused" };
       if (!answer.ok) return answer.result;
       return { outcome: "accepted", payment_id: request.payment_id };
     },
@@ -144,12 +157,12 @@ export function createExamplePayAdapter(fetch: typeof globalThis.fetch, deps: Pa
         "POST",
         "/payouts",
         {
-          amount: { value: toMajor(request.amount_minor, request.currency), currency: request.currency },
+          amount: { value: fault === "payout_in_major_units" ? String(request.amount_minor) : toMajor(request.amount_minor, request.currency), currency: request.currency },
           destination: { instrument: request.instrument_ref, rail: request.rail },
           remittance: paymentDescriptionText(request.remittance, remittance_max_length),
           ...metadata(request.record_ref),
         },
-        request.idempotency_key,
+        fault === "payout_fresh_key" ? globalThis.crypto.randomUUID() : request.idempotency_key,
       );
       if (!answer.ok) return answer.result;
       if (typeof answer.body.id !== "string") return { outcome: "retryable", status: answer.status };
@@ -162,9 +175,13 @@ export function createExamplePayAdapter(fetch: typeof globalThis.fetch, deps: Pa
       const answer = await send(
         "POST",
         "/refunds",
-        { payment: request.payment_id, amount: { value: toMajor(request.amount_minor, request.currency), currency: request.currency }, ...metadata(request.record_ref) },
-        request.idempotency_key,
+        { payment: request.payment_id, amount: { value: fault === "refund_in_major_units" ? String(request.amount_minor) : toMajor(request.amount_minor, request.currency), currency: request.currency }, ...metadata(request.record_ref) },
+        fault === "refund_fresh_key" ? globalThis.crypto.randomUUID() : request.idempotency_key,
       );
+      if (!answer.ok && answer.result.outcome === "retryable") {
+        if (fault === "refund_throws") throw new Error("ExamplePay did not answer the refund.");
+        if (fault === "refund_unanswered_refused") return { outcome: "refused", reason: "vendor_refused" };
+      }
       if (!answer.ok) return answer.result;
       if (fault !== "refund_above_accepted" && answer.body.status === "failed") {
         return { outcome: "refused", reason: answer.body.failure_reason === "amount_exceeds_remaining" ? "exceeds_remainder" : "vendor_refused", status: answer.status };
@@ -177,6 +194,7 @@ export function createExamplePayAdapter(fetch: typeof globalThis.fetch, deps: Pa
       const kind = request.rail === "card_link" ? "links" : "payouts";
       const answer = await send("GET", `/${kind}/${encodeURIComponent(request.payment_id)}`, undefined);
       if (!answer.ok) {
+        if (fault === "status_throws" && answer.result.outcome === "retryable") throw new Error("ExamplePay did not answer the status.");
         if (fault === "account_status" && answer.vendor_error !== undefined) {
           return { outcome: "refused" as const, reason: answer.vendor_error as PaymentRefusalReason };
         }
@@ -202,6 +220,7 @@ export function createExamplePayAdapter(fetch: typeof globalThis.fetch, deps: Pa
 
     async reconcile(idempotency_key) {
       const answer = await send("GET", `/operations/${encodeURIComponent(idempotency_key)}`, undefined);
+      if (!answer.ok && fault === "reconcile_unanswered_failed") return { outcome: "accepted", answer: "failed" };
       if (!answer.ok) return answer.result.outcome === "refused" && answer.result.reason === "not_found" ? { outcome: "accepted", answer: "failed" } : answer.result;
       const status = answer.body.status;
       return { outcome: "accepted", answer: status === "completed" ? "sent" : status === "failed" ? "failed" : "unknown" };

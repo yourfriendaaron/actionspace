@@ -4,13 +4,14 @@
  * `act`, and gives every refusal one generic detail. `JWT-03`, `JWT-04`,
  * `JWT-05`, `JWT-07`. Signature pinning (`JWT-02`) is in `jwt.test.ts`.
  */
-import { afterEach, beforeAll, describe, expect, it } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { SignJWT, exportJWK, generateKeyPair } from "jose";
 import { JWT_LIFETIME_CEILINGS, createKernelVerifier } from "../src/jwt.js";
 import { problemDetails } from "../src/index.js";
 
 type SigningKey = Awaited<ReturnType<typeof generateKeyPair>>["privateKey"];
 
+const NOW = new Date("2026-10-20T12:00:00.000Z");
 const ISSUER = "https://os.acme.com";
 const AUDIENCE = "https://crm.acme.com";
 const JWKS_URI = "https://os.acme.com/.well-known/jwks.json";
@@ -34,8 +35,13 @@ beforeAll(async () => {
   jwksBody = JSON.stringify({ keys: [{ ...jwk, kid: "k1", alg: "RS256", use: "sig" }] });
 });
 
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["Date"], now: NOW });
+});
+
 afterEach(() => {
   globalThis.fetch = realFetch;
+  vi.useRealTimers();
 });
 
 function serveJwks(): void {
@@ -111,6 +117,22 @@ describe("JWT-05 lifetimes are enforced inside verification", () => {
   });
 });
 
+describe("JWT-05: a token expires after it is issued", () => {
+  it("refuses an exp before the iat, both inside the clock skew", async () => {
+    const now = Math.floor(NOW.getTime() / 1000);
+    const token = await new SignJWT({ sub: "usr_alice", jti: "tok_real_01", principal_type: "user", roles: [], scopes: [] })
+      .setProtectedHeader({ alg: "RS256", kid: "k1" })
+      .setIssuer(ISSUER)
+      .setAudience(AUDIENCE)
+      .setIssuedAt(now + 50)
+      .setExpirationTime(now + 40)
+      .sign(privateKey);
+    const logs: LogRecord[] = [];
+    await expect(verifier(logs).verify(token, "fresh")).rejects.toMatchObject({ code: "invalid_token", detail: GENERIC });
+    expect(logs.find((line) => line.event === "token_claims_invalid")?.fields.reason).toBe("exp_before_iat");
+  });
+});
+
 describe("JWT-03 and JWT-06 step 6: sub, exp and principal_type", () => {
   it("refuses a token with no sub claim", async () => {
     await expect(verifier().verify(await mint({ sub: undefined }), "fresh")).rejects.toMatchObject({
@@ -179,7 +201,7 @@ describe("JWT-04 the act claim's declared shape", () => {
 
 describe("JWT-07: one generic detail, diagnostics in the log", () => {
   it("does not distinguish expiry in the rendered response", async () => {
-    const now = Math.floor(Date.now() / 1000);
+    const now = Math.floor(NOW.getTime() / 1000);
     const token = await new SignJWT({
       sub: "usr_alice",
       jti: "tok_real_01",
