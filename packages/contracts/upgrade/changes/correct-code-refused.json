@@ -11,6 +11,9 @@
     },
     {
       "what": "check-docs reads a citation whose path ends one line and whose quoted heading starts the next against the file it names, and closes a fence only on a run at least as long as the one that opened it. Text after a longer fence that held a shorter one is now checked, so a broken link or citation there can surface."
+    },
+    {
+      "what": "upgrade-manifest refuses a flag its subcommand does not take and names the ones it does. A script that passed a stray or misspelled flag exits 1: remove the flag or spell it as named."
     }
   ]
 }
