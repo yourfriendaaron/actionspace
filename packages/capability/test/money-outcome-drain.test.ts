@@ -216,6 +216,19 @@ describe("what a pass polls first (CONN-22d)", () => {
     expect(kinds.filter((kind) => kind === "payout")).toHaveLength(40);
     expect(kinds.filter((kind) => kind === "payment")).toHaveLength(10);
   });
+
+  it("takes each kind in turns by the person its act was for, oldest first within each (ARCH-22k)", async () => {
+    const w = await world();
+    await watch(w, "payout", 200, new Date(T0.getTime() - DAY));
+    await watch(w, "payment", 200, new Date(T0.getTime() - DAY));
+    await w.inUnit(async (tx) => {
+      for (const kind of ["payout", "payment"] as const) await w.store.watchOutcome(tx, { kind, row_id: `${kind}_other`, accountable_sub: "usr_other_officer", watched_at: T0 });
+    });
+    const claimed = await claim(w);
+    expect(claimed).toHaveLength(50);
+    expect(claimed.filter((one) => one.accountable_sub === "usr_other_officer").map((one) => one.kind)).toEqual(["payout", "payment"]);
+    expect(claimed.slice(0, 3).map((one) => one.row_id)).toEqual(["payout_0", "payout_other", "payout_1"]);
+  });
 });
 
 describe("the seven money states (CONN-22d)", () => {

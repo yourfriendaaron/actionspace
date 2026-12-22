@@ -302,4 +302,19 @@ describe("the money outcome watches (CONN-22d)", () => {
     expect(await kinds()).toEqual(["payout", "payout", "payout", "payout", "payment", "payout", "payout", "payout", "payout", "payment"]);
     expect(await kinds()).toEqual(["payout", "payout", "payout", "payout", "payment", "payment", "payment", "payment", "payment", "payment"]);
   });
+
+  it("claims each kind in turns by the person its act was for, oldest first within each (ARCH-22k)", async () => {
+    await inUnit(async (tx) => {
+      for (const kind of ["payout", "payment"] as const) {
+        for (let n = 0; n < 9; n += 1) {
+          await store.watchOutcome(tx, { kind, row_id: `${kind}_${String(n)}`, accountable_sub: "usr_officer", watched_at: new Date(T.getTime() - 86_400_000) });
+        }
+        await store.watchOutcome(tx, { kind, row_id: `${kind}_other`, accountable_sub: "usr_other_officer", watched_at: T });
+      }
+    });
+    const claimed = await inUnit((tx) => store.dueOutcomes(tx, { now: T, limit: 10, poll_seconds: 200 }));
+    expect(claimed.map((one) => one.row_id)).toEqual([
+      "payout_0", "payout_other", "payout_1", "payout_2", "payment_0", "payout_3", "payout_4", "payout_5", "payout_6", "payment_other",
+    ]);
+  });
 });

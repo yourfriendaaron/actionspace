@@ -491,12 +491,16 @@ export function createPgMoneyStore(config: PgMoneyStoreConfig): MoneyStore {
     },
     async dueOutcomes(tx, { now, limit, poll_seconds }) {
       const claimed = await config.handleOf(tx).query(
-        `WITH due AS (
-           SELECT kind, row_id, kind = 'payment' AS settled,
-                  row_number() OVER (PARTITION BY kind = 'payment' ORDER BY next_poll_at, kind, row_id)
-                    * CASE WHEN kind = 'payment' THEN $4::int ELSE 1 END AS rank
+        `WITH turns AS (
+           SELECT kind, row_id, next_poll_at, kind = 'payment' AS settled,
+                  row_number() OVER (PARTITION BY kind = 'payment', accountable_sub ORDER BY next_poll_at, kind, row_id) AS turn
              FROM ${outcomes}
             WHERE ended_at IS NULL AND next_poll_at <= $1::timestamptz
+         ), due AS (
+           SELECT kind, row_id, settled,
+                  row_number() OVER (PARTITION BY settled ORDER BY turn, next_poll_at, kind, row_id)
+                    * CASE WHEN settled THEN $4::int ELSE 1 END AS rank
+             FROM turns
          ), picked AS (
            SELECT w.kind, w.row_id, due.rank, due.settled
              FROM ${outcomes} AS w

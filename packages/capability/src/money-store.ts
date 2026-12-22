@@ -248,8 +248,9 @@ export interface MoneyStore {
    * and moves each one's next poll `poll_seconds` on, so overlapping runs
    * never poll one twice. Movements still without an outcome come first, and
    * after every four of them one collected payment, watched for a later
-   * refund or dispute, so neither holds the other back; within each, the
-   * longest unpolled first. Answers them in that order.
+   * refund or dispute, so neither holds the other back; within each, in turns
+   * by `accountable_sub`, the longest unpolled first (`ARCH-22k`). Answers
+   * them in that order.
    */
   dueOutcomes(tx: UnitHandle, args: { now: Date; limit: number; poll_seconds: number }): Promise<readonly MoneyOutcomeWatch[]>;
   /** Records the overdue item's post, or ends the watch once its outcome is final. */
@@ -558,6 +559,7 @@ export function createMemoryMoneyStore(options: { readonly logger: Logger }): Me
       return true;
     },
     async dueOutcomes(tx, { now, limit, poll_seconds }) {
+      const turns = new Map<string, number>();
       let unsettled_due = 0;
       let payments_due = 0;
       const due = [...outcomes.entries()]
@@ -565,6 +567,13 @@ export function createMemoryMoneyStore(options: { readonly logger: Logger }): Me
         .sort(([, a], [, b]) => a.next_poll_at.getTime() - b.next_poll_at.getTime())
         .map((entry) => {
           const settled = entry[1].watch.kind === "payment";
+          const whose = JSON.stringify([settled, entry[1].watch.accountable_sub]);
+          const turn = turns.get(whose) ?? 0;
+          turns.set(whose, turn + 1);
+          return { entry, settled, turn };
+        })
+        .sort((a, b) => a.turn - b.turn)
+        .map(({ entry, settled }) => {
           return { entry, settled, rank: settled ? (payments_due += 1) * UNSETTLED_PER_PAYMENT_WATCH : (unsettled_due += 1) };
         })
         .sort((a, b) => a.rank - b.rank || Number(a.settled) - Number(b.settled))
