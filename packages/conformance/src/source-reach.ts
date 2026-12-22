@@ -39,6 +39,13 @@
  *   there, so a row carrying `file_intake` that declares `write` alone needs
  *   none (`SEC-29a`).
  *
+ * `checkSourceReachExportsAndBuilders` is the same walk, under an id of its
+ * own (`WF-19a`), following two more forms: a declaration exported through a
+ * list (`export { remove as removeFirm }`, or a name a barrel imports and then
+ * exports), and a query builder's delete, `.delete(firm)` where `firm` leads to
+ * a `pgTable(...)` or `<schema>.table(...)` declaration. It reports only the
+ * facts the first walk does not. An exemption either walk matches is not stale.
+ *
  * Does not catch (reach is lexical):
  * - a composed capability's handler called directly, not through
  *   `ctx.invoke` (`CAP-02`): the walk reads every reference to it as an
@@ -294,7 +301,31 @@ export function readPackageSource(root: string, name: string, dir?: string): Rea
   return { name, files };
 }
 
+/** The forms a walk follows: `declared` names alone, or export lists and a query builder's delete too. */
+type ReachScope = "declared" | "listed";
+
 export function checkSourceReach(options: SourceReachOptions): SourceReachVerdict {
+  return walkReach(options, "declared").verdict;
+}
+
+/** The facts a walk following export lists, barrels and a query builder's delete finds, less those `checkSourceReach` reports. */
+export function checkSourceReachExportsAndBuilders(options: SourceReachOptions): SourceReachVerdict {
+  const key = (finding: SourceReachFinding): string => `${finding.capability} ${finding.fact}`;
+  const told = new Set(checkSourceReach(options).findings.map(key));
+  const { verdict } = walkReach(options, "listed");
+  const findings = verdict.findings.filter((finding) => (finding.kind === "undeclared" || finding.kind === "list_body") && !told.has(key(finding)));
+  return {
+    ok: findings.length === 0,
+    findings,
+    blocks: verdict.blocks,
+    report:
+      findings.length === 0 ?
+        "No capability reaches more through an export list or a query builder than checkSourceReach reports."
+      : findings.map((finding) => `${finding.kind}: ${finding.message}`).join("\n"),
+  };
+}
+
+function walkReach(options: SourceReachOptions, scope: ReachScope): { verdict: SourceReachVerdict; matched: ReadonlySet<NotOwed> } {
   // `test` and `exec` are stateful under `g` or `y`, so a caller's options are copied once, stateless.
   const stateless = (expression: RegExp): RegExp => new RegExp(expression.source, expression.flags.replace(/[gy]/g, ""));
   const connectors = stateless(options.connectors ?? DEFAULT_CONNECTORS);
@@ -503,11 +534,15 @@ export function checkSourceReach(options: SourceReachOptions): SourceReachVerdic
           const reaches = detector.reaches(declaration);
           if (reaches !== undefined) owe(detector.fact, pathTo(), `reaches ${reaches}`, through);
         }
+        if (scope === "listed" && !gated) {
+          const table = deletedTable(analysis, declaration);
+          if (table !== undefined) owe(GATED_BY_THE_COMPOSED, pathTo(), `reaches .delete(${table})`, through);
+        }
         if (judgesBodies) {
           const wrap = declaration.wraps.find((candidate) => bodyTag.test(candidate.tag));
           if (wrap !== undefined) owe(LIST_BODY, pathTo(), `calls ${wrap.call}`, through);
         }
-        for (const target of targets(analysis, declaration)) {
+        for (const target of targets(analysis, declaration, scope)) {
           if (cameFrom.has(target)) continue;
           cameFrom.set(target, at);
           if (gated || namesOf.has(target)) {
@@ -521,6 +556,8 @@ export function checkSourceReach(options: SourceReachOptions): SourceReachVerdic
     }
   }
 
+  // An entry only the wider walk matches exempts a finding of that walk.
+  const wider = scope === "declared" && notOwed.some((entry) => !matched.has(entry)) ? walkReach(options, "listed").matched : undefined;
   for (const entry of notOwed) {
     const rule = entry.fact === LIST_BODY ? cite("MCP-10") : cap08;
     const subject =
@@ -537,7 +574,7 @@ export function checkSourceReach(options: SourceReachOptions): SourceReachVerdic
         message: `${subject}: the notOwed entry for ${entry.fact} gives no reason (${rule}).`,
       });
     }
-    if (!matched.has(entry)) {
+    if (!matched.has(entry) && wider?.has(entry) !== true) {
       findings.push({
         kind: "stale_exemption",
         rules: [entry.fact === LIST_BODY ? "MCP-10" : "CAP-08"],
@@ -552,25 +589,45 @@ export function checkSourceReach(options: SourceReachOptions): SourceReachVerdic
   findings.sort((a, b) => `${a.capability} ${a.fact} ${a.kind}`.localeCompare(`${b.capability} ${b.fact} ${b.kind}`));
   const ok = findings.length === 0;
   return {
-    ok,
-    findings,
-    blocks: namesOf.size,
-    report:
-      ok ?
-        `Every one of ${String(walked.size)} capabilities declares what its source reaches.`
-      : findings.map((finding) => `${finding.kind}: ${finding.message}`).join("\n"),
+    matched,
+    verdict: {
+      ok,
+      findings,
+      blocks: namesOf.size,
+      report:
+        ok ?
+          `Every one of ${String(walked.size)} capabilities declares what its source reaches.`
+        : findings.map((finding) => `${finding.kind}: ${finding.message}`).join("\n"),
+    },
   };
 }
+
+/** What `checkRepository` hands the walk for one app; undefined where there is no snapshot or source to judge. */
+const appReach = async (app: Parameters<NonNullable<Check<{ reach?: Omit<SourceReachOptions, "files" | "snapshot"> }>["run"]>>[0]): Promise<SourceReachOptions | undefined> =>
+  app.rows === undefined || !app.hasSource
+    ? undefined
+    : { ...app.own.reach, files: app.source, graph: await app.moduleGraph(), snapshot: app.rows as unknown as SourceReachRow[] };
 
 export const sourceReachCheck: Check<{ reach?: Omit<SourceReachOptions, "files" | "snapshot"> }> = {
   name: "checkSourceReach",
   enforces: ["CAP-08", "MCP-10"],
   description:
     "A capability declares write for what it composes and external for what its source reaches or composes, destructive for what it reaches outside a composed capability, and invokes_destructive where it composes one that is or invokes a destructive one; a list capability on mcp returns no ingested body. A capability an installed package defines is walked in the package's shipped source where packages hands it in; the change read, the search and the derived erasure, which the capability package builds, owe no define block in the app's tree.",
-  run: async (app) =>
-    app.rows === undefined || !app.hasSource
-      ? []
-      : checkSourceReach({ ...app.own.reach, files: app.source, graph: await app.moduleGraph(), snapshot: app.rows as unknown as SourceReachRow[] }).findings,
+  run: async (app) => {
+    const options = await appReach(app);
+    return options === undefined ? [] : checkSourceReach(options).findings;
+  },
+};
+
+export const sourceReachExportsCheck: Check<{ reach?: Omit<SourceReachOptions, "files" | "snapshot"> }> = {
+  name: "checkSourceReachExportsAndBuilders",
+  enforces: ["CAP-08", "MCP-10"],
+  description:
+    "What checkSourceReach holds, for a declaration reached through a file's export list or a barrel that imports and then exports, and for a query builder's delete of a declared table; a fact checkSourceReach reports is not reported again.",
+  run: async (app) => {
+    const options = await appReach(app);
+    return options === undefined ? [] : checkSourceReachExportsAndBuilders(options).findings;
+  },
 };
 
 /** A serialized output whose `items` is an array: offset-paged (`API-10`) or cursor-paged. */
@@ -593,6 +650,10 @@ interface Declaration extends ReachedDeclaration {
   qualifiedRefs: [string, string][];
   /** Its wrapper calls: the literal tag, or the callee's name where the call passes none. */
   wraps: { tag: string; call: string }[];
+  /** Whether it is a constant a query builder's table call initialises. */
+  table: boolean;
+  /** The names its `.delete(...)` calls are given, as written: `firm`, `schema.firm`. */
+  deletes: string[];
 }
 
 interface Analysis {
@@ -600,6 +661,15 @@ interface Analysis {
   /** Per file: local name to the declarations of that name. */
   local: Map<string, Map<string, string[]>>;
   graph: ModuleGraph;
+}
+
+/** `pgTable("firm", …)` or `<schema>.table("firm", …)`, a method chained on either included. */
+function isTableCall(node: ts.Node | undefined): boolean {
+  if (node === undefined || !ts.isCallExpression(node)) return false;
+  const callee = node.expression;
+  const named = ts.isIdentifier(callee) ? callee.text === "pgTable" : ts.isPropertyAccessExpression(callee) && callee.name.text === "table";
+  if (named && node.arguments.length > 1 && node.arguments[0] !== undefined && ts.isStringLiteralLike(node.arguments[0])) return true;
+  return ts.isPropertyAccessExpression(callee) && isTableCall(callee.expression);
 }
 
 function isFunctionValue(node: ts.Node | undefined): boolean {
@@ -693,6 +763,8 @@ function analyse(graph: ModuleGraph, wrappers: ReadonlySet<string>): Analysis {
         refs: new Set(),
         qualifiedRefs: [],
         wraps: [],
+        table: false,
+        deletes: [],
       };
       if (call !== undefined) {
         let expression = "<no name>";
@@ -733,6 +805,7 @@ function analyse(graph: ModuleGraph, wrappers: ReadonlySet<string>): Analysis {
           (init !== undefined && (ts.isObjectLiteralExpression(init) || ts.isArrayLiteralExpression(init)))
         ) {
           next = open(node.name.text);
+          next.table = isTableCall(init);
         }
       } else if (isDefineCall(node) && !ts.isVariableDeclaration(node.parent)) {
         anonymous += 1;
@@ -754,6 +827,9 @@ function analyse(graph: ModuleGraph, wrappers: ReadonlySet<string>): Analysis {
           : ts.isPropertyAccessExpression(callee) ? callee.name.text
           : undefined;
         const tag = node.arguments[0];
+        if (named === "delete" && ts.isPropertyAccessExpression(callee) && tag !== undefined && node.arguments.length === 1) {
+          if (ts.isIdentifier(tag) || (ts.isPropertyAccessExpression(tag) && ts.isIdentifier(tag.expression))) next.deletes.push(tag.getText(sf));
+        }
         if (named !== undefined && wrappers.has(named)) {
           const value = node.arguments[1];
           next.wraps.push(
@@ -792,24 +868,38 @@ function analyse(graph: ModuleGraph, wrappers: ReadonlySet<string>): Analysis {
 }
 
 /** The declarations `file`'s export `name` leads to. */
-function exported(analysis: Analysis, file: string, name: string): string[] {
+function exported(analysis: Analysis, file: string, name: string, scope: ReachScope): string[] {
   return analysis.graph
-    .exportOf(file, name, (at, local) => analysis.local.get(at)?.has(local) === true)
+    .exportOf(file, name, (at, local) => analysis.local.get(at)?.has(local) === true, scope === "listed")
     .flatMap(([at, local]) => analysis.local.get(at)?.get(local) ?? []);
 }
 
-function targets(analysis: Analysis, declaration: Declaration): string[] {
-  const out: string[] = [];
-  for (const name of declaration.refs) {
-    out.push(...(analysis.local.get(declaration.file)?.get(name) ?? []));
-    const imported = analysis.graph.importOf(declaration.file).get(name);
-    if (imported !== undefined) out.push(...exported(analysis, imported[0], imported[1]));
-  }
-  for (const [namespace, member] of declaration.qualifiedRefs) {
-    const file = analysis.graph.namespaceOf(declaration.file).get(namespace);
-    if (file !== undefined) out.push(...exported(analysis, file, member));
-  }
-  return out.filter((id) => id !== declaration.id);
+/** The declarations `name` leads to in `file`: its own, and the ones it imports. */
+function named(analysis: Analysis, file: string, name: string, scope: ReachScope): string[] {
+  const imported = analysis.graph.importOf(file).get(name);
+  return [...(analysis.local.get(file)?.get(name) ?? []), ...(imported === undefined ? [] : exported(analysis, imported[0], imported[1], scope))];
+}
+
+/** The declarations `namespace.member` leads to, where `file` imports the namespace. */
+function qualified(analysis: Analysis, file: string, namespace: string, member: string, scope: ReachScope): string[] {
+  const from = analysis.graph.namespaceOf(file).get(namespace);
+  return from === undefined ? [] : exported(analysis, from, member, scope);
+}
+
+function targets(analysis: Analysis, declaration: Declaration, scope: ReachScope): string[] {
+  return [
+    ...[...declaration.refs].flatMap((name) => named(analysis, declaration.file, name, scope)),
+    ...declaration.qualifiedRefs.flatMap(([namespace, member]) => qualified(analysis, declaration.file, namespace, member, scope)),
+  ].filter((id) => id !== declaration.id);
+}
+
+/** The first name a `.delete(...)` of the declaration is given that leads to a table; a Map's, a Set's or a client's leads to none. */
+function deletedTable(analysis: Analysis, declaration: Declaration): string | undefined {
+  return declaration.deletes.find((given) => {
+    const [head = "", member] = given.split(".");
+    const ids = member === undefined ? named(analysis, declaration.file, head, "listed") : qualified(analysis, declaration.file, head, member, "listed");
+    return ids.some((id) => analysis.declarations.get(id)?.table === true);
+  });
 }
 
 /**

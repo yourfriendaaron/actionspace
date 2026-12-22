@@ -50,7 +50,7 @@ import { severityFloorCheck } from "./severity.js";
 import type { WarnFirstExempt } from "./severity.js";
 import { signInJourneyCheck } from "./sign-in-journey.js";
 import { compareSnapshotCheck } from "./snapshot.js";
-import { dispatchReachCheck, sourceReachCheck } from "./source-reach.js";
+import { dispatchReachCheck, sourceReachCheck, sourceReachExportsCheck } from "./source-reach.js";
 import type { SourceReachOptions } from "./source-reach.js";
 import type { RoleSplitOwn } from "./sql-model.js";
 import { surfaceRecordCheck } from "./surface-record.js";
@@ -195,6 +195,7 @@ export const CHECKS: readonly Check<RepositoryAppOptions, RepositoryOptions>[] =
   cacheBreakpointFindingsCheck,
   prefixDeterminismFindingsCheck,
   sourceReachCheck,
+  sourceReachExportsCheck,
   dispatchReachCheck,
   contactKindsListedCheck,
   disclosureLabelCheck,
