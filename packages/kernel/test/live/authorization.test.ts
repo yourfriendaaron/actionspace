@@ -829,6 +829,29 @@ describe("remove_all_access, as the runtime role", () => {
     expect(await rolesOf(subject)).toEqual(["notes.user"]);
   });
 
+  it("answers two invites at once to a person the kernel holds, one after the other, leaving one role", async () => {
+    const subject = await signIn("idp-two-invites", "two-invites@fixture.test", "Tia Twice");
+    const holder = await db.connect();
+    let invites: Promise<PromiseSettledResult<unknown>[]> | undefined;
+    try {
+      // Lets a shared lock through and holds an exclusive one, so both invites stand at the person at once.
+      await holder.query("BEGIN");
+      await holder.query(`SELECT 1 FROM kernel.kernel_user WHERE subject = $1 FOR KEY SHARE`, [subject]);
+      invites = Promise.allSettled(
+        ["notes.user", "notes.editor"].map((role) => call("invite_user", { email: "two-invites@fixture.test", app: "notes", role })),
+      );
+      await vi.waitFor(async () => expect(await waitingLocks()).toBe(2), { timeout: 10_000, interval: 50 });
+      await holder.query("COMMIT");
+    } catch (error) {
+      await holder.query("ROLLBACK").catch(() => undefined);
+      throw error;
+    } finally {
+      await holder.release();
+    }
+    expect((await invites).map((result) => (result.status === "fulfilled" ? "ok" : String(result.reason)))).toEqual(["ok", "ok"]);
+    expect(await rolesOf(subject)).toHaveLength(1);
+  });
+
   it("redeems nothing a removal cancelled while the redemption waited on it", async () => {
     const subject = await signIn("idp-late-redeem", "late-redeem@fixture.test", "Lou Late");
     await db.raw(
@@ -875,7 +898,7 @@ describe("remove_all_access, as the runtime role", () => {
     let settled = false;
     try {
       await signingIn.query("BEGIN");
-      await signingIn.query(`SELECT 1 FROM kernel.kernel_user WHERE lower(btrim(email)) = 'role-race@fixture.test' FOR SHARE`);
+      await signingIn.query(`SELECT 1 FROM kernel.kernel_user WHERE lower(btrim(email)) = 'role-race@fixture.test' FOR UPDATE`);
       change = call("set_app_role", { user_subject: subject, app: "notes", role: "notes.editor" }).finally(() => {
         settled = true;
       });

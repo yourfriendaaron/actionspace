@@ -755,7 +755,7 @@ export interface RedeemedInvite {
  * invite whose app or role the kernel no longer holds is left in place for an
  * admin to cancel, so a stale invite never refuses a sign-in.
  *
- * - The address is locked `FOR SHARE` first, so a redemption waits behind a
+ * - The address is locked first, so a redemption waits behind a
  *   removal of the person (`removeAllAccess`) and reads after it commits.
  * - An invite grants only when this unit consumed it: one a removal cancelled
  *   grants nothing.
@@ -808,7 +808,7 @@ export interface AppliedAutomaticGrant {
  * declaration naming the domain of the person's address grants its role once
  * per person, at their first sign-in after it exists.
  *
- * - The address is locked `FOR SHARE` first, as `redeemInvites` does, so it
+ * - The address is locked first, as `redeemInvites` does, so it
  *   waits behind a removal of the person (`removeAllAccess`) and reads after
  *   it commits.
  * - The spent mark is written before anything is granted, and a declaration
