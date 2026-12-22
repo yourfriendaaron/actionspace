@@ -343,15 +343,14 @@ export function createContactDispatchDrain(deps: ContactDispatchDrainDeps): (run
       const at = deps.now();
       const token = await deps.messages.claim({ id: row.id, idempotency_key: row.idempotency_key, at, lease_until: new Date(at.getTime() + settings.lease_seconds * 1000) });
       if (token === undefined) return true;
+      // Written before the row settles: a write that fails leaves the row owed, and a later run asks again.
+      if (status !== "pending") await deps.messages.recordReceipt({ provider_message_id: row.provider_message_id, status, at });
       const settled = await deps.messages.settle({ id: row.id, claim_token: token, patch: { status: "sent", outcome_at: at, provider_message_id: row.provider_message_id }, release: true });
       if (!settled) return true;
       counts.reconciled += 1;
       counts.sent += 1;
       log("contact_message_sent", row, { reason: "reconciled" });
-      if (status !== "pending") {
-        await deps.messages.recordReceipt({ provider_message_id: row.provider_message_id, status, at });
-        log(`contact_message_${status}`, row, { reason: "status" });
-      }
+      if (status !== "pending") log(`contact_message_${status}`, row, { reason: "status" });
       return true;
     };
 

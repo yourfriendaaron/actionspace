@@ -173,6 +173,34 @@ describe("a send that times out (CNT-07, ERR-12)", () => {
     expect(missedItems(world).map((item) => item.ref_id)).toEqual([sent.id]);
   });
 
+  it("asks for the status again on a later run when its delivery outcome could not be written, and settles nothing until it is", async () => {
+    const world = contactsWorld();
+    const { recordReceipt } = world.memory.messages;
+    let down = true;
+    const { run } = drainOf(world, {
+      messages: {
+        ...world.memory.messages,
+        recordReceipt: async (args) => {
+          if (down) throw new Error("the message store is unavailable");
+          return recordReceipt(args);
+        },
+      },
+    });
+    const contact_id = await world.tenant();
+    const row = await insertRow(world, contact_id, { id: "cmsg_status_4", status: "indeterminate", provider_message_id: "scm_vendor_4", attempt_count: 1 });
+    world.provider.setStatus("scm_vendor_4", "undelivered");
+    expect(await run()).toMatchObject({ reconciled: 0, inbox_posted: 0 });
+    expect(rowOf(world, row.id)).toMatchObject({ status: "indeterminate", delivery_outcome: null });
+    world.logger.expectEvent("contact_drain_store_failed", { contact_message_id: row.id });
+
+    down = false;
+    advance(world, CONTACT_DISPATCH_DRAIN.lease_seconds * 1000);
+    expect(await run()).toMatchObject({ reconciled: 1, inbox_posted: 1 });
+    expect(rowOf(world, row.id)).toMatchObject({ status: "sent", delivery_outcome: "undelivered" });
+    expect(missedItems(world).map((item) => item.ref_id)).toEqual([row.id]);
+    expect(world.provider.sends).toEqual([]);
+  });
+
   it("holds a cloud agent's send through the dispatch check, and the held-effect, contact and reconciliation drains send it once under its key", async () => {
     const world = contactsWorld();
     mandated(world);
