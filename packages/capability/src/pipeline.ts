@@ -401,11 +401,12 @@ export function createInvoker(ports: CapabilityRuntimePorts, options: InvokerOpt
       let supplied: unknown;
       try {
         supplied = await read();
-      } catch {
+      } catch (err) {
         ports.logger.internal("audit_state_side_failed", {
           capability: cap.name,
           correlation_id: meta.correlation_id,
           side,
+          ...errorLogFields(err),
         });
         return undefined;
       }
