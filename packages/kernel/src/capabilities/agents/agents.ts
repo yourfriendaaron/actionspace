@@ -1029,7 +1029,7 @@ export function declareAgentCapabilities(deps: AgentCapabilityDeps, registry: Re
     data_class: "confidential",
     resource_type: agentResources.agent_envelope,
     resource_id: ({ output }) => output.envelope_id,
-    concurrency: { none: true, reason: "an open mitigation envelope is answered again; a concurrent open at worst adds a second for the same act, each limited alike" },
+    concurrency: { none: true, reason: "an open mitigation envelope is answered again; a concurrent open for the same act waits for the first and answers its envelope" },
     reversal: { capability: REVOKE_ENVELOPE },
     surfaces: ["rest"],
     rest: { method: "POST", path: "/v1/agent-envelopes/mitigation" },

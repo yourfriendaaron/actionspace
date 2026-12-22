@@ -14,6 +14,7 @@ import { createIsolatedDatabase, createRoleOnce } from "@yourfriendaaron/runtime
 import type { IsolatedDatabase } from "@yourfriendaaron/runtime-pg/test-support";
 import { migrateKernel } from "../../src/commands/migrate.js";
 import type { KernelDatabaseRoles } from "../../src/commands/role-split.js";
+import { inTransaction } from "../../src/db-client.js";
 import type { SqlClient } from "../../src/db-client.js";
 import { createAgentStore } from "../../src/db/agents/store.js";
 import type { AgentStore } from "../../src/db/agents/store.js";
@@ -25,6 +26,7 @@ import { prefixedId } from "../../src/id/ulid.js";
 import { DEFINITION } from "../agent-fixture.js";
 import { configureFixtureIdentity } from "../identity-fixture.js";
 import { liveDbConfig } from "../../../runtime-pg/test/live/env.js";
+import { runtimeDatabase } from "./runtime-database.js";
 
 const ROLES: KernelDatabaseRoles = {
   owner: "kernel_agents_live_owner",
@@ -356,8 +358,26 @@ describe("mitigation envelopes (as-8wp.8, 0015_mitigation_envelope.sql, CAP-31c)
     expect(introspected).toMatchObject({ active: true, mitigation: { reservation_id: reservationId, capabilities: ["notes.release_note"] } });
     expect(introspected.entries?.map((entry) => [entry.capability, entry.bounds])).toEqual([["notes.release_note", { max_notes: 50 }]]);
 
+    // Two racing opens found one authority: revoked, neither answer stands.
+    await db.raw(`DELETE FROM kernel.agent_envelope WHERE id = $1`, [opened.id]);
+    const pool = runtimeDatabase(db, ROLES.runtime);
+    const openOn = (tx: SqlClient) =>
+      openMitigationEnvelope({ agents: createAgentStore(tx), mandates: createMandateStore(tx) }, { reservationId, callerApp: "notes", now: at });
+    let settled = false;
+    const [first, second] = await inTransaction(pool, async (tx) => {
+      const mine = await openOn(tx);
+      const other = inTransaction(pool, openOn).finally(() => {
+        settled = true;
+      });
+      await expect
+        .poll(async () => settled || (await db.raw(`SELECT 1 FROM pg_locks WHERE NOT granted AND locktype IN ('transactionid', 'tuple')`)).rows.length > 0)
+        .toBe(true);
+      return [mine, other] as const;
+    }).then(async ([mine, other]) => [mine, await other] as const);
+    await store.revokeEnvelope(first.id, "revoked", at);
+    expect((await readEnvelope(stateStores, second.id, at))?.active).toBe(false);
+
     // Revoked, the mitigation is closed: reported open no more, and never opened again.
-    await store.revokeEnvelope(opened.id, "revoked", at);
     expect(await store.openMitigations!([mandateId])).toEqual([]);
     await expect(openMitigationEnvelope(stores, { reservationId, callerApp: "notes", now: at })).rejects.toMatchObject({ status: 409 });
 

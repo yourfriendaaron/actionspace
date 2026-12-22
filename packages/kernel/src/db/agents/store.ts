@@ -174,7 +174,7 @@ export interface AgentStore {
   findActReservation?(id: string): Promise<ActReservationRow | undefined>;
   /** The reservation a mitigation envelope was opened for; `undefined` for any other envelope. */
   mitigationReservationOf?(envelopeId: string): Promise<string | undefined>;
-  /** Every mitigation envelope opened for the reservation, oldest first. */
+  /** Every mitigation envelope opened for the reservation, oldest first; the reservation is held for the rest of the transaction, so one open runs at a time. */
   mitigationEnvelopesOf?(reservationId: string): Promise<AgentEnvelopeRow[]>;
   insertMitigationEnvelope?(row: AgentEnvelopeRow, reservationId: string): Promise<void>;
   /**
@@ -627,6 +627,8 @@ export function createAgentStore(client: SqlClient): AgentStore {
     },
 
     async mitigationEnvelopesOf(reservationId) {
+      // Two opens of one act wait on each other: the later reads the envelope the earlier founded.
+      await client.query(`SELECT id FROM kernel.agent_ledger_reservation WHERE id = $1 FOR UPDATE`, [reservationId]);
       const result = await client.query(
         `SELECT id, agent_id, mode, request_id, mandate_id, parent_envelope_id, tenant, capabilities, read_set, expires_at, created_at,
                 revoked_at, revoked_reason
