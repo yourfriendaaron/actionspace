@@ -87,6 +87,7 @@ export interface PaymentRecord {
   readonly currency: string;
   /** The gross amount the vendor reported succeeded. */
   readonly collected_minor: number;
+  /** The amount under dispute or lost to one, which no refund may take. */
   readonly disputed_minor: number;
   readonly state: MoneyState;
   readonly vendor_ref?: string;
@@ -195,7 +196,12 @@ export interface MoneyStore {
   payment(tx: UnitHandle, payment_id: string): Promise<PaymentRecord | undefined>;
   /** The payment the payable record's collection took in, if any. */
   paymentFor(tx: UnitHandle, payable: PayableRef): Promise<PaymentRecord | undefined>;
-  /** Records the vendor's state for the payment; `disputed_minor` with `disputed`, the whole collected amount when absent. */
+  /**
+   * Records the vendor's state for the payment, and `disputed_minor` as the
+   * amount no refund may take. Absent, `disputed` records the whole collected
+   * amount and any other state keeps what the row holds, so a dispute's end
+   * frees the amount only when the caller passes 0.
+   */
   recordPaymentState(tx: UnitHandle, args: { payment_id: string; state: MoneyState; disputed_minor?: number }): Promise<PaymentRecord | "not_found">;
 
   /** `CAP-34d`. Locks the payment's row for the rest of `tx` and reads its remainder. */
@@ -458,7 +464,7 @@ export function createMemoryMoneyStore(options: { readonly logger: Logger }): Me
     async recordPaymentState(tx, { payment_id, state, disputed_minor }) {
       const found = payments.get(payment_id);
       if (found === undefined) return "not_found";
-      const disputed = state === "disputed" ? (disputed_minor ?? found.collected_minor) : found.disputed_minor;
+      const disputed = disputed_minor ?? (state === "disputed" ? found.collected_minor : found.disputed_minor);
       assertMoney(disputed, found.currency, 0, "a disputed amount");
       return bump(tx, found, { state, disputed_minor: disputed });
     },

@@ -11,11 +11,11 @@
  * The tick's capability under `funding:effects.reconcile` is the fixture's
  * (`kernel-fixture/test/money-authority.test.ts`).
  */
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { MONEY_OUTCOME_DRAIN, createMemoryInboxPort, createMemoryMoneyStore, drainMoneyOutcomes, moneyOutcomeTimingRelations, recordRefOf } from "../src/index.js";
 import type { EffectResult, MemoryInboxPort, MemoryMoneyStore, MoneyOutcomeDrainDeps, PayableRef, UnitHandle } from "../src/index.js";
 import { captureLogger, createMemoryDomainHandles, createScriptedPaymentProvider } from "../src/testing.js";
-import type { CaptureLogger, ScriptedPaymentProvider } from "../src/testing.js";
+import type { CaptureLogger, ScriptedPaymentProvider, ScriptedVendorOutcome } from "../src/testing.js";
 
 const T0 = new Date("2026-11-04T09:00:00.000Z");
 const HOUR = 3_600_000;
@@ -396,6 +396,66 @@ describe("the seven money states (CONN-22d)", () => {
     w.log.expectEvent("payment_disputed", { payment_id: payment.payment_id });
     const refused = await w.inUnit((tx) => w.store.recordRefund(tx, { refund_id: "rfd_x", payment_id: payment.payment_id, operation_id: "bop:x:refund:1", amount_minor: 1_000, source: "capability" }));
     expect(refused).toBe("disputed");
+  });
+
+  /** A payment of 35,000 the vendor has reported disputed, and what one refund of 1,000 answers after the vendor's next state. */
+  const afterDispute = async (next: ScriptedVendorOutcome) => {
+    const w = await world();
+    const col = await w.collect("pr_a", 35_000);
+    w.provider.outcomes(recordRefOf(purchase("pr_a")), "succeeded", "disputed", next);
+    await w.run();
+    const payment_id = [...w.store.state.payments.values()].find((one) => one.collection_id === col)!.payment_id;
+    for (let poll = 0; poll < 2; poll += 1) {
+      w.advance(MONEY_OUTCOME_DRAIN.poll_seconds * 1000);
+      await w.run();
+    }
+    const refund = await w.inUnit((tx) => w.store.recordRefund(tx, { refund_id: "rfd_x", payment_id, operation_id: "bop:x:refund:1", amount_minor: 1_000, source: "capability" }));
+    return { payment: w.store.state.payments.get(payment_id), refund };
+  };
+
+  it("frees the disputed amount once the vendor reports the payment succeeded with nothing disputed", async () => {
+    const { payment, refund } = await afterDispute("succeeded");
+    expect(payment).toMatchObject({ state: "succeeded", disputed_minor: 0 });
+    expect(refund).toMatchObject({ refund_id: "rfd_x", state: "pending" });
+  });
+
+  it.each<{ next: ScriptedVendorOutcome; state: string; refund: string }>([
+    { next: { state: "succeeded", disputed_minor: 35_000 }, state: "succeeded", refund: "exceeds_remainder" },
+    { next: "refunded", state: "refunded", refund: "exceeds_remainder" },
+    { next: "failed", state: "disputed", refund: "disputed" },
+    { next: "disputed", state: "disputed", refund: "disputed" },
+  ])("keeps a lost dispute's amount out of every refund when the vendor then reports $next", async ({ next, state, refund: answer }) => {
+    const { payment, refund } = await afterDispute(next);
+    expect(payment).toMatchObject({ state, disputed_minor: 35_000 });
+    expect(refund).toBe(answer);
+  });
+
+  it("records a dispute lost between two polls, reported beside a succeeded payment", async () => {
+    const w = await world();
+    const col = await w.collect("pr_a", 35_000);
+    w.provider.outcomes(recordRefOf(purchase("pr_a")), "succeeded", { state: "succeeded", disputed_minor: 35_000 });
+    await w.run();
+    const payment_id = [...w.store.state.payments.values()].find((one) => one.collection_id === col)!.payment_id;
+    w.advance(MONEY_OUTCOME_DRAIN.poll_seconds * 1000);
+    await w.run();
+    expect(await w.inUnit((tx) => w.store.refundable(tx, payment_id))).toMatchObject({ remainder_minor: 0 });
+  });
+
+  it("keeps a dispute recorded while the vendor's earlier status was still being read", async () => {
+    const w = await world();
+    const col = await w.collect("pr_a", 35_000);
+    w.provider.outcomes(recordRefOf(purchase("pr_a")), "succeeded");
+    await w.run();
+    const payment_id = [...w.store.state.payments.values()].find((one) => one.collection_id === col)!.payment_id;
+    const read = w.provider.status.bind(w.provider);
+    vi.spyOn(w.provider, "status").mockImplementationOnce(async (request) => {
+      const answered = await read(request);
+      await w.inUnit((tx) => w.store.recordPaymentState(tx, { payment_id, state: "disputed" }));
+      return answered;
+    });
+    w.advance(MONEY_OUTCOME_DRAIN.poll_seconds * 1000);
+    await w.run();
+    expect(w.store.state.payments.get(payment_id)).toMatchObject({ state: "disputed", disputed_minor: 35_000 });
   });
 });
 
