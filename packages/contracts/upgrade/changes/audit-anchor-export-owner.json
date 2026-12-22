@@ -1,0 +1,8 @@
+{
+  "steps": [
+    {
+      "when": "your kernel runs audit retention",
+      "do": "Check that your anchor export job sets exported_at on the period's kernel.audit_anchors row once write-once storage holds the anchor, under the kernel's owner role (kernel_owner by default). Nothing in the packages sets it, and the operator role holds only SELECT and INSERT on that table. Until it is set, retention drops no such period and lists it in pending_export. The guide guides/audit.md now says so; no behaviour changed."
+    }
+  ]
+}

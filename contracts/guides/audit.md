@@ -118,6 +118,11 @@ the one window the audit log shares with an app's personal data, so an app
 answers retention once. A job that deletes one row is an update path, hence
 whole periods. The verification flag says the evidence may be wrong, the hold
 that it is wanted; different people clear them.
+The core copies no anchor out and sets no `exported_at`: the adopter's export
+job sets it on the period's `kernel.audit_anchors` row, once write-once storage
+holds that anchor, as the kernel's owner role (`kernel_owner` by default), the
+only kernel role that may update the table; until then retention keeps the
+period and reports it in `pending_export`.
 
 ## AUD-16
 
