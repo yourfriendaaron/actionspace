@@ -26,9 +26,11 @@
  */
 
 import { fileURLToPath } from "node:url";
+import { wellFormedAuditText } from "@yourfriendaaron/capability";
 import type { AgentTaskStatus, AgentTaskStore, DerivedTranscripts, HandoffRecord, UnitHandle } from "@yourfriendaaron/capability";
 import { assertIdentifier, assertTableName } from "./identifier.js";
 import { renderTemplate } from "./render-template.js";
+import { storedJson } from "./stored-json.js";
 import type { Queryable } from "./types.js";
 
 export const AGENT_TASKS_MIGRATION_TEMPLATE: string = fileURLToPath(
@@ -282,7 +284,7 @@ export function createPgAgentTaskStore(config: PgAgentTasksConfig): AgentTaskSto
            RETURNING id, task_id)
          INSERT INTO ${lineage} (transcript_id, task_id, source_type, source_id)
          SELECT DISTINCT w.id, w.task_id, e->>'resource_type', e->>'id' FROM written w, jsonb_array_elements($7::jsonb) AS e`,
-        [args.id, args.task_id, args.round, args.kind, JSON.stringify(args.body), args.at, JSON.stringify(args.lineage)],
+        [args.id, args.task_id, args.round, args.kind, storedJson(args.body), args.at, JSON.stringify(args.lineage)],
       );
       const [row] = await rowsOf(args.task_id, [args.id]);
       if (row === undefined) throw new Error(`runtime-pg: transcript row ${args.id} is held by another task.`);
@@ -309,7 +311,7 @@ export function createPgAgentTaskStore(config: PgAgentTasksConfig): AgentTaskSto
           args.sponsor_sub ?? null,
           args.maintainer_sub ?? null,
           args.trigger_id,
-          args.plan,
+          wellFormedAuditText(args.plan),
           JSON.stringify(args.execution_profile),
         ],
       );
@@ -325,7 +327,8 @@ export function createPgAgentTaskStore(config: PgAgentTasksConfig): AgentTaskSto
       await db.query(
         `INSERT INTO ${acts} (operation_id, task_id, capability, outcome, at) VALUES ($1, $2, $3, $4, $5)
          ON CONFLICT (operation_id) DO NOTHING`,
-        [args.operation_id, args.task_id, args.capability, args.outcome, args.at],
+        // A call to a tool that does not exist is recorded under the name the model gave it.
+        [args.operation_id, args.task_id, wellFormedAuditText(args.capability), args.outcome, args.at],
       );
     },
     async recordCost(args) {
@@ -338,7 +341,7 @@ export function createPgAgentTaskStore(config: PgAgentTasksConfig): AgentTaskSto
     async setStatus(args: { task_id: string; status: AgentTaskStatus; at: Date; handoff?: HandoffRecord }) {
       await db.query(
         `UPDATE ${tasks} SET status = $2, status_at = $3, handoff = COALESCE($4::jsonb, handoff) WHERE task_id = $1`,
-        [args.task_id, args.status, args.at, args.handoff === undefined ? null : JSON.stringify(args.handoff)],
+        [args.task_id, args.status, args.at, args.handoff === undefined ? null : storedJson(args.handoff)],
       );
     },
   };

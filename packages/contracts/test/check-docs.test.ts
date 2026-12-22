@@ -60,6 +60,28 @@ beforeAll(() => {
 });
 afterAll(() => rmSync(work, { recursive: true, force: true }));
 
+describe("fences and wrapped citations", () => {
+  it.each([
+    ["a longer fence holding a shorter one", { "docs/a.md": "# A\n\n````md\n```\n[y](nope.md)\n```\n````\n" }],
+    ["a citation that wraps after its path", { "docs/a.md": "# A\n\nHow it is set up is in `docs/b.md`\n§\"Setup\".\n", "docs/b.md": "# B\n\n## Setup\n" }],
+  ])("accepts %s", (_name, files) => {
+    const r = run(tree(files as unknown as Record<string, string>));
+    expect(r.stderr).toBe("");
+    expect(r.status).toBe(0);
+  });
+
+  it("reads the text after a longer fence closes", () => {
+    expect(run(tree({ "docs/a.md": "# A\n\n````md\n```\n````\n\n[x](nope.md)\n" })).stderr).toContain("docs/a.md:7: broken relative link -> nope.md");
+  });
+
+  it("refuses a wrapped citation whose heading, or whose contract, is missing", () => {
+    const root = tree({ "docs/a.md": "# A\n\nHow it is set up is in `docs/b.md`\n§\"Teardown\", and `contracts/none.md`\n§\"Setup\".\n", "docs/b.md": "# B\n\n## Setup\n" });
+    const { stderr } = run(root);
+    expect(stderr).toContain('docs/a.md:4: docs/b.md has no heading "Teardown"');
+    expect(stderr).toContain("docs/a.md:5: cites contracts/none.md, which is not in the tree");
+  });
+});
+
 describe("check-docs in an adopting tree", () => {
   it("resolves rule IDs and quoted headings against the shipped doctrine", () => {
     const root = tree({

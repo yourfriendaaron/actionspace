@@ -31,7 +31,7 @@ import authFailureReasonFixed from "./rules/auth-failure-reason-fixed.js";
 import capabilityDescriptorComplete from "./rules/capability-descriptor-complete.js";
 import capabilityFilePath from "./rules/capability-file-path.js";
 import confirmationStagesInbox from "./rules/confirmation-stages-inbox.js";
-import connectorFailureLogged from "./rules/connector-failure-logged.js";
+import connectorFailureLogged, { deadlineFailureLogged } from "./rules/connector-failure-logged.js";
 import connectorYieldsNoSession from "./rules/connector-yields-no-session.js";
 import cookieCarriesFlags from "./rules/cookie-carries-flags.js";
 import fetchWithDeadline from "./rules/fetch-with-deadline.js";
@@ -68,13 +68,13 @@ import noRawEnv from "./rules/no-raw-env.js";
 import noRawProblemDetail from "./rules/no-raw-problem-detail.js";
 import noRawSecurityHeader from "./rules/no-raw-security-header.js";
 import noResidentRuntime from "./rules/no-resident-runtime.js";
-import noRoleGate from "./rules/no-role-gate.js";
-import noSecretLogging from "./rules/no-secret-logging.js";
-import noSqlInterpolation from "./rules/no-sql-interpolation.js";
+import noRoleGate, { nestedRoleGate } from "./rules/no-role-gate.js";
+import noSecretLogging, { optionalSecretLogging } from "./rules/no-secret-logging.js";
+import noSqlInterpolation, { nestedSqlInterpolation } from "./rules/no-sql-interpolation.js";
 import noSurfaceDbAccess from "./rules/no-surface-db-access.js";
 import noUnsanitizedHtml from "./rules/no-unsanitized-html.js";
 import noUntrustedNoteRender from "./rules/no-untrusted-note-render.js";
-import noUnverifiedJwt from "./rules/no-unverified-jwt.js";
+import noUnverifiedJwt, { renamedUnverifiedJwt } from "./rules/no-unverified-jwt.js";
 import noVendorCallOutsideConnector from "./rules/no-vendor-call-outside-connector.js";
 import noZonelessTimeFormat from "./rules/no-zoneless-time-format.js";
 import objectKeyFromGenerator from "./rules/object-key-from-generator.js";
@@ -96,6 +96,7 @@ export const rules = {
   "capability-file-path": capabilityFilePath,
   "confirmation-stages-inbox": confirmationStagesInbox,
   "connector-failure-logged": connectorFailureLogged,
+  "connector-failure-logged-deadline": deadlineFailureLogged,
   "connector-yields-no-session": connectorYieldsNoSession,
   "cookie-carries-flags": cookieCarriesFlags,
   "fetch-with-deadline": fetchWithDeadline,
@@ -133,12 +134,16 @@ export const rules = {
   "no-raw-security-header": noRawSecurityHeader,
   "no-resident-runtime": noResidentRuntime,
   "no-role-gate": noRoleGate,
+  "no-role-gate-nested": nestedRoleGate,
   "no-secret-logging": noSecretLogging,
+  "no-secret-logging-optional": optionalSecretLogging,
   "no-sql-interpolation": noSqlInterpolation,
+  "no-sql-interpolation-nested": nestedSqlInterpolation,
   "no-surface-db-access": noSurfaceDbAccess,
   "no-unsanitized-html": noUnsanitizedHtml,
   "no-untrusted-note-render": noUntrustedNoteRender,
   "no-unverified-jwt": noUnverifiedJwt,
+  "no-unverified-jwt-renamed": renamedUnverifiedJwt,
   "no-vendor-call-outside-connector": noVendorCallOutsideConnector,
   "no-zoneless-time-format": noZonelessTimeFormat,
   "object-key-from-generator": objectKeyFromGenerator,

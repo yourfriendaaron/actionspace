@@ -1,0 +1,8 @@
+{
+  "steps": [
+    {
+      "when": "an app that sends contact messages",
+      "do": "Nothing required. A send that timed out no longer counts its own attempt against its retry, so it goes out after its backoff; it still counts against every other message to the contact."
+    }
+  ]
+}

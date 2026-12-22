@@ -46,12 +46,19 @@ export function createPgNotificationDrainStore(config: PgNotificationDrainConfig
     async claimDue(now: Date, lease_until: Date, limit: number): Promise<readonly NotificationDrainRow[]> {
       const db = await config.client();
       const claimed = await db.query(
-        `WITH due AS (
-           SELECT id FROM ${rows}
+        // `ARCH-22k`: in turns by the person each row was staged for, oldest first within each.
+        `WITH owed AS (
+           SELECT id, next_attempt_at,
+                  row_number() OVER (PARTITION BY origin_sub ORDER BY next_attempt_at, id) AS turn
+             FROM ${rows}
             WHERE status IN ('pending', 'indeterminate', 'held') AND next_attempt_at <= $1::timestamptz
-            ORDER BY next_attempt_at, id
+         ), due AS (
+           SELECT c.id FROM ${rows} AS c
+             JOIN owed ON owed.id = c.id
+            WHERE c.status IN ('pending', 'indeterminate', 'held') AND c.next_attempt_at <= $1::timestamptz
+            ORDER BY owed.turn, owed.next_attempt_at, owed.id
             LIMIT $3::int
-            FOR UPDATE SKIP LOCKED
+            FOR UPDATE OF c SKIP LOCKED
          )
          UPDATE ${rows} AS n SET next_attempt_at = $2::timestamptz
            FROM due

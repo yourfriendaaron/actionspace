@@ -11,7 +11,7 @@ export interface DraftRow {
   briefing_type: string | null;
   /** Ingested: the sender of the message the draft answers, as it arrived. */
   reply_sender: string;
-  /** The address inside `reply_sender`, as `KEY_KINDS.email` normalises it; `null` where it holds none. What an erasure matches. */
+  /** The one address inside `reply_sender`, as `KEY_KINDS.email` normalises it; `null` where it holds none, or several. What an erasure matches. */
   reply_address: string | null;
   /** Ingested. */
   reply_subject: string;

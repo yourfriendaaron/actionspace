@@ -123,7 +123,11 @@ export interface DisplayStore {
   unretireRefresh(id: string): Promise<void>;
   /** Records the family's revocation and stamps every row in it; `true` only for the first call. */
   revokeFamily(familyId: string, reason: string, now: Date): Promise<boolean>;
-  /** Every family the display holds ends; returns how many this call recorded. */
+  /**
+   * Every family the display holds ends, and every code bound to it that no
+   * poll redeemed is burned, so none founds another; returns how many
+   * families this call recorded.
+   */
   revokeDisplayFamilies(displayId: string, reason: string, now: Date): Promise<number>;
 }
 
@@ -468,6 +472,16 @@ export function createDisplayStore(client: SqlClient): DisplayStore {
     },
 
     async revokeDisplayFamilies(displayId, reason, now) {
+      // The display's row first: two rebinds run one after the other, and a
+      // family being founded (its insert holds the row through the foreign
+      // key) commits before the reads below look for it.
+      await client.query("SELECT 1 FROM kernel.display WHERE id = $1 FOR UPDATE", [displayId]);
+      // Codes before families: a code this loses to a redemption leaves a family to end.
+      await client.query(
+        `UPDATE kernel.display_code SET consumed_at = $2::timestamptz
+          WHERE bound_display_id = $1 AND consumed_at IS NULL`,
+        [displayId, now.toISOString()],
+      );
       const recorded = await client.query(
         `INSERT INTO kernel.display_refresh_family_revocation (family_id, reason, revoked_at)
          SELECT DISTINCT family_id, $2, $3::timestamptz

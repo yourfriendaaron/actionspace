@@ -5,6 +5,7 @@
  * row locks) is pinned in `cloud-agents.test.ts`.
  */
 
+import { randomBytes } from "node:crypto";
 import { afterAll, beforeAll } from "vitest";
 import { createIsolatedDatabase, createRoleOnce } from "@yourfriendaaron/runtime-pg/test-support";
 import type { IsolatedDatabase } from "@yourfriendaaron/runtime-pg/test-support";
@@ -16,11 +17,13 @@ import { describeAgentStore } from "../agent-store-contract.js";
 import { configureFixtureIdentity } from "../identity-fixture.js";
 import { liveDbConfig } from "../../../runtime-pg/test/live/env.js";
 
+const RUN = randomBytes(4).toString("hex");
+/** Cluster-global, so named for this run too: two runs on one server share none, and `close` drops them. */
 const ROLES: KernelDatabaseRoles = {
-  owner: "kernel_agent_store_live_owner",
-  runtime: "kernel_agent_store_live_runtime",
-  operator: "kernel_agent_store_live_operator",
-  readOnly: "kernel_agent_store_live_readonly",
+  owner: `kernel_agent_store_live_owner_${RUN}`,
+  runtime: `kernel_agent_store_live_runtime_${RUN}`,
+  operator: `kernel_agent_store_live_operator_${RUN}`,
+  readOnly: `kernel_agent_store_live_readonly_${RUN}`,
 };
 
 let db: IsolatedDatabase;

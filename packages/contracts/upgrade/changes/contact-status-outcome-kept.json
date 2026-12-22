@@ -1,0 +1,8 @@
+{
+  "steps": [
+    {
+      "when": "an app that runs deliver_contact_messages",
+      "do": "Nothing required. A delivery outcome read from the channel provider is written before its message settles, so a failed write leaves the message owed and a later run asks again."
+    }
+  ]
+}

@@ -13,8 +13,10 @@
  *   reconciliation drain (`CONN-19`);
  * - on hold, once `inbox_after_seconds` has passed since `held_at`, posts one
  *   `held_effect` inbox item to the requester, and marks it posted;
+ * - an effect that will not be sent after all reaches a requester who was
+ *   told it was held as one more item, under a ref of its own;
  * - on hold because the envelope ended (revoked, expired, taken over), once
- *   the requester has the inbox item, resolves it `abandoned` and records the
+ *   the requester has the inbox item that says so, resolves it `abandoned` and records the
  *   intent `failed`: an ended envelope never becomes active again, and the
  *   effect never left;
  * - on pass with no intent row of its own capability through a port that
@@ -187,6 +189,32 @@ function renderHeld(held: HeldEffect, verdict: HoldVerdict): string {
   return `An effect of ${held.capability} through ${held.effect.provider} is held: ${REASON_TEXT[verdict.reason]}.${tail}`;
 }
 
+/**
+ * The ref of the one item that says a held effect will not be sent, whatever
+ * ended it: the inbox is idempotent on (app, kind, ref_id), so under the held
+ * notice's ref it would be dropped, and under this one it posts once.
+ */
+const endedRef = (held: HeldEffect): string => `${held.held_id}:refused`;
+
+const ENDED_TEXT = {
+  failed: "could not be sent",
+  intent_missing: "is no longer on record",
+} as const;
+
+/** The item for a requester the held notice told to expect the send. */
+export function endedNotice(held: HeldEffect, why: keyof typeof ENDED_TEXT, deadline: Date): Parameters<InboxPort["post"]>[0] {
+  return {
+    kind: "held_effect",
+    app: held.app,
+    ref_id: endedRef(held),
+    rendered: `An effect of ${held.capability} through ${held.effect.provider} that was held ${ENDED_TEXT[why]}. It will not be sent.`,
+    recipient_sub: held.requester_sub,
+    agent_sub: held.agent_sub,
+    deadline,
+    correlation_id: held.correlation_id,
+  };
+}
+
 /** The owner bucket step 7b records under (`CAP-17`, `limiterBucket`). */
 function bucketOf(held: HeldEffect): string {
   return held.agent_sub === held.requester_sub ? held.agent_sub : `${held.agent_sub}|${held.requester_sub}`;
@@ -273,7 +301,7 @@ export function createHeldEffectDrain(deps: HeldEffectDrainDeps): (args: { corre
         // Every held effect is staged before it is held, so a missing row was erased or pruned (`DATA-20`): it is never sent bare.
         // A row another capability staged under the same key is another claim's content, never sent as this one's (`CAP-35`).
         logger.internal("held_effect_intent_missing", { correlation_id, held_id: held.held_id, provider: held.effect.provider });
-        if (!(await released(held))) {
+        if (!(await tellEnded(held, "intent_missing")) || !(await released(held))) {
           stillHeld += 1;
           return;
         }
@@ -331,19 +359,34 @@ export function createHeldEffectDrain(deps: HeldEffectDrainDeps): (args: { corre
       } else {
         // An indeterminate send that could not be kept is resolved, never sent again: its intent row is the reconciliation queue (`DATA-14`).
         await resolve(held, outcome === "sent" ? "sent" : outcome === "indeterminate" ? "indeterminate" : "failed");
+        // The refused send is never repeated for the notice's sake: one that cannot be posted is logged.
+        if (outcome === "failed") await tellEnded(held, "failed");
       }
       if (outcome === "sent") sent += 1;
       else if (outcome === "indeterminate") indeterminate += 1;
       else failed += 1;
     };
 
-    /** `CAP-30g`: a terminal refusal reaches the requester's inbox at once, under its own ref: the inbox is idempotent on (app, kind, ref_id), so the held notice's ref would drop it. */
+    /** Tells a requester the held notice reached that the effect ended unsent; false when the item could not be posted. */
+    const tellEnded = async (held: HeldEffect, why: "failed" | "intent_missing"): Promise<boolean> => {
+      if (held.inbox_posted_at === undefined) return true;
+      try {
+        await deps.inbox.post(endedNotice(held, why, new Date(deps.now().getTime() + settings.inbox_deadline_seconds * 1000)));
+      } catch {
+        logger.internal("held_effect_inbox_failed", { correlation_id, held_id: held.held_id, reason: why });
+        return false;
+      }
+      inboxPosted += 1;
+      return true;
+    };
+
+    /** `CAP-30g`: a terminal refusal reaches the requester's inbox at once, under its own ref. */
     const postRefused = async (held: HeldEffect, introspection: EnvelopeIntrospection | undefined, now: Date): Promise<boolean> => {
       try {
         await deps.inbox.post({
           kind: "held_effect",
           app: held.app,
-          ref_id: `${held.held_id}:refused`,
+          ref_id: endedRef(held),
           rendered: `An effect of ${held.capability} through ${held.effect.provider} was refused before it was sent: what it pays no longer matches what was signed or recorded. It will not be sent.`,
           recipient_sub: held.requester_sub,
           agent_sub: held.agent_sub,
@@ -362,14 +405,15 @@ export function createHeldEffectDrain(deps: HeldEffectDrainDeps): (args: { corre
       return true;
     };
 
-    /** True once the requester has the item, now or before. */
+    /** True once the requester has the item `verdict` calls for, now or before: an ended envelope's is its own, whatever the held notice said. */
     const postInbox = async (
       held: HeldEffect,
       verdict: HoldVerdict,
       introspection: EnvelopeIntrospection | undefined,
       now: Date,
     ): Promise<boolean> => {
-      if (held.inbox_posted_at !== undefined) return true;
+      const ended = verdict.reason === "envelope_inactive";
+      if (held.inbox_posted_at !== undefined && !ended) return true;
       if (now.getTime() - held.held_at.getTime() < settings.inbox_after_seconds * 1000) return false;
       // An ended envelope's expiry is no deadline: the item stays a day.
       const exp = introspection?.active === true ? introspection.exp * 1000 : 0;
@@ -378,7 +422,7 @@ export function createHeldEffectDrain(deps: HeldEffectDrainDeps): (args: { corre
         await deps.inbox.post({
           kind: "held_effect",
           app: held.app,
-          ref_id: held.held_id,
+          ref_id: ended ? endedRef(held) : held.held_id,
           rendered: renderHeld(held, verdict),
           recipient_sub: held.requester_sub,
           // The kernel falls back to this agent's sponsor when the requester is gone.

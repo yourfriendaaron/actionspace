@@ -212,6 +212,13 @@ describe("staging on the business unit", () => {
     expect((row?.["expires_at"] as Date).getTime() - new Date(NOW).getTime()).toBe(7 * DAY);
   });
 
+  it("commits a notification whose parameters hold a NUL or half a surrogate pair", async (ctx) => {
+    needsRoles(ctx);
+    await reset();
+    await submit("inv_1", "commit", { parameters: { submitter_name: "Ada\u0000 \ud83d" } });
+    expect((await rows()).map((row) => row["parameters"])).toEqual([{ submitter_name: "Ada\ufffd \ufffd" }]);
+  });
+
   it("leaves no row after a rollback", async (ctx) => {
     needsRoles(ctx);
     await reset();

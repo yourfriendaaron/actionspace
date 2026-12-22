@@ -46,6 +46,7 @@
 
 import { AsyncLocalStorage } from "node:async_hooks";
 import type { DomainHandles, Logger, UnitHandle, UnitOfWork } from "@yourfriendaaron/capability";
+import { commitOn } from "./commit.js";
 import { assertIdentifier } from "./identifier.js";
 import { openConnection } from "./pool.js";
 import type { Queryable, RuntimePgConnection } from "./types.js";
@@ -181,7 +182,7 @@ export function createPgDomainHandles(config: PgDomainHandlesConfig): PgDomainHa
           // `ended` again once the connection is taken: a unit that ended meanwhile runs nothing more.
           if (ended) throw unitEnded();
           result = await run(held);
-          await held.query("COMMIT");
+          await commitOn(held);
         } catch (error) {
           await held.query("ROLLBACK").catch(() => undefined);
           await held.release();
@@ -281,7 +282,8 @@ export function createPgDomainHandles(config: PgDomainHandlesConfig): PgDomainHa
         }
         const held = connection as RuntimePgConnection;
         try {
-          await held.query(statement);
+          if (statement === "COMMIT") await commitOn(held);
+          else await held.query(statement);
         } catch (error) {
           if (statement === "COMMIT") await held.query("ROLLBACK").catch(() => undefined);
           throw error;

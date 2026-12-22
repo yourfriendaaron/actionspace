@@ -66,7 +66,7 @@ describe("CAP-18, record writes both ledgers in one statement", () => {
     expect(sole(sent).values).toEqual(["draft_reply", "usr_a", "usr_a", DAY, "USD", "2500000", null, null]);
   });
 
-  it("rounds the whole-minor-unit row up from every bucket of the tuple, never down", async () => {
+  it("rounds the whole-minor-unit row up from the bucket's own row, never down", async () => {
     const { client, sent } = recorder();
     await ledger(client).record({
       capability: "draft_reply",
@@ -76,13 +76,13 @@ describe("CAP-18, record writes both ledgers in one statement", () => {
     });
 
     const statement = flattened(sole(sent));
-    expect(statement).toContain(
-      "SELECT COALESCE(SUM(amount), 0)::bigint AS micro FROM runtime.budget_spend_micro WHERE capability = $1 AND principal_sub = $2 AND window_day = $4::date AND currency = $5",
-    );
     // Both the ceiling and the ceiling before this report are rounded up, so the rounded
-    // difference never falls below the spend it stands for.
-    expect(statement).toContain("CEIL(((SELECT micro FROM tuple_before) + $6::bigint)::numeric / 1000000)::bigint");
-    expect(statement).toContain("CEIL((SELECT micro FROM tuple_before)::numeric / 1000000)::bigint");
+    // difference never falls below the spend it stands for; both come from the amount the
+    // upsert returned, never from a snapshot a concurrent report has left behind.
+    expect(statement).toContain("RETURNING spent.amount)");
+    expect(statement).toContain(
+      "(CEIL(amount::numeric / 1000000) - CEIL((amount - $6::bigint)::numeric / 1000000))::bigint FROM micro_row",
+    );
     expect(statement).not.toMatch(/\b(?:FLOOR|ROUND)\(/);
   });
 });

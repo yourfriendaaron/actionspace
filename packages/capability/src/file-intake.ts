@@ -558,13 +558,18 @@ export function createFileIntake(config: FileIntakeConfig): FileIntake {
       // idempotent: a consumer that rolls back after this leaves the
       // reference attached, which the next resolve reads without writing.
       const writer = await begin();
+      let held: UploadTicketRecord | undefined;
       try {
         await tickets.attach(writer, { id: row.id, now: at });
+        // A prune since the read deleted the row and its file; the attach waited
+        // for it and moved nothing. A row still here is attached and locked, so no prune takes it.
+        held = await tickets.get(writer, row.id);
         await writer.commit();
       } catch (err) {
         await writer.rollback().catch(() => undefined);
         throw err;
       }
+      if (held === undefined) throw new NotFound("file reference", value.file_ref);
     }
     return resolved(row);
   };

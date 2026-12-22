@@ -140,11 +140,13 @@ export async function decideStagedAct(
       const refused = await confirmerRefusal(store, directory, item, input.subject);
       if (refused !== undefined) throw new ConfirmationRefused(refused);
     }
-    if (!(await store.spendChallenge(challenge.id, input.subject, input.now))) {
-      throw new ConfirmationRefused("challenge_replayed");
-    }
+    // The item's row before its challenge's, the order a repost and a lapse
+    // take them in; a challenge spent or voided by then takes the resolve back.
     if (!(await store.resolve(item.id, input.decision, input.subject, input.now))) {
       throw new ConfirmationRefused("not_open");
+    }
+    if (!(await store.spendChallenge(challenge.id, input.subject, input.now))) {
+      throw new ConfirmationRefused("challenge_replayed");
     }
     await write(decisionEnvelope(item, input, audit));
     const resolved = await store.find(item.id);

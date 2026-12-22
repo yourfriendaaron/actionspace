@@ -15,8 +15,8 @@ const histories = readdirSync(dir)
   .sort()
   .map((name) => ({ name, history: JSON.parse(readFileSync(`${dir}${name}`, "utf8")) as { events: Record<string, unknown>[] } }));
 const PATCHED = `${TRANSCRIPT_STORE_PATCH_ID}.json`;
-/** Every history recorded after the patch: slice 1's, the closing round's two, the list read's, J3's and J8's. */
-const RECORDED_AFTER = [PATCHED, "closing-round.json", "list-read.json", "round-limit-before-closing.json", "purchase-cumulative-cap.json", "purchase-killed-mid-payout.json", "purchase-over-cap-confirmed.json", "purchase-payee-mismatch.json", "repair-no-consent.json", "repair-waited-resumed.json"];
+/** Every history recorded before the patch, a closed set: whatever is recorded now is after it. */
+const RECORDED_BEFORE = ["completed-after-wait.json", "handed-off-model-down.json", "lab-orchestrated.json", "lab-over-budget.json", "lab-own-account.json", "lab-waited-past-mandate.json", "lab-waiting-review.json", "lab-worker-second-writer.json", "taken-over.json", "waiting.json", "woke-by-trigger.json"];
 
 const b64 = (value: string): string => Buffer.from(value, "utf8").toString("base64");
 const unb64 = (value: string): string => Buffer.from(value, "base64").toString("utf8");
@@ -49,11 +49,11 @@ function withSet(edit: (set: Record<string, unknown>) => unknown): unknown {
 }
 
 describe("checkHistoryShape", () => {
-  it("passes every committed history, and checks the one recorded after the patch", () => {
+  it("passes every committed history, and checks each one recorded after the patch", () => {
     for (const { name, history } of histories) {
       const verdict = checkHistoryShape({ name, history });
       expect(verdict.report).toBe(`${name}: history shape ok.`);
-      expect(verdict.patched).toBe(RECORDED_AFTER.includes(name));
+      expect(verdict.patched).toBe(!RECORDED_BEFORE.includes(name));
     }
   });
 

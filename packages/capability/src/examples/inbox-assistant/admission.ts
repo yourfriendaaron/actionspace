@@ -7,7 +7,9 @@
  *   user within the fence, and a directory recipient one the directory holds.
  *   Anything else is no id at all, and the act is refused.
  * - `SEC-21b`: the user's words may open a door to run without confirmation.
- *   A miss never refuses: the act is staged for one confirmation.
+ *   They open it only when every word of the message is accounted for, so a
+ *   word the check does not know ("don't", "after lunch", another language)
+ *   takes the confirmation. A miss never refuses: the act is staged.
  * - `SEC-21c`: an address the user typed is a recipient of a kind the app
  *   records nothing about, so it always takes confirmation.
  *
@@ -25,6 +27,24 @@ export const DOOR_VERBS: Readonly<Record<Act["kind"], readonly string[]>> = {
   archive: ["archive"],
   forward: ["forward", "fwd", "send"],
 };
+
+/**
+ * The other words a run request may hold. The list is closed: a word on no
+ * list may turn the request round ("don't", "after", "nicht"), so it reaches
+ * the confirmation, in any language. An app adding a word asks whether any
+ * request holding it could mean "not", "not yet" or "not this one".
+ */
+export const PLAIN_WORDS: ReadonlySet<string> = new Set([
+  "please", "thanks", "the", "a", "an", "and", "to", "from", "by", "my", "me", "this", "that",
+  "newsletter", "note", "message", "email", "mail", "issue", "figures", "latest", "newest",
+  // What is left of a possessive: "Brannoch's" gives "brannoch" and "s".
+  "s",
+]);
+
+/** What may stand between the words of a run request. A question mark or a symbol may change what they ask. */
+const PLAIN_MARKS = /^[\s.,;:!'’-]*$/u;
+
+const WORD = /[\p{L}\p{N}]+/gu;
 
 /** A name word shorter than this never opens the door: "the", "co", "jr". */
 const NAME_WORD_MIN = 4;
@@ -48,7 +68,7 @@ export function admit(proposed: ProposedAct, facts: AdmissionFacts): Admission {
 
   const words = wordsOf(facts.user_text);
   const namesMessage = namesOnly(message, [...facts.displayed.values()], words, (m) => nameWords(m.from_name));
-  const saysVerb = DOOR_VERBS[proposed.kind].some((verb) => words.has(verb));
+  const saysVerb = DOOR_VERBS[proposed.kind].some((verb) => words.has(verb)) && asksPlainly(facts);
 
   if (proposed.kind === "archive") {
     const act: Act = { kind: "archive", message_id: message.id };
@@ -77,9 +97,35 @@ export function admit(proposed: ProposedAct, facts: AdmissionFacts): Admission {
     : { verdict: "confirm", act, why: "words_name_no_single_target" };
 }
 
+/**
+ * True when the user's message holds nothing the check cannot account for:
+ * each word is an act's verb, a plain word, or a name word of a displayed
+ * sender or a contact. A name explains no word before the first verb: a
+ * sender chooses their own name, and "Never Miss A Deal" must not explain the
+ * "never" in "never archive ...".
+ */
+function asksPlainly({ user_text, displayed, directory }: AdmissionFacts): boolean {
+  const text = folded(user_text);
+  if (!PLAIN_MARKS.test(text.replace(WORD, ""))) return false;
+  const names = new Set([
+    ...[...displayed.values()].flatMap((message) => nameWords(message.from_name)),
+    ...directory.flatMap((entry) => [...nameWords(entry.name), ...wordsOf(entry.role)]),
+  ]);
+  const verbs = new Set(Object.values(DOOR_VERBS).flat());
+  let verbSaid = false;
+  return (text.match(WORD) ?? []).every((word) => {
+    verbSaid ||= verbs.has(word);
+    return verbs.has(word) || PLAIN_WORDS.has(word) || (verbSaid && names.has(word));
+  });
+}
+
+function folded(text: string): string {
+  return text.normalize("NFKC").toLowerCase();
+}
+
 /** Lowercased letter-and-digit runs: "Brannoch's" gives "brannoch" and "s". */
 function wordsOf(text: string): Set<string> {
-  return new Set(text.normalize("NFKC").toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []);
+  return new Set(folded(text).match(WORD) ?? []);
 }
 
 function nameWords(name: string): string[] {

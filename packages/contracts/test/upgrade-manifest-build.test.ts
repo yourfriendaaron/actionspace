@@ -58,6 +58,18 @@ describe("build and show", () => {
     expect(count(r.err, "predates the manifest"), "show with no manifest names the fallback").toBe(1);
   });
 
+  it.each([
+    ["show", ["--from", "7.0.0", "--too", "7.1.0"], "--too", "--from, --to, --pre, --dir"],
+    ["apply", ["--from", "7.0.0", "--root", ".", "--dryrun", "x"], "--dryrun", "--from, --to, --pre, --dry-run, --root, --dir"],
+    ["build", ["--version", "7.2.0", "--note", "x"], "--note", "--version, --notes, --dir, --published"],
+    ["check", ["--bases", "main"], "--bases", "--base, --head, --exempt"],
+    ["delta", ["--version", "7.2.0", "--base", "main"], "--base", "--version"],
+  ])("%s refuses a flag it does not take and names the ones it does", (command, given, unknown, accepted) => {
+    const r = repo.run(command, ...given);
+    expect(r.rc).toBe(1);
+    expect(r.err).toContain(`${command} takes no ${unknown}; it takes ${accepted}`);
+  });
+
   it("lists a renamed released change file in no later manifest", () => {
     repo.branch("renamed", "main");
     repo.write(`${CHANGES}/check-land-speed.json`, '{ "none": "renamed" }\n');
