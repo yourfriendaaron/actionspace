@@ -170,6 +170,12 @@ export function formatUsd(amount: string): string {
   return `$${digits.slice(0, -2)}.${digits.slice(-2)}`;
 }
 
+/** Whole micro-units as an exact decimal: two decimals, and up to six where the amount has them. */
+export function microDecimal(micro: number): string {
+  const digits = BigInt(Math.trunc(micro)).toString().padStart(7, "0");
+  return `${digits.slice(0, -6)}.${digits.slice(-6).replace(/0{1,4}$/, "")}`;
+}
+
 /** True where the amount is exactly zero, however many digits it is written with. */
 export function isZeroUsd(amount: string): boolean {
   return /^0*(?:\.0*)?$/.test(amount);
