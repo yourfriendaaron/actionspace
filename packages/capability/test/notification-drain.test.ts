@@ -550,9 +550,44 @@ describe("an agent-staged notification passes the live check before it is sent (
     expect(h.store.row(id).status).toBe("failed");
     expect(h.provider.calls).toEqual([]);
     expect(inbox.items).toEqual([
-      expect.objectContaining({ kind: "held_effect", app: "billing", ref_id: `notification:${id}`, recipient_sub: REQUESTER_SUB, agent_sub: AGENT_SUB }),
+      expect.objectContaining({ kind: "held_effect", app: "billing", ref_id: `notification:${id}:refused`, recipient_sub: REQUESTER_SUB, agent_sub: AGENT_SUB }),
     ]);
     expectNoContent(h.logger, JSON.stringify(inbox.items));
+  });
+
+  it("tells a person who was told a notification is held, once more, when its envelope ends or it expires unsent", async () => {
+    const HELD = "A billing.invoice_awaits_approval notification is held: the cloud agent is paused.";
+    for (const ending of ["envelope", "expiry"] as const) {
+      const envelope = memoryEnvelope();
+      const inbox = memoryInbox();
+      const h = harness({}, undefined, { envelope, inbox, app: "billing" });
+      const id = h.stage({ agent: AGENT });
+      envelope.pause();
+      await h.run();
+      for (let check = 0; check < 2; check += 1) {
+        h.advance(NOTIFICATION_DRAIN.held_inbox_after_seconds * 1000);
+        await h.run();
+      }
+      expect(inbox.items.map((item) => [item.ref_id, item.rendered])).toEqual([[`notification:${id}`, HELD]]);
+
+      if (ending === "envelope") {
+        await envelope.revoke({ envelope_id: ENVELOPE_ID, reason: "take_over", correlation_id: "cor_revoke" });
+        h.advance(NOTIFICATION_DRAIN.held_recheck_seconds * 1000);
+      } else h.advance(7 * 24 * 3600 * 1000);
+      expect(await h.run()).toMatchObject(ending === "envelope" ? { failed: 1 } : { expired: 1 });
+      expect(await h.run()).toMatchObject({ failed: 0, expired: 0 });
+      expect(inbox.items.slice(1).map((item) => [item.ref_id, item.recipient_sub, item.rendered])).toEqual([
+        [
+          `notification:${id}:refused`,
+          REQUESTER_SUB,
+          ending === "envelope"
+            ? "A billing.invoice_awaits_approval notification is held: the agent's authority for it has ended, so it will not be sent."
+            : "A billing.invoice_awaits_approval notification that was held ran out of time. It will not be sent.",
+        ],
+      ]);
+      expect(inbox.items[1]!.deadline.getTime()).toBeGreaterThan(h.at().getTime());
+      expect(h.provider.calls).toEqual([]);
+    }
   });
 
   it("holds an agent-staged row when no envelope port is wired or the kernel cannot be reached", async () => {

@@ -336,6 +336,14 @@ const HELD_REASON_TEXT: Record<"requester_demoted" | "agent_paused" | "envelope_
   kernel_unreachable: "its authority could not be confirmed",
 };
 
+/**
+ * The ref of the one item that says a held row will not be sent: the inbox is
+ * idempotent on (app, kind, ref_id), so the held notice's own ref would drop it.
+ */
+const heldEndedRef = (row: NotificationDrainRow): string => `notification:${row.id}:refused`;
+/** How long that item stays in the inbox: the row's own expiry may be past. */
+const HELD_ENDED_DEADLINE_SECONDS = 24 * 3600;
+
 const pairKey = (sub: string, kind: string): string => `${sub}\u0000${kind}`;
 const addSeconds = (at: Date, seconds: number): Date => new Date(at.getTime() + seconds * 1000);
 
@@ -397,6 +405,30 @@ export function createNotificationDrain(deps: NotificationDrainDeps): (run: Noti
     };
 
     /**
+     * Tells the person a held row's notice reached that it ran out of time.
+     * The row ends either way: an item that cannot be posted is logged.
+     */
+    const tellHeldEnded = async (row: NotificationDrainRow): Promise<void> => {
+      if (row.status !== "held" || deps.inbox === undefined || deps.app === undefined || row.origin_sub === undefined) return;
+      // Held for less than the window, it was never put before them.
+      if (started.getTime() - row.staged_at.getTime() < settings.held_inbox_after_seconds * 1000) return;
+      try {
+        await deps.inbox.post({
+          kind: "held_effect",
+          app: deps.app,
+          ref_id: heldEndedRef(row),
+          rendered: `A ${row.kind} notification that was held ran out of time. It will not be sent.`,
+          recipient_sub: row.origin_sub,
+          ...(row.principal_sub === undefined ? {} : { agent_sub: row.principal_sub }),
+          deadline: addSeconds(started, HELD_ENDED_DEADLINE_SECONDS),
+          correlation_id: row.correlation_id,
+        });
+      } catch {
+        log("notification_held_inbox_failed", row, { reason: "expired" });
+      }
+    };
+
+    /**
      * `NTF-08b`, `CAP-30b`: an agent-staged row passes the dispatch check
      * before it is sent. On a hold it moves to `held` and is checked again;
      * once an hour has passed since its staging it reaches the accountable
@@ -423,7 +455,7 @@ export function createNotificationDrain(deps: NotificationDrainDeps): (run: Noti
           await deps.inbox.post({
             kind: "held_effect",
             app: deps.app,
-            ref_id: `notification:${row.id}`,
+            ref_id: verdict.reason === "envelope_inactive" ? heldEndedRef(row) : `notification:${row.id}`,
             rendered: `A ${row.kind} notification is held: ${HELD_REASON_TEXT[verdict.reason]}.`,
             recipient_sub: row.origin_sub,
             ...(row.principal_sub === undefined ? {} : { agent_sub: row.principal_sub }),
@@ -454,9 +486,12 @@ export function createNotificationDrain(deps: NotificationDrainDeps): (run: Noti
       const open: NotificationDrainRow[] = [];
       for (const row of claimed) {
         const kind = kinds.get(row.kind);
-        if (row.expires_at.getTime() <= started.getTime()) await finish(row, "expired", started);
-        else if (kind === undefined) await finish(row, "quarantined", started, { reason: "kind_undeclared" });
+        if (row.expires_at.getTime() <= started.getTime()) {
+          await tellHeldEnded(row);
+          await finish(row, "expired", started);
+        } else if (kind === undefined) await finish(row, "quarantined", started, { reason: "kind_undeclared" });
         else if (row.attempt_count > 0 && started.getTime() >= addSeconds(row.retry_from, settings.retry_horizon_seconds).getTime()) {
+          await tellHeldEnded(row);
           await finish(row, "failed", started, { reason: "retry_horizon" });
         } else if (await passesDispatchCheck(row)) open.push(row);
       }
