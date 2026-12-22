@@ -418,6 +418,19 @@ describe("opt-out keywords (CNT-05)", () => {
   });
 });
 
+describe("an email sender in another letter case (CNT-05, CNT-08)", () => {
+  it("is the contact the address was recorded for, and an opt-out reaches every such contact", async () => {
+    const w = inboundWorld();
+    const first = await w.world.tenant({ addresses: { email: "Tenant@Example.test" } });
+    const second = await w.world.tenant({ addresses: { email: "tenant@example.test" } });
+    await w.post(await w.provider.optOut({ from: "TENANT@example.test", channel: "email" }));
+    for (const contact_id of [first, second]) {
+      expect(w.world.memory.state.consent.filter((row) => row.contact_id === contact_id && row.channel === "email").at(-1)?.state).toBe("opted_out");
+    }
+    expect(w.world.memory.state.unmatched.size).toBe(0);
+  });
+});
+
 describe("inbound messages (CNT-08)", () => {
   it("turns an unknown sender into an unmatched_inbound row and an inbox item for contacts.coordinator_sub, and sends no reply", async () => {
     const w = inboundWorld();
@@ -435,6 +448,13 @@ describe("inbound messages (CNT-08)", () => {
     expect(w.triggers).toEqual([]);
     expect(w.world.provider.sends).toEqual([]);
     expect(w.world.memory.state.messages.size).toBe(0);
+  });
+
+  it("keeps an inbound's text as PostgreSQL does, with U+0000 replaced", async () => {
+    const w = inboundWorld();
+    await routedTenant(w);
+    expect((await w.post(await w.provider.inboundMessage({ from: STRANGER, channel: "sms", text: "who\u0000 is this?" }))).status).toBe(200);
+    expect([...w.world.memory.state.unmatched.values()].map((row) => row.body)).toEqual(["who\ufffd is this?"]);
   });
 
   it("starts or resumes a recorded sender's subscribed task once, as a contact_message trigger, with the body only on its row", async () => {

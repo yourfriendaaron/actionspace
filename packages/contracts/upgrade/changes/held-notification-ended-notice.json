@@ -1,0 +1,8 @@
+{
+  "steps": [
+    {
+      "when": "an app that runs the notification drain with cloud agents' notifications",
+      "do": "Nothing required. A person told that an agent-staged notification is held gets one more held_effect inbox item when it will not be sent, because its envelope ended or it ran out of time. That item's ref_id is notification:<id>:refused, and an ended envelope's item carries that ref even when no held notice came before it."
+    }
+  ]
+}

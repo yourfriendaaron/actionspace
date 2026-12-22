@@ -15,6 +15,7 @@ import { describe, expect, it } from "vitest";
 import type { z } from "zod";
 import {
   KernelUnreachable,
+  problemDetails,
   Registry,
   createInvoker,
   Conflict,
@@ -497,6 +498,25 @@ describe("the kernel agent-ledger client (CAP-18b)", () => {
       ["https://kernel.test/v1/agent-ledger/reservations/rsv_01/release", { indeterminate: true }],
     ]);
     await expect(client(answering(409, {})).reserve(act)).rejects.toBeInstanceOf(Conflict);
+  });
+
+  it("carries the kernel's own code for a refused operation, and nothing else of its body", async () => {
+    const refusal = (code: string, detail: string) => problemDetails({ err: new Conflict(code, detail), correlation_id: "cor_kernel", typeBaseUri: "https://kernel.test/errors" });
+    const conflictOf = async (body: unknown): Promise<string> => {
+      const err: unknown = await client(answering(409, body)).reserve(act).catch((thrown: unknown) => thrown);
+      if (!(err instanceof Conflict)) throw new Error("not a Conflict");
+      return err.detail;
+    };
+    expect(await conflictOf(refusal("operation_settled", "this business operation already took effect"))).toMatch(/^operation_settled: /);
+    expect(await conflictOf(refusal("operation_reused", "this operation id was reserved with another payload"))).toMatch(/^operation_reused: /);
+
+    const unknown = await conflictOf(refusal("operation_paused", "customer Orla Fenwick"));
+    expect(unknown).toMatch(/^operation_reused: /);
+    expect(unknown).not.toContain("Fenwick");
+    expect(await conflictOf(refusal("operation_settled", "customer Orla Fenwick"))).not.toContain("Fenwick");
+    for (const body of [null, "operation_settled: ", { detail: 7 }, { detail: "operation_settledness: x" }, { detail: `operation_settled: ${"x".repeat(100_000)}` }]) {
+      expect(await conflictOf(body)).toMatch(/^operation_reused: /);
+    }
   });
 });
 

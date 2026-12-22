@@ -578,6 +578,40 @@ describe("a run", () => {
     expect(app.seen.searches[0]).toEqual({ text: "", keys: ["email=mallory@evil.example"] });
   });
 
+  // The address a mail client answers is the one outside the quoted strings and the comments (RFC 5322 3.2.2, 3.2.4, 3.4).
+  it.each([
+    ["a quoted name holding a recorded address", `"Ada Quill <ada@${ACME}>" <zed@nowhere.example>`, "zed@nowhere.example"],
+    ["a quoted name closing on an escaped quote", `"Ada \\" <ada@${ACME}> \\"" <zed@nowhere.example>`, "zed@nowhere.example"],
+    ["a comment holding a recorded address", `(\\) (nested) <ada@${ACME}>) Zed <Zed@Nowhere.example>`, "zed@nowhere.example"],
+    ["a bare address with a comment", `zed@nowhere.example (ada@${ACME})`, "zed@nowhere.example"],
+    ["two bracketed addresses", `Ada <ada@${ACME}> <zed@nowhere.example>`, undefined],
+    ["an address beside the bracketed one", `ada@${ACME} <zed@nowhere.example>`, undefined],
+    ["two addresses in a list", `ada@${ACME}, zed@nowhere.example`, undefined],
+    ["a quoted string that never closes", `"Ada <ada@${ACME}>`, undefined],
+    ["a quoted string beside an address", `"zed"ada@${ACME}`, undefined],
+    ["an empty address", "Ada <>", undefined],
+    ["no address", "Ada Quill", undefined],
+    ["blank text", "  ", undefined],
+  ])("reads the sender as the one address it writes from: %s", async (_form, sender, address) => {
+    const app = build({ small: [reads("first_contact"), { output: { done: true } }], large: [writes("Nobody is known.", [])] });
+    const { out } = await app.run({ sender });
+    expect(out.extraction).toBe("made");
+    expect(out.pack.cards.map((card) => card.row_id)).not.toContain("per_ada");
+    const keys = new Set(app.seen.searches.flatMap((search) => search.keys).filter((key) => key.startsWith("email")));
+    expect([...keys]).toEqual(address === undefined ? [] : [`email=${address}`, "email_domain=nowhere.example"]);
+    // The app's store is handed the same address, and the line as it arrived.
+    expect([...app.drafts.values()].map((draft) => [draft.reply_address, draft.reply_to.sender])).toEqual([[address, sender]]);
+  });
+
+  it.each([["bare", `ada@${ACME}`], ["bracketed", `<ada@${ACME}>`], ["quoted name", `"Quill, Ada" <Ada@${ACME}>`], ["comment", `Ada (Acme) <ada@${ACME}>`]])(
+    "knows a recorded sender by its one address: %s",
+    async (_form, sender) => {
+      const app = build({ large: [writes("Ada is on record.", ["people.person:per_ada"])] });
+      expect((await app.run({ sender })).out.extraction).toBe("skipped_recorded_sender");
+      expect([...app.drafts.values()].map((draft) => draft.reply_address)).toEqual([`ada@${ACME}`]);
+    },
+  );
+
   it("orders an ingested card by the last change its search card carries", async () => {
     const app = build({ large: [writes("Ada is on record.", ["people.person:per_ada"])] });
     const { out } = await app.run({ sender: `ada@${ACME}` }, EVERY.filter((scope) => scope !== SCOPES.message));

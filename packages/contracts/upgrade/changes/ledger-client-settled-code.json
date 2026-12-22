@@ -1,0 +1,8 @@
+{
+  "steps": [
+    {
+      "when": "an app that catches Conflict from createKernelAgentLedger's reserve",
+      "do": "Read the code at the head of Conflict.detail: operation_settled means the business operation already took effect, and operation_reused means its id was reserved with another payload. Both arrived as operation_reused."
+    }
+  ]
+}

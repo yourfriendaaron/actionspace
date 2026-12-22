@@ -394,10 +394,11 @@ export async function drainMoneyOutcomes(deps: MoneyOutcomeDrainDeps, args: { co
     if (status === undefined || !soundStatus(status)) return overdue(watch, due);
     // A vendor total in another currency refunds nothing; the person the act was for has it past the window (`CONN-22b`).
     if (status.currency !== payment.currency) return overdue(watch, deps.now());
-    // Covered once the vendor's refunded total reaches every refund recorded before it and its own.
-    const before = read.rows.filter((one) => one.state !== "failed" && one.source !== "vendor");
-    const upTo = before.slice(0, before.findIndex((one) => one.refund_id === row.refund_id) + 1).reduce((sum, one) => sum + one.amount_minor, 0);
-    if (status.refunded_minor < upTo) return overdue(watch, due);
+    // Covered once the vendor's refunded total reaches every refund the vendor made itself, whenever it was recorded, the app's refunds recorded before this one, and its own.
+    const live = read.rows.filter((one) => one.state !== "failed");
+    const own = live.filter((one) => one.source !== "vendor");
+    const covering = [...live.filter((one) => one.source === "vendor"), ...own.slice(0, own.findIndex((one) => one.refund_id === row.refund_id) + 1)];
+    if (status.refunded_minor < covering.reduce((sum, one) => sum + one.amount_minor, 0)) return overdue(watch, due);
     return finish(watch, "succeeded", (tx) => store.markRefund(tx, { refund_id: row.refund_id, to: "succeeded" }), total);
   };
 
