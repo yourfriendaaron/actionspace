@@ -27,6 +27,7 @@ import {
   type CalendarRange,
   type CalendarRangeChange,
 } from "../src/calendar/index.js";
+import { endSession } from "../src/live/index.js";
 import { DesignSystemRefusal } from "../src/refusals.js";
 import { waitForRender } from "./support/wait-for-render.js";
 
@@ -1048,6 +1049,26 @@ describe("Calendar event faces", () => {
       'Calendar: event "backwards" ends before it starts, so it is not drawn.',
       'Calendar: event "endless" has no start or end that reads as a date, so it is not drawn.',
     ]);
+  });
+
+  // Catches the ended session's events drawn from the calendar's own held copy while the next person's are still on their way.
+  it("lets go of the events it holds as the session ends, before and after the app does", () => {
+    const events: CalendarEvent[] = [{ id: "review", title: "Payroll review", start: "2026-11-18T14:00:00Z", end: "2026-11-18T15:00:00Z" }];
+    render(calendar({ events }));
+    act(() => {
+      root?.render(calendar({ events: [], loading: true }));
+    });
+    expect(container.textContent, "held through a refetch").toContain("Payroll review");
+    act(() => {
+      root?.render(calendar({ events }));
+    });
+    act(() => {
+      endSession();
+    });
+    act(() => {
+      root?.render(calendar({ events: [], loading: true }));
+    });
+    expect(container.textContent).not.toContain("Payroll review");
   });
 
   // Catches an early, late or overnight event drawn out of sight, and an event on a day not shown stretching the grid.
