@@ -396,6 +396,48 @@ describe("buildAppUi", () => {
     expect(existsSync(join(app, "ui", "main.tsx"))).toBe(true);
   });
 
+  // Catches a build that succeeds by deleting its own source: the bundle is in place and main.tsx is gone.
+  it("refuses an outDir holding a file the build reads, however it is named, and deletes nothing", { timeout: 60_000 }, async () => {
+    const app = scratchApp("acme-source", ["@carbon/styles", "@carbon/react", "esbuild"]);
+    const shared = join(scratch, "acme-shared");
+    const files: Record<string, string> = {
+      [join(app, "ui", "main.tsx")]: 'import { name } from "./screens/home.js";\nimport { linked } from "../links/shared.js";\nimport { other } from "acme-shared/other.js";\ndocument.body.append(name, linked, other);\n',
+      [join(app, "ui", "screens", "home.ts")]: 'export const name = "acme-ready";\n',
+      [join(app, "ui", "styles.scss")]: '@use "../theme/colors";\n.acme-app { color: colors.$ink; }\n',
+      [join(app, "theme", "_colors.scss")]: "$ink: #161616;\n",
+      [join(shared, "linked.ts")]: 'export const linked = "linked";\n',
+      [join(shared, "other.ts")]: 'export const other = "other";\n',
+      [join(shared, "package.json")]: '{ "name": "acme-shared", "type": "module" }\n',
+    };
+    for (const [file, text] of Object.entries(files)) {
+      mkdirSync(dirname(file), { recursive: true });
+      writeFileSync(file, text);
+    }
+    mkdirSync(join(app, "links"));
+    symlinkSync(join(shared, "linked.ts"), join(app, "links", "shared.ts"));
+    symlinkSync(shared, join(app, "node_modules", "acme-shared"), "dir");
+    symlinkSync(join(app, "ui"), join(app, "client"), "dir");
+    const holding = {
+      "the entry": join(app, "ui"),
+      "a module the entry imports": join(app, "ui", "screens"),
+      "a stylesheet the app's own uses": join(app, "theme"),
+      "a package the app links": shared,
+      "a link the entry imports through": join(app, "links"),
+      "the entry, by a link to its directory": join(app, "client"),
+    };
+    for (const [what, outDir] of Object.entries(holding)) {
+      await expect(buildAppUi({ appDir: pathToFileURL(app), outDir: pathToFileURL(outDir), charts: false }), what).rejects.toThrow("the build reads");
+    }
+    for (const [file, text] of Object.entries(files)) expect(readFileSync(file, "utf8"), file).toBe(text);
+    expect(readdirSync(app).sort()).toEqual(["client", "links", "node_modules", "package.json", "theme", "ui"]);
+
+    // Beside the source, or inside it where nothing is read, a build is a build, and so is the next one over it.
+    for (const outDir of [join(app, "dist"), join(app, "ui", "dist")]) {
+      for (let build = 0; build < 2; build += 1) await buildAppUi({ appDir: pathToFileURL(app), outDir: pathToFileURL(outDir), charts: false });
+      expect(built(outDir, "js")).toContain("acme-ready");
+    }
+  });
+
   // A child Node with an empty environment, so no NODE_PATH (a pnpm-run test inherits one, which Node also searches): only the app's own node_modules.
   it("says the app needs esbuild when the app has none", () => {
     const app = scratchApp("acme-no-esbuild", ["@carbon/styles", "@carbon/react"]);

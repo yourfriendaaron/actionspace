@@ -1255,7 +1255,8 @@ await browserApiClient().post(`/v1/invoices/${id}/send`, undefined, { invalidate
 `buildAppUi({ appDir, entry?, stylesheet?, outDir?, minify?, charts?, calendar? })` builds the
 client into `outDir` (default `dist/ui/` under `appDir`), written beside it
 and swapped in whole only once the build succeeds, so a failed build leaves
-the last one serving; an `outDir` that is `appDir` or holds it is refused:
+the last one serving; an `outDir` that is `appDir`, holds it
+or holds a file the build reads is refused:
 `app.<hash>.js`, the `entry` (default `ui/main.tsx`) bundled by esbuild as an ES
 module, minified unless `minify: false`, Carbon's icons taken from their ES
 build; `chunk.<hash>.js`, what the entry loads with `import()` and the code
