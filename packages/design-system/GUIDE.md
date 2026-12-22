@@ -595,7 +595,7 @@ Carbon lacks follows the same split (`DSN-01`).
   the event leaving `events` close it. A chip is one link or one button and
   holds no actions of its own: they live in the popup. An event nothing
   answers, with no `href`, `onEventSelect`, `eventPanel` or `onEventChange`,
-  is a note that takes focus to show its hint, never a button. An event with no title
+  is never a button, and in the grid a note that takes focus to show its hint. An event with no title
   reads "(No title)"; one with no start or end it can read, or a timed one that
   ends before it starts, is left off and reported once through `reportError`.
   The month grid keeps one tab stop, the focused day: arrows, Home, End, Page

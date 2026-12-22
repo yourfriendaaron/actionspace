@@ -225,6 +225,27 @@ export function wholeTicks(values: readonly (number | null)[]): number[] {
   return ticks;
 }
 
+/** The most fraction digits a tick label takes: a tick is exact to 12 digits. */
+const TICK_MAX_DIGITS = 12;
+
+/**
+ * How the left axis writes its ticks: as the page prints the metric, with the
+ * fraction digits that tell each tick from the next where that would write two
+ * alike. A caller that names its own `maximumFractionDigits` keeps them.
+ */
+export function tickWriter(ticks: readonly number[], locale?: string, format?: MetricFormat): (tick: number) => string {
+  const writer =
+    (own: MetricFormat | undefined) =>
+    (tick: number): string =>
+      formatMetricValue(tick, locale, own);
+  let write = writer(format);
+  if (format?.maximumFractionDigits !== undefined) return write;
+  for (let digits = 3; digits <= TICK_MAX_DIGITS && new Set(ticks.map(write)).size < ticks.length; digits += 1) {
+    write = writer({ ...format, maximumFractionDigits: digits });
+  }
+  return write;
+}
+
 /**
  * A tick label's width per character and the clear space kept between two
  * labels, in px: IBM Plex Sans at Carbon Charts' 12px tick size, rounded up.
@@ -353,7 +374,8 @@ function MetricGraph(props: {
   const leftTicks = stacked
     ? wholeTicks(keys.map((key) => rows.reduce((sum, row) => (row.period === key ? sum + (row.value ?? 0) : sum), 0)))
     : valueTicks;
-  const leftWidth = Math.max(0, ...leftTicks.map((tick) => printed(tick).length)) * TICK_CHAR_PX;
+  const writeTick = tickWriter(leftTicks, locale, format);
+  const leftWidth = Math.max(0, ...leftTicks.map((tick) => writeTick(tick).length)) * TICK_CHAR_PX;
   const fitting = width === undefined ? keys : fittingTicks(keys, grain, width - PLOT_INSET_PX - leftWidth, tickLabels);
   const thinned = fitting.length < keys.length ? fitting : undefined;
   const months = grain === "month" ? monthTicks(result, locale, thinned) : undefined;
@@ -381,7 +403,7 @@ function MetricGraph(props: {
         ticks: {
           // A stacked bar's top is its parts together, which the axis must reach.
           ...(stacked ? {} : { values: valueTicks }),
-          formatter: (tick: number | Date | string) => (typeof tick === "number" ? printed(tick) : String(tick)),
+          formatter: (tick: number | Date | string) => (typeof tick === "number" ? writeTick(tick) : String(tick)),
         },
       },
     },
@@ -573,6 +595,7 @@ export function MetricChart(props: MetricChartProps): ReactNode {
   // What the reader picked, and the `kind` it was picked under: a chart picked under another kind gives way to
   // the caller's new one, and the table stays.
   const [picked, setPicked] = useState<{ shown: Shown; under: MetricChartKind } | undefined>(undefined);
+  if (picked !== undefined && picked.shown !== "table" && picked.under !== kind) setPicked({ shown: kind, under: kind });
   const first: Shown = picked === undefined && firstView === "table" ? "table" : kind;
   const kept = picked !== undefined && (picked.shown === "table" || (picked.under === kind && kinds.includes(picked.shown)));
   const shown: Shown = kept ? picked.shown : first;

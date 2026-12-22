@@ -344,6 +344,9 @@ describe("a mounted MetricChart", () => {
     expect(shown()).toEqual(["area", "Area"]);
     draw("bar");
     expect(shown()).toEqual(["bar", "Bars"]);
+    // The pick is over: it does not come back with the kind it was picked under.
+    draw("line");
+    expect(shown()).toEqual(["line", "Line"]);
   });
 
   it("keeps the table the reader picked when the kind changes", () => {

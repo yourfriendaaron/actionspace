@@ -7,7 +7,7 @@
 import type { MetricResult } from "@yourfriendaaron/capability";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
-import { MetricChart, axisTick, fittingTicks, metricChartData, monthTicks, toneScale, wholeTicks, type MetricChartProps } from "../src/metric-chart.js";
+import { MetricChart, axisTick, fittingTicks, metricChartData, monthTicks, tickWriter, toneScale, wholeTicks, type MetricChartProps } from "../src/metric-chart.js";
 import { formatBucket, formatMetricValue, metricRows } from "../src/metric-rows.js";
 import { DesignSystemRefusal } from "../src/refusals.js";
 import { ScreenState } from "../src/states.js";
@@ -262,6 +262,26 @@ describe("the left axis's ticks", () => {
     expect(wholeTicks([0.12, 0.42])).toEqual([0, 0.1, 0.2, 0.3, 0.4]);
     expect(wholeTicks([-0.3, 0.1])).toEqual([-0.3, -0.2, -0.1, 0, 0.1]);
     expect(wholeTicks([0.004])).toEqual([0, 0.001, 0.002, 0.003, 0.004]);
+  });
+});
+
+describe("the left axis's labels", () => {
+  const labels = (values: number[], format?: Intl.NumberFormatOptions): string[] => {
+    const ticks = wholeTicks(values);
+    return ticks.map(tickWriter(ticks, "en-US", format));
+  };
+
+  // Catches ticks finer than the format prints, each rounded to its neighbour's label: 0, 0.01, 0.01, 0.02, 0.02.
+  it("take the digits that tell each tick from the next, where the caller names none", () => {
+    expect(labels([0.02])).toEqual(["0", "0.005", "0.01", "0.015", "0.02"]);
+    expect(labels([0.004], { style: "percent" })).toEqual(["0%", "0.1%", "0.2%", "0.3%", "0.4%"]);
+    expect(labels([0.42])).toEqual(["0", "0.1", "0.2", "0.3", "0.4"]);
+    expect(labels([31])).toEqual(["0", "10", "20", "30"]);
+  });
+
+  it("keep the digits the caller names", () => {
+    expect(labels([0.42], { style: "percent", maximumFractionDigits: 0 })).toEqual(["0%", "10%", "20%", "30%", "40%"]);
+    expect(labels([0.004], { maximumFractionDigits: 3 })).toEqual(["0", "0.001", "0.002", "0.003", "0.004"]);
   });
 });
 

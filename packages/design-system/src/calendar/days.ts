@@ -396,7 +396,9 @@ export function eventTime(event: CalendarEvent, timeZone: string): string {
  */
 export function whenLabel(event: CalendarEvent, timeZone: string): string {
   const { start: first, end: last } = eventSpan(event, timeZone);
-  const year = first.slice(0, 4) === last.slice(0, 4) ? undefined : "numeric";
+  // The day the words end on: midnight names the day it starts, though the event is not on it.
+  const named = isAllDay(event) ? last : teamDate(new Date(event.end), timeZone);
+  const year = first.slice(0, 4) === named.slice(0, 4) ? undefined : "numeric";
   const day = (at: Date, zone: string): string =>
     formatInZone(at, { timeZone: zone, locale: LOCALE, weekday: "long", month: "long", day: "numeric", year });
   if (isAllDay(event)) {
