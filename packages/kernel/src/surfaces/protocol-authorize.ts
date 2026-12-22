@@ -650,6 +650,9 @@ export function mountAuthorizeSurface(app: Hono, deps: ProtocolSurfaceDeps): voi
     if (stepUp && deps.onStepUp !== undefined) {
       return deps.onStepUp(c, { idToken, flow: payload, correlationId });
     }
+    // The session dates from before the person is read, so one that
+    // `end_person_sessions` races is older than its cut-off and ends with it.
+    const sessionFrom = nowOf(deps);
     let established: SignInResult;
     try {
       established = await deps.establishSession(idToken, correlationId);
@@ -701,7 +704,7 @@ export function mountAuthorizeSurface(app: Hono, deps: ProtocolSurfaceDeps): voi
       signState(
         deps.stateSecret,
         { kind: "session", sub: established.subject },
-        { now: nowOf(deps), ttlSeconds: SESSION_TTL_SECONDS },
+        { now: sessionFrom, ttlSeconds: SESSION_TTL_SECONDS },
       ),
       SESSION_TTL_SECONDS,
     );

@@ -14,6 +14,7 @@ import type { AddressInfo } from "node:net";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { captureLogger } from "@yourfriendaaron/capability/testing";
 import type { Logger } from "@yourfriendaaron/capability";
+import { sessionEndedFor } from "../src/identity/session-cutoff.js";
 import { SignInSessionFailed, SignInVerificationFailed } from "../src/identity/provider.js";
 import { KERNEL_LOG_EVENTS } from "../src/log-events.js";
 import type { SignInResult } from "../src/identity/sign-in.js";
@@ -113,6 +114,32 @@ describe("the provider callback after the person's sessions ended", () => {
     expect(response.status).toBe(302);
     expect(response.headers.get("location")).toBe(`${ISSUER}/apps/notes`);
     expect(response.headers.getSetCookie().some((line) => line.startsWith(`${kernelSurfaces().cookieNames.session}=`))).toBe(true);
+  });
+});
+
+describe("sessions ended while a sign-in is in flight (IDN-10a)", () => {
+  it("ends the session a sign-in read before the cut-off goes on to set", async () => {
+    configureFixtureIdentity();
+    configureKernelSurfaces(fixtureSurfacesConfig(ISSUER));
+    vi.stubGlobal("fetch", async () => new Response(JSON.stringify({ id_token: "provider-id-token" }), { status: 200 }));
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-01-01T00:00:00Z") });
+    try {
+      const sessionsEndedAt = new Date("2026-01-01T00:00:02Z");
+      const app = surface(async () => {
+        // The person was read with no cut-off; it lands, then the sign-in goes on.
+        vi.setSystemTime(new Date("2026-01-01T00:00:04Z"));
+        return { subject: "usr_person", email: "person@fixture.test", displayName: undefined, created: false };
+      });
+      const response = await callback(app, { returnTo: "/inbox", params: {} });
+      const name = `${kernelSurfaces().cookieNames.session}=`;
+      const line = response.headers.getSetCookie().find((value) => value.startsWith(name))!;
+      const session = verifyState(STATE_SECRET, line.slice(name.length).split(";")[0]!);
+      expect(sessionEndedFor({ sessionsEndedAt }, new Date(Number(session["iat"]) * 1000))).toBe(true);
+    } finally {
+      vi.useRealTimers();
+      vi.unstubAllGlobals();
+      resetKernelSurfaces();
+    }
   });
 });
 
