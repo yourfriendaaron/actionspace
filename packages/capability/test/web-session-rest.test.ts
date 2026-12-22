@@ -20,7 +20,7 @@ const API = { accept: "application/json", "sec-fetch-dest": "empty" };
 
 function app(declared: readonly string[] = ["crm:read"], renews = false) {
   const now = (): number => Date.parse("2026-11-06T09:00:00Z");
-  const fake = fakeKernelOAuth({ now });
+  const fake = fakeKernelOAuth({ now, redirectUris: [`${ORIGIN}/auth/callback`] });
   const log = captureLogger();
   const kit = createWebSession({
     app: "demo",
@@ -131,7 +131,7 @@ describe("a refused session under mountRest", () => {
 describe("requestCorrelationId", () => {
   it("reads the client's id, else the kit's, else mints", async () => {
     const now = (): number => Date.parse("2026-11-06T09:00:00Z");
-    const fake = fakeKernelOAuth({ now });
+    const fake = fakeKernelOAuth({ now, redirectUris: [`${ORIGIN}/auth/callback`] });
     const kit = createWebSession({
       app: "demo",
       origin: ORIGIN,

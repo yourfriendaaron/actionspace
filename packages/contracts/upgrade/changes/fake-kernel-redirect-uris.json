@@ -1,0 +1,11 @@
+{
+  "steps": [
+    {
+      "when": "your tests sign in through fakeKernelOAuth",
+      "do": "Pass redirectUris: [`${ORIGIN}/auth/callback`], the addresses your app registers with the kernel, so a sign-in that sends another redirect_uri fails in the test as it does at the kernel. Without the option the fake approves any address."
+    }
+  ],
+  "exports": [
+    { "package": "@yourfriendaaron/capability", "name": "FakeKernelOAuthOptions", "change": "optional redirectUris: the registered redirect URIs approve accepts, compared exactly" }
+  ]
+}

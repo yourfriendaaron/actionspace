@@ -202,7 +202,7 @@ describe("the chain through apps built on the web-session kit", () => {
 
   /** One app built on the kit, signed in through its own fake kernel. */
   function kitApp(name: string) {
-    const fake = fakeKernelOAuth();
+    const fake = fakeKernelOAuth({ redirectUris: [`${appOrigin(name)}/auth/callback`] });
     const kit = createWebSession({
       app: name,
       origin: appOrigin(name),
