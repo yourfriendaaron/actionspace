@@ -176,14 +176,21 @@ export function keyFor(id: string, occurrence?: CalendarTime): string {
 export const UNTITLED = "(No title)";
 
 /**
- * The events the calendar can draw: one without a start or an end, or with
- * one no date reads, is left off, and a blank title reads `UNTITLED`.
+ * Why the calendar cannot draw an event, or null when it can. An all-day event
+ * whose end is not after its start is drawn on its first day.
  */
+export function undrawnReason(event: CalendarEvent): string | null {
+  const start = typeof event.start === "string" ? Date.parse(event.start) : NaN;
+  const end = typeof event.end === "string" ? Date.parse(event.end) : NaN;
+  if (Number.isNaN(start) || Number.isNaN(end)) return "has no start or end that reads as a date";
+  return end < start && !isAllDay(event) ? "ends before it starts" : null;
+}
+
+/** The events the calendar can draw (`undrawnReason`), with a blank title read as `UNTITLED`. */
 export function drawable(events: readonly CalendarEvent[]): CalendarEvent[] {
   const drawn: CalendarEvent[] = [];
   for (const event of events) {
-    if (typeof event.start !== "string" || typeof event.end !== "string") continue;
-    if (Number.isNaN(Date.parse(event.start)) || Number.isNaN(Date.parse(event.end))) continue;
+    if (undrawnReason(event) !== null) continue;
     const title = typeof event.title === "string" ? event.title.trim() : "";
     drawn.push(title === "" ? { ...event, title: UNTITLED } : event);
   }

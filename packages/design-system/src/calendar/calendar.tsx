@@ -98,6 +98,7 @@ import {
   stepView,
   viewDays,
   viewTitle,
+  undrawnReason,
   visibleHours,
   whenLabel,
   workingHoursOr,
@@ -112,6 +113,7 @@ import {
   keyOf,
 } from "./days.js";
 import type { CalendarPlace, CalendarProps } from "./props.js";
+import { reportOnce } from "./report.js";
 import { FEATURE_ORDER, FEATURE_VIEWS, featuresFor, useLoadedFeatures } from "./features/index.js";
 import type { CalendarFeature, CalendarShortcut, FeatureContext, FeatureFrame, PopupAction } from "./features/types.js";
 import { CalendarSkeleton, useLoadingShown } from "./skeleton.js";
@@ -663,6 +665,12 @@ export function Calendar(props: CalendarProps): ReactNode {
   const refetching = waiting && !held && heldEvents !== undefined;
   const drawnProps: CalendarProps = refetching ? { ...props, events: heldEvents, loading: false } : props;
   const events = useMemo(() => drawable(drawnProps.events), [drawnProps.events]);
+  useEffect(() => {
+    for (const event of drawnProps.events) {
+      const reason = undrawnReason(event);
+      if (reason !== null) reportOnce(`${event.id}\u0000${reason}`, `Calendar: event "${event.id}" ${reason}, so it is not drawn.`);
+    }
+  }, [drawnProps.events]);
   const frame = useMemo<FeatureFrame>(
     () => ({ plugins: [], options: {}, events, views: available, rail: [], overlay: [], popupActions: NO_ACTIONS, shortcuts: [] }),
     [events, available],

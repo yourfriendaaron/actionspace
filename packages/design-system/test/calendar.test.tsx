@@ -1029,6 +1029,27 @@ describe("Calendar event faces", () => {
     expect(container.textContent).not.toContain("Garbled");
   });
 
+  // Catches one event that ends before it starts taking the whole screen down, or left off with nobody told.
+  it("leaves off a timed event that ends before it starts, draws the rest, and reports it once", () => {
+    const reported = vi.fn();
+    vi.stubGlobal("reportError", reported);
+    const events: CalendarEvent[] = [
+      { id: "backwards", title: "Backwards", start: "2026-11-18T16:00:00Z", end: "2026-11-18T15:00:00Z" },
+      { id: "endless", title: "Endless", start: "2026-11-18T16:00:00Z", end: "" },
+      { id: "instant", title: "Reminder", start: "2026-11-18T16:00:00Z", end: "2026-11-18T16:00:00Z" },
+    ];
+    render(calendar({ view: "week", events }));
+    act(() => {
+      root?.render(calendar({ view: "week", events: [...events] }));
+    });
+    expect(container.textContent).toContain("Reminder");
+    expect(container.textContent).not.toContain("Backwards");
+    expect(reported.mock.calls.map(([error]) => (error as Error).message)).toEqual([
+      'Calendar: event "backwards" ends before it starts, so it is not drawn.',
+      'Calendar: event "endless" has no start or end that reads as a date, so it is not drawn.',
+    ]);
+  });
+
   // Catches an early, late or overnight event drawn out of sight, and an event on a day not shown stretching the grid.
   it("widens the hours to every timed event on the days shown, and only those", () => {
     const rows = (): Array<string | null> => [...container.querySelectorAll("[data-time]")].map((slot) => slot.getAttribute("data-time"));

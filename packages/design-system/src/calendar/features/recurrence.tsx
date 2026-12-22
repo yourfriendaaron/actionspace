@@ -15,6 +15,7 @@ import { useEffect, useMemo } from "react";
 import * as rruleModule from "rrule";
 import { addCalendarDays, instantOf, offsetAt, startOfTeamDay } from "../../app/team-zone.js";
 import { isAllDay, type CalendarEvent, type CalendarRange, type CalendarRepeat, type CalendarTime } from "../days.js";
+import { reportOnce } from "../report.js";
 import type { CalendarFeature } from "./types.js";
 
 // rrule 2.8.1 has no exports field, so Node loads its CommonJS build, whose namespace holds the library under `default`.
@@ -173,9 +174,6 @@ function occurrencesOf(series: CalendarEvent & { repeat: CalendarRepeat }, range
   return { drawn, read: expansion !== null && ran };
 }
 
-/** Each series and rule already reported, so one bad rule reaches `reportError` once on the page. */
-const reported = new Set<string>();
-
 const Recurrence: CalendarFeature = ({ context, frame, next }) => {
   const { timeZone } = context;
   const { start, end } = context.range;
@@ -198,12 +196,9 @@ const Recurrence: CalendarFeature = ({ context, frame, next }) => {
   useEffect(() => {
     for (const event of expanded.unread) {
       const rule = event.repeat?.rule ?? "";
-      const key = `${event.id}\u0000${rule}`;
-      if (reported.has(key)) continue;
-      reported.add(key);
-      // Reported as the page reports an uncaught error, so the app's own error reporting hears of it.
-      (globalThis as { reportError?: (error: unknown) => void }).reportError?.(
-        new Error(`Calendar: the repeat rule "${rule}" of event "${event.id}" does not read; only its first occurrence is drawn.`),
+      reportOnce(
+        `${event.id}\u0000${rule}`,
+        `Calendar: the repeat rule "${rule}" of event "${event.id}" does not read; only its first occurrence is drawn.`,
       );
     }
   }, [expanded.unread]);

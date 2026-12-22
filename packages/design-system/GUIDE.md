@@ -591,7 +591,8 @@ Carbon lacks follows the same split (`DSN-01`).
   focus back to the event; a press elsewhere, focus moving on, other dates or
   the event leaving `events` close it. A chip is one link or one button and
   holds no actions of its own: they live in the popup. An event with no title
-  reads "(No title)", and one with no start or end it can read is left off.
+  reads "(No title)"; one with no start or end it can read, or a timed one that
+  ends before it starts, is left off and reported once through `reportError`.
   The month grid keeps one tab stop, the focused day: arrows, Home, End, Page
   Up and Page Down move it, Enter on a first and then a last day selects the
   days between, Shift with an arrow extends the selection, and a pointer
