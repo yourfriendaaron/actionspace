@@ -382,14 +382,20 @@ export function createNotificationDrain(deps: NotificationDrainDeps): (run: Noti
         ...extra,
       });
     };
-    const finish = async (row: NotificationDrainRow, outcome: NotificationOutcome, at: Date, extra: { attempts?: number; refusal_status?: number | null; reason?: string } = {}): Promise<void> => {
+    /** When a row's next attempt is due: its backoff or the vendor's longer wait, and no later than the horizon that ends it. */
+    const retryAt = (row: NotificationDrainRow, at: Date, attempts: number, vendor_wait_seconds = 0): Date => {
+      const due = addSeconds(at, Math.max(notificationBackoffSeconds(attempts, settings), vendor_wait_seconds));
+      const horizon = addSeconds(row.retry_from, settings.retry_horizon_seconds);
+      return due < horizon ? due : horizon;
+    };
+    const finish = async (row: NotificationDrainRow, outcome: NotificationOutcome, at: Date, extra: { attempts?: number; refusal_status?: number | null; reason?: string; vendor_wait_seconds?: number } = {}): Promise<void> => {
       const final = outcome !== "indeterminate" && outcome !== "quarantined" && outcome !== "held";
       await deps.store.record(row.id, {
         status: outcome,
         attempt_count: extra.attempts ?? row.attempt_count,
         next_attempt_at:
           outcome === "indeterminate"
-            ? addSeconds(at, notificationBackoffSeconds(extra.attempts ?? row.attempt_count, settings))
+            ? retryAt(row, at, extra.attempts ?? row.attempt_count, extra.vendor_wait_seconds)
             : outcome === "held"
               ? addSeconds(at, settings.held_recheck_seconds)
               : at,
@@ -592,6 +598,7 @@ export function createNotificationDrain(deps: NotificationDrainDeps): (run: Noti
         const after = deps.now();
         const quarantined = result.outcome === "refused" && isMessageContentRefusal(result.status);
         const pastHorizon = after.getTime() >= addSeconds(row.retry_from, settings.retry_horizon_seconds).getTime();
+        const vendorWait = result.outcome === "unavailable" && result.retry_after_seconds !== undefined ? { vendor_wait_seconds: result.retry_after_seconds } : {};
         if (result.outcome !== "sent") {
           deps.logger.internal("connector_call_failed", {
             provider: deps.provider.name,
@@ -614,23 +621,20 @@ export function createNotificationDrain(deps: NotificationDrainDeps): (run: Noti
           await finish(row, "failed", after, { attempts, reason: "retry_horizon" });
         } else if (result.outcome === "timeout" || result.outcome === "threw" || row.status === "indeterminate") {
           // Unobserved, or a retry of a send that may already have happened: retried under the same key only (`ERR-12`).
-          await finish(row, "indeterminate", after, { attempts, reason: result.outcome === "threw" ? "provider_threw" : result.outcome });
+          await finish(row, "indeterminate", after, { attempts, reason: result.outcome === "threw" ? "provider_threw" : result.outcome, ...vendorWait });
         } else {
-          const wait = Math.max(
-            notificationBackoffSeconds(attempts, settings),
-            result.outcome === "unavailable" && result.retry_after_seconds !== undefined ? result.retry_after_seconds : 0,
-          );
+          const due = retryAt(row, after, attempts, vendorWait.vendor_wait_seconds);
           await deps.store.record(row.id, {
             status: "pending",
             attempt_count: attempts,
-            next_attempt_at: addSeconds(after, wait),
+            next_attempt_at: due,
             outcome_at: null,
             refusal_status: null,
           });
           counts.retried += 1;
           log("notification_send_retried", row, {
             attempt_count: attempts,
-            retry_in_seconds: wait,
+            retry_in_seconds: Math.round((due.getTime() - after.getTime()) / 1000),
             ...(result.status === undefined ? {} : { status: result.status }),
           });
         }

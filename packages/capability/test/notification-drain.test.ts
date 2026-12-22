@@ -175,6 +175,22 @@ describe("delivery (NTF-08)", () => {
     h.logger.expectEvent("connector_call_failed", { status: 429, retry_after_seconds: 900, will_retry: true });
   });
 
+  it("waits out the vendor's wait on an unobserved send's retry too, under the same key, and never past the horizon", async () => {
+    const h = harness({ send_timeout_seconds: 0.02 });
+    const id = h.stage();
+    h.provider.respond("hang", { outcome: "unavailable", status: 429, retry_after_seconds: 7200 }, { outcome: "unavailable", status: 429, retry_after_seconds: 30 * 24 * 3600 });
+    await h.run();
+    h.advance(notificationBackoffSeconds(1) * 1000);
+    expect(await h.run()).toMatchObject({ indeterminate: 1 });
+    expect(h.store.row(id)).toMatchObject({ status: "indeterminate", next_attempt_at: new Date(h.at().getTime() + 7200_000) });
+
+    h.advance(7200_000);
+    await h.run();
+    expect(h.store.row(id).next_attempt_at).toEqual(new Date(T0.getTime() + NOTIFICATION_DRAIN.retry_horizon_seconds * 1000));
+    expect(h.provider.calls).toHaveLength(3);
+    expect(new Set(h.provider.calls.map((call) => call.idempotency_key)).size).toBe(1);
+  });
+
   it("quarantines a 422, keeps the row, and never sends it again", async () => {
     const h = harness();
     const id = h.stage();

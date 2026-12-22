@@ -1,0 +1,8 @@
+{
+  "steps": [
+    {
+      "when": "an app that runs the notification drain",
+      "do": "Nothing required. A retry of an unobserved send that the provider answers unavailable with retry_after_seconds waits that long before its next attempt, under the same key, as any other retry does. No wait runs past the retry horizon."
+    }
+  ]
+}
