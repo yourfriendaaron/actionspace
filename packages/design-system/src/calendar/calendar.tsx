@@ -70,6 +70,7 @@ import {
 } from "react";
 import { useAnnounce } from "../announce.js";
 import { addCalendarDays, teamDate } from "../app/team-zone.js";
+import { useHeldKeyAnnounce } from "./held-key.js";
 import { useFocusOnceRendered } from "../focus.js";
 import { DesignSystemRefusal, refuseEscapeHatches } from "../refusals.js";
 import { ScreenState } from "../states.js";
@@ -585,6 +586,7 @@ export function Calendar(props: CalendarProps): ReactNode {
   const weekStart = props.weekStart ?? 0;
   const workingHours = useMemo(() => workingHoursOr(props.workingHours ?? DEFAULT_WORKING_HOURS), [props.workingHours]);
   const announce = useAnnounce();
+  const announcePlace = useHeldKeyAnnounce(announce);
 
   const [nowAtMount] = useState(() => new Date());
   const now = props.now ?? nowAtMount;
@@ -687,7 +689,7 @@ export function Calendar(props: CalendarProps): ReactNode {
       apply();
     }
     const sentence = [lead, nextTitle === title ? "" : `${nextTitle}.`].filter((part) => part !== "").join(" ");
-    if (sentence !== "") announce(sentence);
+    if (sentence !== "") announcePlace(sentence);
   };
   const context: FeatureContext = {
     props: drawnProps,

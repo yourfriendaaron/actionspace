@@ -530,6 +530,28 @@ describe("Calendar states and views", () => {
     expect(places.at(-1)).toEqual({ view: "month", date: "2026-10-19" });
   });
 
+  // Catches a held ] queueing every month it passes, read long after the key came up.
+  it("says only the month a held ] stopped at", async () => {
+    render(calendar({}));
+    const heard: string[] = [];
+    const region = container.querySelector('[data-cf="announcer"]');
+    const watch = new page.MutationObserver(() => heard.push(region?.textContent ?? ""));
+    watch.observe(region as never, { childList: true, characterData: true, subtree: true });
+    const key = (type: string, repeat = false): void => {
+      act(() => {
+        container.querySelector(".as-ds-calendar")?.dispatchEvent(new page.KeyboardEvent(type, { key: "]", repeat, bubbles: true }));
+      });
+    };
+    for (let step = 0; step < 3; step += 1) key("keydown", true);
+    expect(title()).toBe("February 2027");
+    key("keyup");
+    await waitForRender(() => {
+      expect(announced()).toBe("February 2027.");
+    });
+    watch.disconnect();
+    expect(heard.filter((each) => each !== "")).toEqual(["February 2027."]);
+  });
+
   it("refuses a style or className, and refuses to render outside the app's announcer", () => {
     const quiet = vi.spyOn(console, "error").mockImplementation(() => undefined);
     try {

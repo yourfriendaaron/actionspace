@@ -347,6 +347,26 @@ describe("moving by keyboard", () => {
     expect(container().querySelector('[role="application"]')).toBeNull();
   });
 
+  // Catches a held arrow queueing a sentence per repeat, read long after the key came up, or saying nothing of where it stopped.
+  it("says where a held arrow stopped, once, as the key comes up", () => {
+    start({ onEventChange: vi.fn<Change>() });
+    act(() => {
+      frame().popupActions(STANDUP)[0]?.run(STANDUP);
+    });
+    const grip = container().querySelector('[role="application"]');
+    press("ArrowDown", grip);
+    for (let step = 0; step < 3; step += 1) {
+      act(() => {
+        grip?.dispatchEvent(new page.KeyboardEvent("keydown", { key: "ArrowDown", repeat: true, bubbles: true, cancelable: true }));
+      });
+    }
+    expect(vi.mocked(context().announce).mock.calls).toEqual([["Standup, Tuesday 9:15 AM to 9:30 AM"]]);
+    act(() => {
+      grip?.dispatchEvent(new page.KeyboardEvent("keyup", { key: "ArrowDown", bubbles: true }));
+    });
+    expect(vi.mocked(context().announce).mock.calls.slice(1)).toEqual([["Standup, Tuesday 10:00 AM to 10:15 AM"]]);
+  });
+
   // Catches a step that goes back over a clock change, lands on the wrong pass of a repeated hour, or a day's move that loses the clock time.
   it.each([
     // [zone, day, the start, key, the start it sends]

@@ -28,6 +28,7 @@ import { errorCodes } from "../../error-codes.js";
 import { addCalendarDays, instantOf, offsetAt, teamDate } from "../../app/team-zone.js";
 import { formatInZone } from "../../zone.js";
 import { LOCALE, isAllDay, keyOf, type CalendarEvent, type CalendarEventChange, type CalendarSlot, type CalendarView } from "../days.js";
+import { useHeldKeyAnnounce } from "../held-key.js";
 import type { CalendarFeature, CalendarShortcut, FeatureContext, FeatureProps, PopupAction } from "./types.js";
 
 /** The class FullCalendar's event box carries while its change is pending. */
@@ -337,6 +338,7 @@ function Editing({ context, frame, next }: FeatureProps): ReactNode {
   );
 
   const { days } = context;
+  const announcePlace = useHeldKeyAnnounce(context.announce);
   const say = useMemo(() => wording({ timeZone, view, days }), [timeZone, view, days]);
 
   const actions = useStableActions(buildActions());
@@ -507,7 +509,7 @@ function Editing({ context, frame, next }: FeatureProps): ReactNode {
         if (samePlace(moved, handle.place)) return;
         setHandle({ ...handle, place: moved });
         place(handle.key, { place: moved });
-        context.announce(`${handle.event.title}, ${say.place(moved)}`);
+        announcePlace(`${handle.event.title}, ${say.place(moved)}`);
         // A move off the drawn days takes the calendar along, so the event stays in sight.
         const day = moved.allDay ? moved.start : teamDate(new Date(Date.parse(moved.start)), timeZone);
         if (!context.days.includes(day)) context.navigate(view, day);

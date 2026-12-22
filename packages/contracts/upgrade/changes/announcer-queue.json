@@ -1,0 +1,15 @@
+{
+  "steps": [
+    {
+      "when": "an app whose tests read the announcer's region after advancing ANNOUNCE_CLEAR_MS",
+      "do": "A message given while an earlier one is still being said waits its turn: advance ANNOUNCE_HOLD_MS and ANNOUNCE_CLEAR_MS before reading the second. A key held in Calendar says only where it stopped, once it comes up."
+    }
+  ],
+  "exports": [
+    {
+      "package": "@yourfriendaaron/design-system",
+      "name": "ANNOUNCE_HOLD_MS",
+      "change": "added"
+    }
+  ]
+}

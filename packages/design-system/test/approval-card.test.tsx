@@ -17,6 +17,7 @@ import type { Window } from "happy-dom";
 
 import {
   ANNOUNCE_CLEAR_MS,
+  ANNOUNCE_HOLD_MS,
   AnnouncerProvider,
   ApprovalCard,
   DesignSystemRefusal,
@@ -56,7 +57,7 @@ function render(element: ReactNode): void {
     root.render(<AnnouncerProvider>{element}</AnnouncerProvider>);
   });
   act(() => {
-    vi.advanceTimersByTime(ANNOUNCE_CLEAR_MS);
+    vi.advanceTimersByTime(ANNOUNCE_CLEAR_MS + ANNOUNCE_HOLD_MS);
   });
 }
 
@@ -265,7 +266,7 @@ describe("announcements", () => {
     mount(<Card />);
     press(button("Finish"));
     act(() => {
-      vi.advanceTimersByTime(ANNOUNCE_CLEAR_MS);
+      vi.advanceTimersByTime(ANNOUNCE_CLEAR_MS + ANNOUNCE_HOLD_MS);
     });
     expect(heard).toEqual(["Waiting for your approval: Send this reply to 3 people", "Send this reply to 3 people: Sent to 3 people."]);
   });
