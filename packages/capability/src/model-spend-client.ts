@@ -103,6 +103,30 @@ function reserveBody(input: AgentReserveInput): Record<string, unknown> {
 /** The most of a `409`'s problem body that is read; the kernel's own is a few hundred bytes. */
 const MAX_CONFLICT_BYTES = 16 * 1024;
 
+/**
+ * `doFetch`, its `409` bodies ended at the chunk that passes
+ * `MAX_CONFLICT_BYTES` and the kernel's stream cancelled there. The declared
+ * length goes, since `fetchWithDeadline` refuses a call on it, and an
+ * oversized refusal is still a refusal, never an unreachable kernel.
+ */
+function boundingConflicts(doFetch: typeof globalThis.fetch): typeof globalThis.fetch {
+  return async (input, init) => {
+    const response = await doFetch(input, init);
+    if (response.status !== 409 || response.body === null) return response;
+    let total = 0;
+    const bounded = response.body.pipeThrough(new TransformStream<Uint8Array, Uint8Array>({
+      transform(chunk, controller) {
+        total += chunk.byteLength;
+        controller.enqueue(chunk);
+        if (total > MAX_CONFLICT_BYTES) controller.terminate();
+      },
+    }));
+    const headers = new Headers(response.headers);
+    headers.delete("content-length");
+    return new Response(bounded, { status: response.status, statusText: response.statusText, headers });
+  };
+}
+
 /** What each code the reserve route refuses an operation with means, in this client's words. */
 const OPERATION_CONFLICTS = {
   operation_reused: "this operation id was reserved with another payload",
@@ -126,7 +150,7 @@ export function createKernelModelSpendLedger(config: KernelModelSpendConfig): Mo
 }
 
 export function createKernelAgentLedger(config: KernelModelSpendConfig): AgentLedger {
-  const doFetch = config.fetch ?? globalThis.fetch;
+  const doFetch = boundingConflicts(config.fetch ?? globalThis.fetch);
   const timeoutMs = config.timeoutMs ?? DEFAULT_KERNEL_FETCH_TIMEOUT_MS;
   const base = config.endpoint.replace(/\/+$/, "");
 

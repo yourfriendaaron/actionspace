@@ -520,6 +520,41 @@ describe("the kernel agent-ledger client (CAP-18b)", () => {
   });
 });
 
+describe("a refused operation whose body is over the bound", () => {
+  const CHUNK = 8 * 1024;
+  it.each([["streamed", {}], ["declared", { "content-length": String(6 * 1024 * 1024) }]])(
+    "reads as operation_reused, and its %s body is read no further than the bound",
+    async (_how, headers) => {
+      let pulled = 0;
+      let cancelled = false;
+      // Whole JSON in the first chunk, then spaces: only the size makes it unreadable.
+      const head = `{"detail":"operation_settled: x"}`.padEnd(CHUNK);
+      const body = () => new ReadableStream<Uint8Array>({
+        pull(controller) {
+          controller.enqueue(new TextEncoder().encode(pulled === 0 ? head : " ".repeat(CHUNK)));
+          pulled += CHUNK;
+          if (pulled >= 6 * 1024 * 1024) controller.close();
+        },
+        cancel() {
+          cancelled = true;
+        },
+      }, { highWaterMark: 0 });
+      const ledger = createKernelAgentLedger({
+        endpoint: "https://kernel.test/v1/agent-ledger",
+        serviceToken: async () => "svc-token",
+        logger: { internal: () => undefined },
+        timeoutMs: 1_000,
+        fetch: (async () => new Response(body(), { status: 409, headers })) as typeof fetch,
+      });
+      const err: unknown = await ledger.release({ reservation_id: "rsv_01", correlation_id: "c" }).catch((thrown: unknown) => thrown);
+      expect(err).toBeInstanceOf(Conflict);
+      expect((err as Conflict).detail).toMatch(/^operation_reused: /);
+      expect(pulled).toBeLessThanOrEqual(5 * CHUNK);
+      expect(cancelled).toBe(true);
+    },
+  );
+});
+
 describe("the in-memory agent ledger's mandated acts (CAP-18b, CAP-31a)", () => {
   const MANDATE = "mdt_01JD0000000000000000000001";
   const ledgerWith = () => {
