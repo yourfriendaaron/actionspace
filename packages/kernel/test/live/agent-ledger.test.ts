@@ -569,6 +569,20 @@ const counters = (b: { window_kind: string; window_start: string; currency: stri
   `${b.window_kind} ${b.window_start} ${b.currency} r${String(b.reserved_micro)}/${String(b.reserved_count)} s${String(b.settled_micro)}/${String(b.settled_count)}`;
 
 describe("the full agent ledger (as-8wp.4, CAP-18b)", () => {
+  it("refuses a settle in a currency the act never booked, and keeps its hold", async () => {
+    await resetLedger();
+    await setBudgets(10 * ACT);
+    const booked = await inTx((tx) => reserveAgentModelSpend(tx, act()));
+    if (!booked.ok) throw new Error("refused");
+    const settle = (amounts: { currency: string; amount_micro: number }[]) =>
+      inTx((tx) => settleAgentModelSpend(tx, { reservation_id: booked.reservation_id, app: "crm", amounts, correlation_id: "cor_eur", now: NOW }));
+    await expect(settle([{ currency: "EUR", amount_micro: ACT }])).rejects.toMatchObject({ status: 409 });
+    expect((await buckets("grantor", GRANTOR)).map(counters)).toEqual([`utc_day ${DAY} USD r${String(ACT)}/0 s0/0`, `utc_month 2026-05-01 XXX r0/1 s0/0`]);
+    // A currency that moved nothing hides no spend.
+    await expect(settle([{ currency: "USD", amount_micro: ACT - 1 }, { currency: "EUR", amount_micro: 0 }])).resolves.toBe("settled");
+    expect((await buckets("grantor", GRANTOR)).map(counters)).toEqual([`utc_day ${DAY} USD r0/0 s${String(ACT - 1)}/0`, `utc_month 2026-05-01 XXX r0/0 s0/1`]);
+  });
+
   it("never passes a grantor's budget under N concurrent mandated acts from two apps, with exact totals in every bucket", async () => {
     await resetLedger();
     // Eleven acts fit the grantor's day; the mandate's own day cap (twelve) and the organisation's are wider.

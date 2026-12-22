@@ -640,7 +640,9 @@ export interface SettleInput {
  * with no amount given, what was reserved. Idempotent: a settled reservation
  * answers `unchanged`. A settle that arrives after recovery released the hold
  * still counts its spend, since the model was paid; one for an indeterminate
- * reservation is its reconcile outcome.
+ * reservation is its reconcile outcome. An amount in a currency the
+ * reservation never booked is `409 conflict` and moves nothing: no bucket
+ * would count it.
  *
  * A money act settles to the vendor's total in minor units times
  * `MICRO_PER_MINOR`; a total in another currency than the reservation's is
@@ -657,6 +659,9 @@ export async function settleAgentModelSpend(client: SqlClient, input: SettleInpu
     throw new Conflict("currency_mismatch", "the vendor's total is in another currency than the reservation");
   }
   const reserved = await reservedAmounts(client, held.id);
+  if (input.amounts?.some((a) => a.amount_micro > 0 && a.currency !== held.currency && !reserved.has(a.currency)) === true) {
+    throw new Conflict("currency_mismatch", "a settled amount is in a currency the reservation never booked");
+  }
   const settled =
     total !== undefined
       ? new Map([[total.currency, BigInt(total.amount_minor) * BigInt(MICRO_PER_MINOR)]])
