@@ -546,15 +546,20 @@ describe("the held-effect drain", () => {
       expect(notices(erased)).toEqual([["hld_01:refused", REQUESTER_SUB, "An effect of create_firm through mailer that was held is no longer on record. It will not be sent."]]);
     });
 
-    it("hears from reconciliation that an unobserved send had failed", async () => {
+    it("hears from reconciliation that an unobserved send had failed, once its inbox answers", async () => {
       const world = setup({ send: async () => Promise.reject(new Error("timed out", { cause: new Indeterminate({ provider: "mailer", idempotency_key: "firm_frm_01_welcome" }) })) });
       await told(world);
       world.envelope.restore();
       expect(await world.runAt(75)).toMatchObject({ indeterminate: 1 });
+      let at = 140;
       const drain = createReconciliationDrain({
-        store: world.store, effects: world.effects, inbox: world.inbox, logger: world.logger, now: () => minutes(140),
+        store: world.store, effects: world.effects, inbox: world.inbox, logger: world.logger, now: () => minutes(at),
         steps: [{ provider: "mailer", reconcile: async () => "failed" }],
       });
+      world.inbox.unreachable = true;
+      expect(await drain({ correlation_id: "cor_reconcile" })).toMatchObject({ failed: 0, unrecorded: 1 });
+      world.inbox.unreachable = false;
+      at = 210;
       expect(await drain({ correlation_id: "cor_reconcile" })).toMatchObject({ failed: 1 });
       expect(notices(world)).toHaveLength(1);
     });

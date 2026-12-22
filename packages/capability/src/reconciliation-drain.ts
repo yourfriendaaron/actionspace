@@ -226,6 +226,15 @@ export function createReconciliationDrain(
           return false;
         }
       }
+      // A requester told to expect the send hears that it never went. Posted before the effect's row ends, so an item that cannot be posted is owed to the next ask.
+      if (outcome === "failed" && held.inbox_posted_at !== undefined && deps.inbox !== undefined) {
+        try {
+          await deps.inbox.post(endedNotice(held, "failed", new Date(deps.now().getTime() + settings.inbox_deadline_seconds * 1000)));
+        } catch {
+          logger.internal("held_effect_inbox_failed", { correlation_id, held_id: held.held_id, reason: "failed" });
+          return false;
+        }
+      }
       try {
         await deps.store!.resolve({ held_id: held.held_id, outcome, at: deps.now() });
       } catch {
@@ -233,14 +242,6 @@ export function createReconciliationDrain(
         return false;
       }
       logger.internal("held_effect_resolved", { capability: held.capability, correlation_id, held_id: held.held_id, provider: held.effect.provider, outcome });
-      // A requester told to expect the send hears that it never went; the effect is closed, so an item that cannot be posted is logged.
-      if (outcome === "failed" && held.inbox_posted_at !== undefined && deps.inbox !== undefined) {
-        try {
-          await deps.inbox.post(endedNotice(held, "failed", new Date(deps.now().getTime() + settings.inbox_deadline_seconds * 1000)));
-        } catch {
-          logger.internal("held_effect_inbox_failed", { correlation_id, held_id: held.held_id, reason: "failed" });
-        }
-      }
       return true;
     };
 
