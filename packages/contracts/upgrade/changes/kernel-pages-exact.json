@@ -1,0 +1,26 @@
+{
+  "steps": [
+    {
+      "when": "every kernel",
+      "do": "Nothing to change. The mandate signing page shows every amount to its last digit (at least two decimals, up to six) and says what the agents may search and send out and how much they may work. It says nothing of the assurance profile, which stands in the signed bytes and which nothing enforces. The Agents page shows today's spend exactly too. The Authorization page lists no kernel administrator as waiting or removed, and the Screens page asks nothing about a screen already revoked. An inbox drain run delivers the rest of its outcomes when recording one of them fails, and the next run delivers that one again."
+    }
+  ],
+  "exports": [
+    {
+      "package": "@yourfriendaaron/kernel",
+      "name": "formatMicro (./surfaces/agent-registry-page)",
+      "change": "changed"
+    },
+    {
+      "package": "@yourfriendaaron/kernel",
+      "name": "microDecimal (./surfaces/spend-page)",
+      "change": "added"
+    }
+  ],
+  "fixtures": [
+    {
+      "what": "A test or visual baseline of the Agents page that expects spend rounded to cents: an amount with digits behind the cent now shows them ($1.234567, not $1.23).",
+      "grep": "admin/agents|formatMicro"
+    }
+  ]
+}

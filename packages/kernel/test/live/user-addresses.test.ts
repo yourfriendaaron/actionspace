@@ -27,6 +27,7 @@ import { declareUserAddressCapabilities } from "../../src/capabilities/authoriza
 import { migrateKernel } from "../../src/commands/migrate.js";
 import type { KernelDatabaseRoles } from "../../src/commands/role-split.js";
 import type { KernelDatabase } from "../../src/db-client.js";
+import { createIdentityAssertionStore } from "../../src/db/identity/identity-assertions.js";
 import { createKernelUserStore } from "../../src/db/identity/users.js";
 import { createKernelHandles } from "../../src/db/runtime/units.js";
 import { signInWithProviderToken } from "../../src/identity/sign-in.js";
@@ -198,6 +199,19 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await db?.close();
+});
+
+describe("the people a verified address names, as the runtime role", () => {
+  it("reads two of the three who hold it, whatever its case or edges, so more than one is seen and no list is read", async () => {
+    await db.raw(
+      `INSERT INTO kernel.kernel_user (subject, idp_sub, email)
+       VALUES ('usr_shared_c', 'idp-shared-c', 'desk@fixture.test'), ('usr_shared_a', 'idp-shared-a', 'Desk@Fixture.test'),
+              ('usr_shared_b', 'idp-shared-b', ' desk@fixture.test ')`,
+    );
+    const people = await createIdentityAssertionStore(kernelDb).findUsersByEmail("DESK@fixture.test");
+    expect(people.map((person) => person.subject)).toEqual(["usr_shared_a", "usr_shared_b"]);
+    expect(await createIdentityAssertionStore(kernelDb).findUsersByEmail("desk+1@fixture.test")).toEqual([]);
+  });
 });
 
 describe("read_user_addresses, as the runtime role", () => {

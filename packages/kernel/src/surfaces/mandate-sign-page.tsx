@@ -5,7 +5,10 @@
  *
  * - `draft`: the grantor's own draft, read from the grant's RFC 8785 bytes:
  *   who it covers, what each entry may do and within which bounds, the caps,
- *   the window, how the grantor hears of acts, and the exact bytes signed.
+ *   what the agents may search and send out, how much they work, the window,
+ *   how the grantor hears of acts, and the exact bytes signed. Every amount is
+ *   exact: the person signs what they read. The assurance profile stands in the
+ *   bytes alone: nothing holds an act to it, so no line may promise it.
  *   The Sign form asks the person to sign in again at their identity provider.
  * - `signed`: what happened, in words the person acts on (`DSN-15`).
  *
@@ -18,10 +21,12 @@ import { Button, Column, Grid, Heading, InlineNotification, Link, Stack, Tag, Ti
 import type { ReactNode } from "react";
 import { renderToString } from "react-dom/server";
 import type { MandateGrant } from "@yourfriendaaron/capability";
+import { appLabel } from "./admin-labels.js";
 import { IconLinks } from "./icon-links.js";
 import { KernelBrandBar } from "./kernel-header.js";
 import { themeRootAttributes } from "./page-theme.js";
 import { kernelSurfaces } from "./config.js";
+import { microDecimal } from "./spend-page.js";
 import { INBOX_RETURN_PATH as INBOX_PATH } from "./protocol-shared.js";
 
 export type MandateSignPageInput =
@@ -60,16 +65,57 @@ const WINDOW_LABEL: Record<string, string> = {
 };
 
 function money(currency: string | undefined, micro: number | undefined): string | undefined {
-  return micro === undefined ? undefined : `${(micro / 1_000_000).toFixed(2)} ${currency ?? ""}`.trim();
+  return micro === undefined ? undefined : `${microDecimal(micro)} ${currency ?? ""}`.trim();
+}
+
+function counted(count: number, noun: string): string {
+  return `${String(count)} ${noun}${count === 1 ? "" : "s"}`;
+}
+
+/** A length of time in its whole units: `600` is `10 minutes`. */
+function duration(seconds: number): string {
+  const parts = [
+    counted(Math.floor(seconds / 86_400), "day"),
+    counted(Math.floor((seconds % 86_400) / 3600), "hour"),
+    counted(Math.floor((seconds % 3600) / 60), "minute"),
+    counted(seconds % 60, "second"),
+  ];
+  return parts.filter((part) => !part.startsWith("0 ")).join(" ");
+}
+
+function spaced(name: string): string {
+  return name.replaceAll("_", " ");
+}
+
+/** The kinds of record a mandate searches, one line per app: `note, shared note in Notes`. */
+function readLines(types: readonly string[]): string[] {
+  const byApp = new Map<string, string[]>();
+  for (const type of types) {
+    const [app = type, resource = ""] = type.split(".");
+    byApp.set(app, [...(byApp.get(app) ?? []), spaced(resource)]);
+  }
+  return [...byApp].map(([app, resources]) => `${resources.join(", ")} in ${appLabel(app)}`);
+}
+
+function slotLine(slot: MandateGrant["releasable_slots"][number]): string {
+  return `${readLines([slot.resource_type]).join("")}: ${spaced(slot.field)}`;
 }
 
 function capText(cap: MandateGrant["caps"][number]): string {
   const parts = [
     money(cap.currency, cap.amount_micro) === undefined ? undefined : `at most ${money(cap.currency, cap.amount_micro) as string} spent`,
     money(cap.currency, cap.exposure_micro) === undefined ? undefined : `at most ${money(cap.currency, cap.exposure_micro) as string} exposed`,
-    cap.count === undefined ? undefined : `at most ${String(cap.count)} acts`,
+    cap.count === undefined ? undefined : `at most ${counted(cap.count, "act")}`,
   ].filter((part): part is string => part !== undefined);
   return `${parts.join(", ")} ${WINDOW_LABEL[cap.window] ?? cap.window}`;
+}
+
+function Lines({ lines }: { lines: readonly string[] }): ReactNode {
+  return lines.map((line, index) => (
+    <p className="cds--type-body-01" key={String(index)}>
+      {line}
+    </p>
+  ));
 }
 
 function Row({ label, children }: { label: string; children: ReactNode }): ReactNode {
@@ -85,6 +131,9 @@ function Row({ label, children }: { label: string; children: ReactNode }): React
 function GrantDetail({ jcs }: { jcs: string }): ReactNode {
   const grant = JSON.parse(jcs) as MandateGrant;
   const agents = grant.agents.agent_ids.length;
+  const limits = grant.task_limits;
+  // The read set bounds search; every other read is one of the entries. A result needs its record's type and its data class both named.
+  const reads = grant.read_set.resource_types.length > 0 && grant.read_set.data_classes.length > 0;
   return (
     <Stack gap={5}>
       <Row label="Who it covers">
@@ -105,7 +154,7 @@ function GrantDetail({ jcs }: { jcs: string }): ReactNode {
                   <p className="cds--type-body-01">{`At most ${money(entry.per_act.currency, entry.per_act.amount_micro) as string} each time`}</p>
                 )}
                 {entry.frequency === undefined ? null : (
-                  <p className="cds--type-body-01">{`At most ${String(entry.frequency.count)} times ${WINDOW_LABEL[entry.frequency.window] ?? ""}`}</p>
+                  <p className="cds--type-body-01">{`At most ${counted(entry.frequency.count, "time")} ${WINDOW_LABEL[entry.frequency.window] ?? ""}`}</p>
                 )}
                 {entry.caps.map((cap, capIndex) => (
                   <p className="cds--type-body-01" key={String(capIndex)}>
@@ -125,13 +174,34 @@ function GrantDetail({ jcs }: { jcs: string }): ReactNode {
       </Row>
       {grant.caps.length === 0 ? null : (
         <Row label="Limits on everything together">
-          {grant.caps.map((cap, index) => (
-            <p className="cds--type-body-01" key={String(index)}>
-              {capText(cap)}
-            </p>
-          ))}
+          <Lines lines={grant.caps.map(capText)} />
         </Row>
       )}
+      <Row label="What they may search">
+        {reads ? (
+          <Lines
+            lines={[
+              ...readLines(grant.read_set.resource_types),
+              `Only what you may see yourself, and only information classed as ${grant.read_set.data_classes.join(" or ")}`,
+            ]}
+          />
+        ) : (
+          <Lines lines={["No records"]} />
+        )}
+      </Row>
+      {grant.releasable_slots.length === 0 ? null : (
+        <Row label="What they may send out">
+          <Lines lines={grant.releasable_slots.map(slotLine)} />
+        </Row>
+      )}
+      <Row label="How much they may work">
+        <Lines
+          lines={[
+            `${counted(limits.max_concurrent_tasks, "task")} at once, ${counted(limits.max_tasks_per_day, "task")} a day`,
+            `Each task stops after ${duration(limits.wall_clock_seconds)}, or after ${counted(limits.max_rounds_per_task, "round")} with the AI model`,
+          ]}
+        />
+      </Row>
       <Row label="When">
         <p className="cds--type-body-01">{`From ${when(grant.not_before)} until ${when(grant.not_after)}`}</p>
       </Row>

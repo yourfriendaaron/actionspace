@@ -47,6 +47,17 @@ function directory(
 
 const OTHER_OID = "ffffffff-bbbb-cccc-dddd-eeeeeeeeeeee";
 
+describe("createEntraAccountDirectory", () => {
+  // Catches: a directory that asks no tenant, so every person reads as absent,
+  // and one that cannot tell which tenant a bare object id belongs to.
+  it("refuses a composition naming no tenant, or several for people keyed on the object id alone", () => {
+    const answer = () => json({ value: [] });
+    expect(() => directory(answer, [])).toThrow(/at least one tenant/);
+    expect(() => directory(answer, [TENANT, OTHER_OID], "object")).toThrow(/exactly one tenant/);
+    expect(() => directory(answer, [TENANT], "object")).not.toThrow();
+  });
+});
+
 describe("ownersOfAddress", () => {
   // Catches: a filter that reads the lagging index (ConsistencyLevel) or
   // misses the proxyAddresses form Graph takes by default.

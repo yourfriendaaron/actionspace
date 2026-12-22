@@ -574,8 +574,9 @@ interface Rows {
  * The listing from the store's rows. Waiting: the latest sign-in per person
  * and app, for a person who holds no role on the app, is not marked removed
  * from it, and was not dismissed since that sign-in. Removed: a removal mark
- * on an app the person holds no role in. `q` narrows the people and invited
- * rows by name or address.
+ * on an app the person holds no role in. A kernel administrator is in
+ * neither: this page changes nothing for them (`403`), so it asks nothing about
+ * them. `q` narrows the people and invited rows by name or address.
  */
 function assemble(apps: AuthorizationApp[], rows: Rows, resourceApp: ResourceApp, q?: string): AuthorizationListing {
   const order = new Map(apps.map((app, index) => [app.name, index]));
@@ -617,7 +618,7 @@ function assemble(apps: AuthorizationApp[], rows: Rows, resourceApp: ResourceApp
   const waiting: AuthorizationWaiting[] = [];
   for (const [key, signIn] of latest) {
     const person = people.get(signIn.subject);
-    if (person === undefined || held.has(key)) continue;
+    if (person === undefined || person.kernelAdmin || held.has(key)) continue;
     const mark = marks.get(key);
     if (mark?.removedAt !== undefined) continue;
     if (mark?.dismissedAt !== undefined && mark.dismissedAt.getTime() >= signIn.at.getTime()) continue;
@@ -634,7 +635,7 @@ function assemble(apps: AuthorizationApp[], rows: Rows, resourceApp: ResourceApp
   const removed: AuthorizationRemoved[] = [];
   for (const mark of rows.marks) {
     const person = people.get(mark.subject);
-    if (person === undefined || !order.has(mark.appName)) continue;
+    if (person === undefined || person.kernelAdmin || !order.has(mark.appName)) continue;
     if (mark.removedAt === undefined || mark.removedBy === undefined) continue;
     if (held.has(`${mark.subject}\u0000${mark.appName}`)) continue;
     removed.push({

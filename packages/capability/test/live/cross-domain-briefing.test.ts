@@ -15,7 +15,7 @@
  * variant of its own, with its own rate buckets. No provider is called.
  */
 import { randomUUID } from "node:crypto";
-import { copyFileSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -77,7 +77,6 @@ import { createRelationStore } from "../../src/examples/cross-domain-briefing/au
 import { personStore } from "../../src/examples/cross-domain-briefing/db/contacts/people.js";
 import type { PersonFilters } from "../../src/examples/cross-domain-briefing/db/contacts/people.js";
 import { firmStore } from "../../src/examples/cross-domain-briefing/db/investors/firms.js";
-import { ROLES, roleFor } from "../../src/examples/cross-domain-briefing/db/roles.js";
 import { APP, SCOPES } from "../../src/examples/cross-domain-briefing/scopes.js";
 import { SEED, SEED_USERS, loadSeed } from "../../src/examples/cross-domain-briefing/seed.js";
 import type { LoadedSeed, SeedUser } from "../../src/examples/cross-domain-briefing/seed.js";
@@ -113,6 +112,7 @@ import { canManageRoles, connectAs, NEEDS_SUPERUSER, queryAs } from "../../../ru
 import { GOLDEN_DEPTH, GOLDEN_RECALL_AT_TEN, runGoldenSet } from "../../../conformance/src/golden-set.js";
 import type { GoldenCase } from "../../../conformance/src/golden-set.js";
 import { CROWD } from "./cross-domain-briefing.golden-crowd.js";
+import { runRoles } from "./cross-domain-briefing.roles.js";
 import { GOLDEN_AGES, GOLDEN_PREFIX_SET, GOLDEN_SET, GOLDEN_TOPICS, GOLDEN_VECTOR_SET } from "./cross-domain-briefing.golden-set.js";
 
 const example = fileURLToPath(new URL("../../src/examples/cross-domain-briefing/", import.meta.url));
@@ -122,6 +122,7 @@ const FIRM = SEED.firm_in_three_domains;
 let db: IsolatedDatabase;
 let dir: string | undefined;
 let rolesAvailable = false;
+const { roles: ROLES, roleFor, rename } = runRoles();
 let tokens: TestTokens;
 let rest: Hono;
 let restByMeaning: Hono;
@@ -203,11 +204,11 @@ const effects: { staged: ExternalEffect[]; sent: ExternalEffect[] } = { staged: 
 let idempotencyAheadSeconds = 0;
 const idempotencyNow = (): Date => new Date(Date.now() + idempotencyAheadSeconds * 1000);
 
-/** The example's migrations directory as an adopter lays it out: the numbered files and the split, side by side. */
+/** The example's migrations directory as an adopter lays it out: the numbered files and the split, side by side, under this run's role names. */
 function adopterLayout(): string {
   const made = mkdtempSync(join(tmpdir(), "actionspace-briefing-"));
-  for (const name of readdirSync(join(example, "migrations"))) copyFileSync(join(example, "migrations", name), join(made, name));
-  copyFileSync(join(example, "role-split.sql"), join(made, "role-split.sql"));
+  for (const name of readdirSync(join(example, "migrations"))) writeFileSync(join(made, name), rename(readFileSync(join(example, "migrations", name), "utf8")));
+  writeFileSync(join(made, "role-split.sql"), rename(readFileSync(join(example, "role-split.sql"), "utf8")));
   return made;
 }
 
@@ -1699,13 +1700,12 @@ describe("the pack a playbook assembles, with no model", () => {
   it("names a failing call in the pack as a gap, and returns what the other calls found", async (ctx) => {
     needRoles(ctx);
     // The clinical read-only role loses its table, so the list of sites fails inside its own unit.
-    expect(ROLES.clinicalReader).toBe("briefing_clinical_reader");
-    await db.raw("REVOKE SELECT ON TABLE clinical.sites FROM briefing_clinical_reader");
+    await db.raw(`REVOKE SELECT ON TABLE clinical.sites FROM ${ROLES.clinicalReader}`);
     let answer;
     try {
       answer = await pack("analyst", FROM_BRANNOCH);
     } finally {
-      await db.raw("GRANT SELECT ON TABLE clinical.sites TO briefing_clinical_reader");
+      await db.raw(`GRANT SELECT ON TABLE clinical.sites TO ${ROLES.clinicalReader}`);
     }
     expect(answer.status, JSON.stringify(answer.body)).toBe(200);
     expect(answer.pack.gaps).toEqual([{ capability: "list_sites", code: "internal_error" }]);
@@ -2360,12 +2360,12 @@ describe("the briefing journeys, over REST with scripted model ports", () => {
   it("names a failing domain call as a gap in the pack and in the prompt, and still stages an answer", async (ctx) => {
     needRoles(ctx);
     const user = await deskUser("gap");
-    await db.raw("REVOKE SELECT ON TABLE clinical.sites FROM briefing_clinical_reader");
+    await db.raw(`REVOKE SELECT ON TABLE clinical.sites FROM ${ROLES.clinicalReader}`);
     let run;
     try {
       run = await brief(user, FROM_FIRM, { small: [reads("investor_enquiry")], large: [writes()] });
     } finally {
-      await db.raw("GRANT SELECT ON TABLE clinical.sites TO briefing_clinical_reader");
+      await db.raw(`GRANT SELECT ON TABLE clinical.sites TO ${ROLES.clinicalReader}`);
     }
     expect(run.status, JSON.stringify(run.body)).toBe(200);
     expect(run.small).toHaveLength(1);
@@ -2792,12 +2792,12 @@ describe("the briefing journeys, over REST with scripted model ports", () => {
       const without = await erase({ sub: steward.sub, scopes: steward.scopes.filter((scope) => scope !== SCOPES.DRAFT_ERASE) });
       expect(without.status, JSON.stringify(without.body)).toBe(403);
       // An erasure whose drafts cannot be removed removes nothing: the person, their search entry and the drafts all stand.
-      await db.raw("REVOKE DELETE ON TABLE briefings.drafts FROM briefing_briefings_runtime");
+      await db.raw(`REVOKE DELETE ON TABLE briefings.drafts FROM ${ROLES.briefings}`);
       let failed;
       try {
         failed = await erase(steward);
       } finally {
-        await db.raw("GRANT DELETE ON TABLE briefings.drafts TO briefing_briefings_runtime");
+        await db.raw(`GRANT DELETE ON TABLE briefings.drafts TO ${ROLES.briefings}`);
       }
       expect(failed.status, JSON.stringify(failed.body)).toBe(500);
       expect(failed.audit.map((row) => [row["action"], row["result"]]).sort()).toEqual([
