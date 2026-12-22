@@ -1315,11 +1315,16 @@ data layer drives it, the engine also watches the keyed `useResource` reads
 a mounted screen holds, as active queries, and marks the keys of each type
 the change read reports changed stale, so those readers read again: an app
 whose reads are all keyed `useResource` calls passes no `queryClient`.
-When the session ends, in this tab or another of the origin, the engine
-empties the app's cache through the slice's optional `removeQueries()`
-(TanStack Query's `QueryClient` has it), so no answer read under the ended
-session is shown again; a slice without it has every query invalidated
-instead, which reads again but shows the old answer until the read settles.
+When the session ends, in this tab or another of the origin, no answer read
+under it is shown again. A TanStack query goes back to its loading state
+where it stands and is read again, so a mounted screen shows loading, then
+the new answer or its error; `initialData` and `placeholderData` functions
+run again over the emptied cache. A value the app itself hands
+`initialData` on each render is the app's to drop. On the tab that signs
+out, the read waits until a change read is answered, in case the browser
+never left. An app's own slice is emptied through its optional
+`removeQueries()`; a slice without it has every query invalidated instead,
+which reads again but shows the old answer until the read settles.
 
 `endSession()` ends the session's reads in the page: it drops every kept
 answer in this tab, tells every other tab of the origin to drop theirs at

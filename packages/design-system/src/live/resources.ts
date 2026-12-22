@@ -70,6 +70,9 @@ interface Load {
 
 type Listener = () => void;
 
+/** Told the session ended; `readAgain` when it ended in another tab, so this page stays and its screens read again. */
+type SessionEndListener = (readAgain: boolean) => void;
+
 /** The page's `BroadcastChannel`, as the cache uses it. */
 interface SessionChannel {
   postMessage(message: unknown): void;
@@ -89,7 +92,7 @@ const failedPrefetches = new Map<string, number>();
 let pageWatched: unknown;
 let channel: SessionChannel | undefined;
 /** Told when the session ends, here or in another tab: the live layer's own cache drops what it read under it. */
-const sessionEndListeners = new Set<Listener>();
+const sessionEndListeners = new Set<SessionEndListener>();
 /** This document's session ended: its leaving tells the other tabs again. */
 let endedHere = false;
 /** What a dropped load's reader waits on: it is told nothing. */
@@ -146,21 +149,21 @@ function watchPage(): void {
   channel.onmessage = () => {
     clearResources();
     invalidateResources(() => true);
-    tellSessionEnded();
+    tellSessionEnded(true);
   };
 }
 
-function tellSessionEnded(): void {
-  for (const listener of [...sessionEndListeners]) listener();
+function tellSessionEnded(readAgain: boolean): void {
+  for (const listener of [...sessionEndListeners]) listener(readAgain);
 }
 
 /**
  * Tells `listener` each time the session ends, in this tab or another of the
  * origin (`endSession`, the other tab's notice); answers the unsubscribe.
  */
-export function onSessionEnd(listener: () => void): () => void {
+export function onSessionEnd(listener: SessionEndListener): () => void {
   watchPage();
-  const own: Listener = () => listener();
+  const own: SessionEndListener = (readAgain) => listener(readAgain);
   sessionEndListeners.add(own);
   return () => {
     sessionEndListeners.delete(own);
@@ -177,7 +180,7 @@ export function endSession(): void {
   clearResources();
   endedHere = true;
   channel?.postMessage("ended");
-  tellSessionEnded();
+  tellSessionEnded(false);
 }
 
 /** The answer kept for a key, and whether a mount may use it without reading; `undefined` when none or past its age. */

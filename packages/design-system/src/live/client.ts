@@ -23,7 +23,9 @@
  *   keyed read's type is watched as an active query's is. A change read
  *   answered 401 ends the session's keyed reads (`resources.ts`
  *   `endSession`): every kept answer is dropped, here and in the origin's
- *   other tabs, and the mounted keyed readers read again.
+ *   other tabs, and the mounted keyed readers read again. The app's query
+ *   cache is emptied the same way: a mounted TanStack query goes back to its
+ *   loading state before any render and reads again.
  * - Every request carries `withDeadline`'s per-wait deadline joined to the
  *   caller's signal (`DSN-20`). TanStack Query aborts a query's signal when
  *   its key moves on or its last observer goes, so a `queryFn` that passes
@@ -96,6 +98,37 @@ export interface LiveQuery {
   isActive(): boolean;
 }
 
+/** What the layer uses of TanStack Query's own `Query` to blank one a screen is reading; an adapter's query has none of it. */
+interface BlankableQuery extends LiveQuery {
+  readonly state: { readonly data: unknown; readonly status: string; readonly fetchStatus: string };
+  cancel(options: { silent: true }): Promise<void>;
+  setState(state: object): void;
+  fetch(): Promise<unknown>;
+}
+
+/** A TanStack query with nothing read yet. */
+const BLANK_QUERY = {
+  data: undefined,
+  dataUpdateCount: 0,
+  dataUpdatedAt: 0,
+  error: null,
+  errorUpdateCount: 0,
+  errorUpdatedAt: 0,
+  fetchFailureCount: 0,
+  fetchFailureReason: null,
+  fetchMeta: null,
+  isInvalidated: false,
+  status: "pending",
+  fetchStatus: "idle",
+};
+
+/** Every query of the cache where each can be blanked in place, as TanStack Query's can. */
+function blankable(cache: LiveQueryClient): BlankableQuery[] | undefined {
+  const queries = cache.getQueryCache().getAll() as readonly Partial<BlankableQuery>[];
+  const all = queries.every((query) => query.state !== undefined && [query.cancel, query.setState, query.fetch].every((each) => typeof each === "function"));
+  return all && queries.length > 0 ? (queries as BlankableQuery[]) : undefined;
+}
+
 /**
  * A write notification. `{ type: "updated", action: { type: "success" } }`
  * is a write that succeeded and reads changes at once; any other is ignored.
@@ -126,7 +159,8 @@ export interface LiveQueryClient {
    * or in another tab, the layer calls it so no answer read under the ended
    * session is shown again; a client without it has every query invalidated
    * instead, which reads again but shows the old answer meanwhile.
-   * TanStack Query's `QueryClient` has it.
+   * TanStack Query's `QueryClient` needs neither: the layer blanks each of
+   * its queries where it stands, so a mounted one shows its loading state.
    */
   removeQueries?(): void;
 }
@@ -478,6 +512,45 @@ export function createLiveClient(options: LiveClientOptions): LiveClient {
     void options.queryClient?.invalidateQueries({ predicate: (query) => ofType(query.queryKey) });
   }
 
+  /** Whether a mounted query may stand blank and unread, since its session ended here. */
+  let unread = false;
+
+  /**
+   * Leaves the app's query cache nothing read under the session that ended. A
+   * TanStack query is blanked in place, not removed: a mounted reader keeps
+   * the answer of one that is removed. Its reset would put back the
+   * `initialData` it was created with, so its state is written instead; every
+   * query fails first, so a placeholder kept from an answer is let go before
+   * any is pending again.
+   */
+  function forgetAnswers(): void {
+    const cache = options.queryClient;
+    if (cache === undefined) return;
+    const queries = blankable(cache);
+    if (queries === undefined) {
+      if (cache.removeQueries !== undefined) cache.removeQueries();
+      else void cache.invalidateQueries({ predicate: () => true });
+      return;
+    }
+    // One that failed with nothing to show keeps its error: a session that stays ended is told each poll.
+    const answered = queries.filter(({ state }) => state.data !== undefined || state.status !== "error" || state.fetchStatus !== "idle");
+    for (const query of answered) {
+      void query.cancel({ silent: true });
+      query.setState({ ...BLANK_QUERY, status: "error" });
+    }
+    for (const query of answered) query.setState(BLANK_QUERY);
+    unread = true;
+  }
+
+  /** Reads every blank query a mounted screen holds. */
+  function readBlanked(): void {
+    if (!unread || options.queryClient === undefined) return;
+    unread = false;
+    for (const query of blankable(options.queryClient) ?? []) {
+      if (query.isActive() && query.state.status === "pending" && query.state.fetchStatus === "idle") query.fetch().catch(() => undefined);
+    }
+  }
+
   function pollNow(): void {
     if (!started || !isVisible()) return;
     // The horizon read is not superseded: one started after it could take a
@@ -520,6 +593,7 @@ export function createLiveClient(options: LiveClientOptions): LiveClient {
           // The session ended, perhaps in another tab: no answer read under it stays, and the screens read again.
           endSession();
           invalidateResources(() => true);
+          readBlanked();
         }
         const wait = retryAfterMs(response.headers.get("Retry-After"), clock.now());
         return wait === undefined ? { kind: "failed" } : { kind: "failed", retryAfterMs: wait };
@@ -527,6 +601,8 @@ export function createLiveClient(options: LiveClientOptions): LiveClient {
       const body = readChangeSet(await response.json());
       if (body === undefined || signal.aborted) return { kind: "failed" };
       cursor = body.cursor;
+      // The session answers after all: a Sign out the browser never sent, or one signed in again.
+      readBlanked();
       invalidate(body.changed.filter((type) => watched.includes(type)));
       return { kind: "ok" };
     } catch {
@@ -804,12 +880,10 @@ export function createLiveClient(options: LiveClientOptions): LiveClient {
       // Any mutation event may end the write `isMutating()` counted; on the next turn, so the app handles the answer first.
       clock.setTimeout(() => scheduler.settled(), 0);
     });
-    // The session ended, here or in another tab: the app's query cache keeps nothing read under it.
-    unsubscribeSession = onSessionEnd(() => {
-      const queries = options.queryClient;
-      if (queries === undefined) return;
-      if (queries.removeQueries !== undefined) queries.removeQueries();
-      else void queries.invalidateQueries({ predicate: () => true });
+    // Here the page is leaving for sign-in, and a read sent now could still be answered under the old session; a page another tab signed out stays and reads again.
+    unsubscribeSession = onSessionEnd((readAgain) => {
+      forgetAnswers();
+      if (readAgain) readBlanked();
     });
     // Visibility is the poll's own trigger; the network's return is the client's, through `pollNow`.
     poller = pollWhenVisible(readChanges, {
