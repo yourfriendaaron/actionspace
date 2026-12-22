@@ -812,6 +812,22 @@ describe("the two device windows", () => {
     expect(await real.json()).toMatchObject({ error: "authorization_pending" });
   });
 
+  it("bounds a caller whose authentication is refused before its client is read", async () => {
+    useLimiter(windowedLimiter());
+    const refused = await spentAtAddress(
+      () =>
+        Promise.resolve(
+          app.request("/token", {
+            method: "POST",
+            headers: { "content-type": "application/x-www-form-urlencoded", authorization: "Basic !!!", "x-forwarded-for": "203.0.113.9" },
+            body: new URLSearchParams({ grant_type: "urn:ietf:params:oauth:grant-type:device_code", device_code: "not-a-code" }).toString(),
+          }),
+        ),
+      401,
+    );
+    expect(refused.status).toBe(429);
+  });
+
   it("bounds a consumed code at the source address, not its own bucket", async () => {
     useLimiter(windowedLimiter());
     const pair = await authorizeDevice();
