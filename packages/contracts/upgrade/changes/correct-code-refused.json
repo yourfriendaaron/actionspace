@@ -20,6 +20,9 @@
     },
     {
       "what": "upgrade-manifest refuses a flag its subcommand does not take and names the ones it does. A script that passed a stray or misspelled flag exits 1: remove the flag or spell it as named."
+    },
+    {
+      "what": "checkGrantSufficiency no longer refuses a statement whose columns a template hole writes (UPDATE t SET ${sets}, INSERT INTO t (${columns})) where a role the file runs as holds the privilege on some column: it judges the columns named and counts the statement as skipped in its report. A role that holds the privilege on no column of the table is still refused. A sentence that opens like a statement (Delete from t is refused) is not read as SQL."
     }
   ]
 }
