@@ -5,9 +5,10 @@
  *
  * - `draft`: the grantor's own draft, read from the grant's RFC 8785 bytes:
  *   who it covers, what each entry may do and within which bounds, the caps,
- *   what the agents read and may send out, how outward acts are held, how much
- *   the agents work, the window, how the grantor hears of acts, and the exact
- *   bytes signed. Every amount is exact: the person signs what they read.
+ *   what the agents may search and send out, how much they work, the window,
+ *   how the grantor hears of acts, and the exact bytes signed. Every amount is
+ *   exact: the person signs what they read. The assurance profile stands in the
+ *   bytes alone: nothing holds an act to it, so no line may promise it.
  *   The Sign form asks the person to sign in again at their identity provider.
  * - `signed`: what happened, in words the person acts on (`DSN-15`).
  *
@@ -86,7 +87,7 @@ function spaced(name: string): string {
   return name.replaceAll("_", " ");
 }
 
-/** The kinds of record a mandate reads, one line per app: `note, shared note in Notes`. */
+/** The kinds of record a mandate searches, one line per app: `note, shared note in Notes`. */
 function readLines(types: readonly string[]): string[] {
   const byApp = new Map<string, string[]>();
   for (const type of types) {
@@ -99,12 +100,6 @@ function readLines(types: readonly string[]): string[] {
 function slotLine(slot: MandateGrant["releasable_slots"][number]): string {
   return `${readLines([slot.resource_type]).join("")}: ${spaced(slot.field)}`;
 }
-
-/** The assurance profile in the glossary's meaning. */
-const ASSURANCE_LINE: Record<MandateGrant["assurance"], string> = {
-  strict: "Strictly: an act that reaches outside goes only to targets already on record, with its details filled in from set fields",
-  policy: "By rules: an act that reaches outside passes the rules and checks its app declares",
-};
 
 function capText(cap: MandateGrant["caps"][number]): string {
   const parts = [
@@ -137,7 +132,7 @@ function GrantDetail({ jcs }: { jcs: string }): ReactNode {
   const grant = JSON.parse(jcs) as MandateGrant;
   const agents = grant.agents.agent_ids.length;
   const limits = grant.task_limits;
-  // A read needs its record's type and its data class both named.
+  // The read set bounds search; every other read is one of the entries. A result needs its record's type and its data class both named.
   const reads = grant.read_set.resource_types.length > 0 && grant.read_set.data_classes.length > 0;
   return (
     <Stack gap={5}>
@@ -182,7 +177,7 @@ function GrantDetail({ jcs }: { jcs: string }): ReactNode {
           <Lines lines={grant.caps.map(capText)} />
         </Row>
       )}
-      <Row label="What they may read">
+      <Row label="What they may search">
         {reads ? (
           <Lines
             lines={[
@@ -199,9 +194,6 @@ function GrantDetail({ jcs }: { jcs: string }): ReactNode {
           <Lines lines={grant.releasable_slots.map(slotLine)} />
         </Row>
       )}
-      <Row label="How acts that reach outside are held">
-        <Lines lines={[ASSURANCE_LINE[grant.assurance]]} />
-      </Row>
       <Row label="How much they may work">
         <Lines
           lines={[

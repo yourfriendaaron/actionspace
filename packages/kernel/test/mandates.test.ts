@@ -601,29 +601,29 @@ describe("signing a mandate on the kernel's page behind a step-up (IDN-13a, IDN-
       }
     });
 
-    it("states what the agents read, what they may send out, how they are held and how much they work", async () => {
+    it("states what the agents may search and send out and how much they work", async () => {
       const words = await said({
         releasable_slots: [{ resource_type: "notes.shared_note", field: "due_date" }],
         read_set: { resource_types: ["notes.note", "notes.shared_note"], data_classes: ["public", "internal"] },
         task_limits: { max_concurrent_tasks: 1, max_tasks_per_day: 20, max_rounds_per_task: 10, wall_clock_seconds: 93_605 },
       });
       for (const line of [
+        "What they may search",
         "note, shared note in Notes",
         "Only what you may see yourself, and only information classed as public or internal",
         "shared note in Notes: due date",
-        "Strictly: an act that reaches outside goes only to targets already on record, with its details filled in from set fields",
         "1 task at once, 20 tasks a day",
         "Each task stops after 1 day 2 hours 5 seconds, or after 10 rounds with the AI model",
       ]) {
         expect(words, line).toContain(`|${line}|`);
       }
-      for (const name of ["read_set", "releasable", "strict|", "wall_clock", "notes.note"]) expect(words).not.toContain(name);
+      for (const name of ["read_set", "releasable", "wall_clock", "notes.note"]) expect(words).not.toContain(name);
     });
 
-    it("says a mandate that reads nothing reads nothing, and one held by policy follows the app's rules", async () => {
+    it("says a mandate with no read set searches nothing, and promises nothing of the assurance profile, which nothing enforces", async () => {
       const words = await said({ assurance: "policy", read_set: { resource_types: [], data_classes: [] } });
+      expect(words).toBe(await said({ assurance: "strict", read_set: { resource_types: [], data_classes: [] } }));
       expect(words).toContain("|No records|");
-      expect(words).toContain("|By rules: an act that reaches outside passes the rules and checks its app declares|");
       expect(words).not.toContain("What they may send out");
       expect(await said({ read_set: { resource_types: ["notes.note"], data_classes: [] } })).toContain("|No records|");
     });
