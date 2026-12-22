@@ -283,7 +283,9 @@ export function defaultPruneReason(period: string): string {
 }
 
 export interface RetentionReport {
+  /** The periods this run dropped, those before a hold stopped it included. */
   dropped: string[];
+  /** A flag was set when the run began, or before one of its drops, which stops the run there. */
   held: boolean;
   /** Old enough and anchored but not yet exported, so refused. */
   pending_export: string[];
@@ -343,7 +345,8 @@ export function pruneAuditPeriodEnvelope(row: PruneAuditPeriodRow): AuditEnvelop
  * oldest first. A period is eligible only when anchored, past the window
  * (`ADR-0014`), no flag set, exported (`exported_at`), and every row in its
  * partition at or before an exported anchor's head; the rest are reported in
- * `pending_export`.
+ * `pending_export`. The flags are read again in each period's transaction, so
+ * a hold set while the run is under way stops it before the next drop.
  *
  * Each drop writes one `kernel.prune_audit_period` row in the same transaction
  * as the `DROP`. `client` must be a single session, since the transaction is
@@ -422,6 +425,11 @@ export async function runRetention(
     // (DDL is transactional). A failure throws (`AUD-15a`).
     await client.query("BEGIN");
     try {
+      // Setting a flag takes ROW EXCLUSIVE on the flags table, which SHARE
+      // refuses: a hold committed before this lock is read below, and one that
+      // comes later waits for this period to end. Taken before the chain-head
+      // lock, the order of a unit that sets a flag and then writes its audit row.
+      await client.query("LOCK TABLE kernel.audit_retention_flags IN SHARE MODE");
       // Lock order: take the chain-head lock (via the insert) before the DROP
       // takes the parent's, the same order every writer uses, so the prune
       // cannot deadlock.
@@ -449,6 +457,11 @@ export async function runRetention(
         await client.query("ROLLBACK");
         pending_export.push(anchor.period);
         continue;
+      }
+      const flagsNow = await client.query(`SELECT flag FROM kernel.audit_retention_flags`);
+      if (flagsNow.rows.length > 0) {
+        await client.query("ROLLBACK");
+        return { dropped, held: true, pending_export };
       }
       // eslint-disable-next-line actionspace/migrations-through-runner -- AUD-15a: a period's partition is dropped whole once anchored and exported, and made ahead of need by this job, so no migration can name it
       await client.query(`DROP TABLE ${partition}`);

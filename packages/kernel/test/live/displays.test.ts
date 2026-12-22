@@ -13,7 +13,7 @@ import { Hono } from "hono";
 import { jwtVerify } from "jose";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createIsolatedDatabase, createRoleOnce } from "@yourfriendaaron/runtime-pg/test-support";
-import { createPgRateLimiter, readMigrations } from "@yourfriendaaron/runtime-pg";
+import { createPgRateLimiter, inTransaction, readMigrations } from "@yourfriendaaron/runtime-pg";
 import type { IsolatedDatabase } from "@yourfriendaaron/runtime-pg/test-support";
 import type { RuntimePgConnection } from "@yourfriendaaron/runtime-pg";
 import { Registry, createInvoker } from "@yourfriendaaron/capability";
@@ -26,7 +26,7 @@ import { declareKernelCapabilities } from "../../src/capabilities/declare.js";
 import type { SqlClient } from "../../src/db-client.js";
 import { createAuthorizationCodeStore, createClientStore, createConsentStore, createRefreshTokenStore, createServicePrincipalStore } from "../../src/db/identity/protocol.js";
 import { createDisplayStore } from "../../src/db/identity/displays.js";
-import { enrollDisplay } from "../../src/domain/displays.js";
+import { enrollDisplay, resumeDisplay, revokeDisplay, suspendDisplay } from "../../src/domain/displays.js";
 import { userCodeDigest } from "../../src/protocol/device.js";
 import { createGrantStore } from "../../src/db/identity/grants.js";
 import { createTokenRetention } from "../../src/db/identity/token-retention.js";
@@ -42,6 +42,7 @@ import type { ProtocolSurfaceDeps } from "../../src/surfaces/protocol-surface.js
 import { APP_AUDIENCE, ISSUER, configureFixtureIdentity } from "../identity-fixture.js";
 import { fixtureSigningKey } from "../client-metadata-fixture.js";
 import { liveDbConfig } from "../../../runtime-pg/test/live/env.js";
+import { runtimeDatabase } from "./runtime-database.js";
 
 const ROLES: KernelDatabaseRoles = {
   owner: "kernel_display_live_owner",
@@ -125,7 +126,7 @@ async function form(path: string, fields: Record<string, string>): Promise<Respo
 }
 
 beforeAll(async () => {
-  db = await createIsolatedDatabase(liveDbConfig, { prefix: "kernel_display", maxConnections: 3 });
+  db = await createIsolatedDatabase(liveDbConfig, { prefix: "kernel_display", maxConnections: 5 });
   for (const role of Object.values(ROLES)) {
     await createRoleOnce(db, `CREATE ROLE ${role} NOLOGIN`);
   }
@@ -382,6 +383,83 @@ describe("a display session over the real stores", () => {
       expect(memory.memory.rows.some((row) => row.action === action && row.result === "success")).toBe(true);
     }
   }, 60_000);
+});
+
+describe("a stopped or replaced display's codes and families over the real stores (IDN-11, JWT-17)", () => {
+  const DEVICE_GRANT = "urn:ietf:params:oauth:grant-type:device_code";
+  const authorize = async () => {
+    const response = await form("/device_authorization", { client_id: CLIENT_ID });
+    expect(response.status).toBe(200);
+    return (await response.json()) as { device_code: string; user_code: string };
+  };
+  const enroll = (userCode: string, displayId?: string, store = displayStore) =>
+    enrollDisplay(store, { userCodeHash: userCodeDigest(userCode)!, name: "Atrium", ...(displayId === undefined ? {} : { displayId }), createdBy: PERSON, now });
+  const redeem = (code: string) => form("/token", { grant_type: DEVICE_GRANT, client_id: CLIENT_ID, client_secret: SECRET, device_code: code });
+  const liveCodes = async (displayId: string) =>
+    Number((await handle.query(`SELECT count(*)::int AS n FROM kernel.display_code WHERE bound_display_id = $1 AND consumed_at IS NULL`, [displayId])).rows[0]?.["n"]);
+
+  it("burns the codes bound to a display when it is rebound, suspended or revoked", async () => {
+    now = new Date(now.getTime() + 120_000);
+    const first = await authorize();
+    const display = await enroll(first.user_code);
+    const second = await authorize();
+    await enroll(second.user_code, display.id);
+    expect((await redeem(first.device_code)).status).toBe(400);
+    expect(await liveCodes(display.id)).toBe(1);
+    await suspendDisplay(displayStore, { displayId: display.id, now });
+    expect(await liveCodes(display.id)).toBe(0);
+    await resumeDisplay(displayStore, { displayId: display.id });
+    const third = await authorize();
+    await enroll(third.user_code, display.id);
+    await revokeDisplay(displayStore, { displayId: display.id, now });
+    expect(await liveCodes(display.id)).toBe(0);
+  });
+
+  it("ends, on resume, the family a redemption founded in the instant of the suspend", async () => {
+    now = new Date(now.getTime() + 120_000);
+    const pair = await authorize();
+    const display = await enroll(pair.user_code);
+    const insert = displayStore.insertRefresh.bind(displayStore);
+    // The suspend commits between the redemption's burn of its code and the family it founds.
+    displayStore.insertRefresh = async (token) => {
+      await suspendDisplay(displayStore, { displayId: display.id, now });
+      return insert(token);
+    };
+    let issued: { refresh_token: string };
+    try {
+      const answer = await redeem(pair.device_code);
+      expect(answer.status).toBe(200);
+      issued = (await answer.json()) as { refresh_token: string };
+    } finally {
+      displayStore.insertRefresh = insert;
+    }
+    expect((await resumeDisplay(displayStore, { displayId: display.id })).outcome).toBe("resumed");
+    now = new Date(now.getTime() + 5000);
+    const refreshed = await form("/token", { grant_type: "refresh_token", client_id: CLIENT_ID, client_secret: SECRET, refresh_token: issued.refresh_token });
+    expect(await refreshed.json()).toMatchObject({ error: "invalid_grant" });
+  });
+
+  it("leaves one code standing when two administrators rebind one display at once", async () => {
+    now = new Date(now.getTime() + 120_000);
+    const first = await authorize();
+    const display = await enroll(first.user_code);
+    const pool = runtimeDatabase(db, ROLES.runtime);
+    const [left, right] = [await authorize(), await authorize()];
+    let second: Promise<unknown> | undefined;
+    let settled = false;
+    await inTransaction(pool, async (tx) => {
+      await enroll(left.user_code, display.id, createDisplayStore(tx));
+      second = inTransaction(pool, (other) => enroll(right.user_code, display.id, createDisplayStore(other))).finally(() => {
+        settled = true;
+      });
+      // Held until the second rebind waits on this one, or finished without waiting.
+      await expect
+        .poll(async () => settled || (await handle.query(`SELECT 1 FROM pg_locks WHERE NOT granted AND locktype IN ('transactionid', 'tuple')`)).rows.length > 0)
+        .toBe(true);
+    });
+    await second;
+    expect(await liveCodes(display.id)).toBe(1);
+  });
 });
 
 describe("the device-code grant's real window", () => {

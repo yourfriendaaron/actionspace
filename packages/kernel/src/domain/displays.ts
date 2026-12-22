@@ -6,8 +6,8 @@
  * A display is a service principal with no secret and no identity-provider
  * subject: it authenticates only through its own refresh family, and every
  * mint reads its live grants. Suspend is reversible and revoke is terminal;
- * both end every refresh family the display holds, so the stop holds within
- * one access-token lifetime (`AUTHZ-08`).
+ * both end every refresh family the display holds and burn every code bound to
+ * it, so the stop holds within one access-token lifetime (`AUTHZ-08`).
  */
 
 import { BadRequest, Conflict, NotFound } from "@yourfriendaaron/capability";
@@ -74,7 +74,8 @@ export interface EnrollDisplayInput {
  * racing one code bind once. Without `displayId` the bind creates a display
  * named `name`. With one it binds the fresh code to that live display of the
  * same app, keeping its name and roles, and ends every refresh family it
- * holds, so a replaced screen stops reading; a suspended display refuses with
+ * holds and burns every code bound to it before, so a replaced screen stops
+ * reading; a suspended display refuses with
  * the reason, because resume comes first, and a revoked or foreign one is a
  * `404`. A missing, expired or already bound code is a `404`, never a hint
  * about which.
@@ -108,13 +109,14 @@ export async function enrollDisplay(store: DisplayStore, input: EnrollDisplayInp
       createdAt: input.now,
     });
   }
-  if (!(await store.bindCode(code.id, display.id, input.now))) {
-    throw new NotFound("kernel.display_code");
-  }
   // A fresh code on an existing display replaces the session the old screen
-  // held: the family is ended before the new code can mint.
+  // held or was about to found. Before the bind, which the burn would undo; a
+  // bind that loses its race throws, and the unit takes this back with it.
   if (input.displayId !== undefined) {
     await store.revokeDisplayFamilies(display.id, "rebound", input.now);
+  }
+  if (!(await store.bindCode(code.id, display.id, input.now))) {
+    throw new NotFound("kernel.display_code");
   }
   return display;
 }
@@ -133,7 +135,7 @@ export interface SuspendDisplayOutcome {
   familiesRevoked: number;
 }
 
-/** Suspend and end every refresh family, in the invocation's one unit. */
+/** Suspend, end every refresh family and burn every bound code, in the invocation's one unit. */
 export async function suspendDisplay(
   store: DisplayStore,
   input: { displayId: string; now: Date },
@@ -154,14 +156,20 @@ export interface ResumeDisplayOutcome {
   outcome: "resumed" | "already_active";
 }
 
-/** Resume a suspended display. A revoked one is never revived (`IDN-11`). */
+/**
+ * Resume a suspended display. A revoked one is never revived (`IDN-11`). In
+ * the same unit every family still live ends: a code redeemed in the instant
+ * the suspend committed may have founded one, and it must not come back to
+ * life with the resume.
+ */
 export async function resumeDisplay(
   store: DisplayStore,
-  input: { displayId: string },
+  input: { displayId: string; now?: Date },
 ): Promise<ResumeDisplayOutcome> {
   const display = requireDisplay(await store.findDisplay(input.displayId), input.displayId);
   if (display.revokedAt !== undefined) throw new NotFound("kernel.display", input.displayId);
   const resumed = await store.resumeDisplay(display.id);
+  if (resumed) await store.revokeDisplayFamilies(display.id, "suspended", input.now ?? new Date());
   return {
     display: requireDisplay(await store.findDisplay(display.id), display.id),
     outcome: resumed ? "resumed" : "already_active",
@@ -174,7 +182,7 @@ export interface RevokeDisplayOutcome {
   familiesRevoked: number;
 }
 
-/** Revoke, terminally, and end every refresh family. */
+/** Revoke, terminally, end every refresh family and burn every bound code. */
 export async function revokeDisplay(
   store: DisplayStore,
   input: { displayId: string; now: Date },

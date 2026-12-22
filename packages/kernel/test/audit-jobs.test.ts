@@ -93,6 +93,28 @@ describe("the prune row's build stamp", () => {
     expect(statements.at(-1)).toBe("COMMIT");
   });
 
+  it("keeps a period when a hold is set after the run began (AUD-15a)", async () => {
+    const { client, statements } = scripted(true);
+    let held = false;
+    const flagged: SqlClient = {
+      query: async (sql, values) => {
+        const answer = await client.query(sql, values);
+        return sql.includes("FROM kernel.audit_retention_flags") && held ? { rows: [{ flag: "legal_hold" }] } : answer;
+      },
+    };
+    const report = await runRetention(flagged, {
+      now: NOW,
+      retention_months: 24,
+      build_stamp: () => {
+        // Another session's hold commits while the period's transaction is open.
+        held = true;
+        return STAMP;
+      },
+    });
+    expect(report.dropped).toEqual([]);
+    expect(statements).not.toContain("DROP TABLE kernel.audit_log_2024_01");
+  });
+
   it("rolls the drop back when the stamp cannot be read", async () => {
     const { client, statements } = scripted(true);
     await expect(

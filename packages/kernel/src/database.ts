@@ -145,10 +145,12 @@ export function openPool(options: OpenPoolOptions): { db: KernelDatabase; close:
     const code = driverErrorCode(error);
     logger.internal("pool.idle_client_error", code === undefined ? {} : { code });
   });
+  // `command` goes on with the rows: PostgreSQL answers `COMMIT` on an aborted
+  // transaction with a rollback and no error, and only this tag tells the two apart.
   const db: KernelDatabase = {
     async query(text, values) {
       const result = await openConnection(() => pool.query(text, values === undefined ? undefined : [...values]), logger);
-      return { rows: result.rows as Record<string, unknown>[] };
+      return { rows: result.rows as Record<string, unknown>[], command: result.command };
     },
     async connect(): Promise<KernelConnection> {
       const client = await openConnection(() => pool.connect(), logger);
@@ -157,7 +159,7 @@ export function openPool(options: OpenPoolOptions): { db: KernelDatabase; close:
         client: {
           async query(text, values) {
             const result = await client.query(text, values === undefined ? undefined : [...values]);
-            return { rows: result.rows as Record<string, unknown>[] };
+            return { rows: result.rows as Record<string, unknown>[], command: result.command };
           },
         },
         // Idempotent: `pg` throws on a second release.
