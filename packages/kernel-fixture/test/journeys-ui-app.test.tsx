@@ -10,7 +10,6 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { act, createElement, type FunctionComponent } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import type { Window } from "happy-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -19,9 +18,24 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const UI = join(dirname(fileURLToPath(import.meta.url)), "..", "journeys", "ui", "src");
 const { App } = (await import(join(UI, "App.tsx"))) as { App: FunctionComponent };
 
-const page = globalThis as unknown as Window;
+/** The page's elements, as far as this test reads them: the test tree has no DOM lib. */
+interface Element {
+  value: string;
+  textContent: string;
+  getAttribute(name: string): string | null;
+  querySelector(selector: string): Element | null;
+  querySelectorAll(selector: string): Iterable<Element>;
+  append(child: Element): void;
+  remove(): void;
+  click(): void;
+  focus(): void;
+}
+/** The happy-dom window vitest installs as the global scope. */
+const page = globalThis as unknown as {
+  document: { title: string; body: Element; activeElement: Element | null; createElement(tag: string): Element };
+  history: { replaceState(state: null, title: string, path: string): void };
+};
 const document = page.document;
-type Input = InstanceType<Window["HTMLInputElement"]>;
 
 const json = (status: number, body: unknown): Response =>
   new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
@@ -40,7 +54,7 @@ type Answer = (init: RequestInit) => Response | Promise<Response>;
 let routes: Record<string, Answer>;
 let sent: { path: string; body: unknown; key: string | null }[];
 let root: Root | undefined;
-let host: ReturnType<typeof document.createElement>;
+let host: Element;
 
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "performance"] });
@@ -87,7 +101,7 @@ async function open(path: string): Promise<void> {
 }
 
 const text = (testid: string): string | undefined => host.querySelector(`[data-testid="${testid}"]`)?.textContent;
-const field = (name: string): Input => host.querySelector(`input[name="${name}"]`) as unknown as Input;
+const field = (name: string): Element => host.querySelector(`input[name="${name}"]`)!;
 const submit = () => host.querySelector('[data-testid="invoice-create"] button')!;
 const press = (): Promise<void> => act(async () => submit().click());
 

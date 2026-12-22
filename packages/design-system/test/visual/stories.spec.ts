@@ -384,7 +384,7 @@ test.describe("a calendar event's hint", () => {
     expect(await page.evaluate(hoverAndRead('.as-ds-calendar__grid [data-event-id="review"]'))).toBe("The calendar's month view");
     expect(await review.getAttribute("title")).toBeNull();
     await expect(review.locator("[title]")).toHaveCount(0);
-    await expect(page.getByRole("button", { name: /Design review.*The calendar's month view/ })).toBeVisible();
+    await expect(page.getByRole("note").filter({ hasText: /Design review.*The calendar's month view/ })).toBeVisible();
   });
 
   for (const width of [375, 320]) {
@@ -392,7 +392,7 @@ test.describe("a calendar event's hint", () => {
       // Catches a bubble laid wider than a phone or pushed past its edge.
       await page.setViewportSize({ width, height: 800 });
       await openStory(page, "data-calendar--day", designSystemConfig.productTheme);
-      await expect(page.getByRole("button", { name: /Retrospective/ })).toBeVisible();
+      await expect(page.getByRole("note").filter({ hasText: "Retrospective" })).toBeVisible();
       expect(await page.evaluate(hoverAndRead('.as-ds-calendar__grid [data-event-id="retro"]'))).toBe("Retrospective");
       await expectInViewport(page.locator(".as-ds-calendar__hint"));
     });

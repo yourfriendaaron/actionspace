@@ -124,10 +124,11 @@ function compose() {
     );
   /** Runs `work` while the outbox refuses every row. */
   const refusing = async (work: () => Promise<unknown>): Promise<void> => {
-    const stage = ports.effects.stage;
-    ports.effects.stage = () => Promise.reject(new Error("the outbox refused the row"));
+    const effects = ports.effects!;
+    const { stage } = effects;
+    effects.stage = () => Promise.reject(new Error("the outbox refused the row"));
     await expect(work()).rejects.toThrow();
-    ports.effects.stage = stage;
+    effects.stage = stage;
   };
   return { store, paper, repository, inbox, memory, act, settle, clock, refusing };
 }

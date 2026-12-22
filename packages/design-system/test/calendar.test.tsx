@@ -45,10 +45,11 @@ const EMPTY = { of: "meetings", firstStep: "Add a meeting to see it here." };
 let container: Element;
 let root: Root | undefined;
 
-function calendar(props: Partial<CalendarProps> = {}): ReactNode {
+/** `now: undefined` reads as none passed: the calendar keeps its own clock. */
+function calendar(props: { [Name in keyof CalendarProps]?: CalendarProps[Name] | undefined } = {}): ReactNode {
   return (
     <AnnouncerProvider>
-      <Calendar label="Team calendar" events={[]} empty={EMPTY} timeZone="America/New_York" now={NOW} {...props} />
+      <Calendar label="Team calendar" events={[]} empty={EMPTY} timeZone="America/New_York" now={NOW} {...(props as Partial<CalendarProps>)} />
     </AnnouncerProvider>
   );
 }
@@ -980,8 +981,8 @@ describe("Calendar event faces", () => {
   // Catches a hint only moving the pointer can put away, and one that goes as the pointer reaches it to read or scroll (WCAG 1.4.13).
   it("puts a hovered hint away on Escape wherever focus is, and keeps it under the pointer and as it scrolls", () => {
     render(calendar({ events: [{ id: "review", title: "Design review", hint: "Bring the mockups", start: "2026-11-18T14:00:00Z", end: "2026-11-18T15:00:00Z" }] }));
-    const hint = (): Element | null => container.querySelector(".as-ds-calendar__hint");
-    const over = (on: Element | null): void => {
+    const hint = () => container.querySelector(".as-ds-calendar__hint");
+    const over = (on: ReturnType<typeof container.querySelector>): void => {
       act(() => {
         on?.dispatchEvent(new page.PointerEvent("pointerover", { bubbles: true }));
       });

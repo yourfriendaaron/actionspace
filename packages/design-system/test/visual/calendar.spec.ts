@@ -55,7 +55,7 @@ test("an event's hint stays while the pointer rests on it, and Escape puts it aw
   const hint = page.locator(".as-ds-calendar__hint");
   const at = await centre(hint);
   await page.mouse.move(at.x, at.y, { steps: 12 });
-  await expect.poll(() => hint.evaluate((element) => element.matches(":hover"))).toBe(true);
+  await expect.poll(() => page.locator(".as-ds-calendar__hint:hover").count()).toBe(1);
   await page.keyboard.press("Escape");
   await expect(hint).toHaveCount(0);
 });

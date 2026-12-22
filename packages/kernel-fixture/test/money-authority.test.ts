@@ -430,11 +430,12 @@ describe("mandate bounds", () => {
   it("keeps no hold whose inbox post was refused, so the retry reaches the grant manager (CAP-30c)", async () => {
     const w = await agentWorld();
     const hold = { capability: N.stage_hold, input: { ...grantId, purchase_request_id: j8PurchaseId("A") } };
-    const stage = w.funding.ports.effects.stage;
-    w.funding.ports.effects.stage = () => Promise.reject(new Error("the outbox refused the row"));
+    const effects = w.funding.ports.effects!;
+    const { stage } = effects;
+    effects.stage = () => Promise.reject(new Error("the outbox refused the row"));
     await expect(w.person(hold)).rejects.toThrow();
     expect(w.funding.store.holds.size).toBe(0);
-    w.funding.ports.effects.stage = stage;
+    effects.stage = stage;
     const held = (await w.person(hold)) as { hold_id: string };
     expect(w.inbox.items).toEqual([expect.objectContaining({ ref_id: held.hold_id, recipient_sub: J8_PEOPLE.grant_manager })]);
   });

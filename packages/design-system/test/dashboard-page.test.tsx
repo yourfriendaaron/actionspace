@@ -324,7 +324,10 @@ describe("a mounted MetricChart", () => {
       ),
     );
   const pick = (name: string): void =>
-    act(() => [...host!.querySelectorAll('[role="tab"]')].find((tab) => tab.textContent === name)!.click());
+    act(() => {
+      const tabs = [...host!.querySelectorAll('[role="tab"]')] as InstanceType<Window["HTMLElement"]>[];
+      tabs.find((tab) => tab.textContent === name)!.click();
+    });
   /** What is drawn, and the switch's selected name: the two always agree. */
   const shown = (): (string | null | undefined)[] => [
     host!.querySelector('[data-cf="metric-chart"]')!.getAttribute("data-kind") ??
