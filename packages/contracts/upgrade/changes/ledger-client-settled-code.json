@@ -1,8 +1,8 @@
 {
   "steps": [
     {
-      "when": "an app that catches Conflict from createKernelAgentLedger's reserve",
-      "do": "Read the code at the head of Conflict.detail: operation_settled means the business operation already took effect, and operation_reused means its id was reserved with another payload. Both arrived as operation_reused."
+      "when": "an app that catches Conflict from createKernelAgentLedger",
+      "do": "Read the code at the head of Conflict.detail: operation_settled means the business operation already took effect, and operation_reused means its id was reserved with another payload. On a settle, currency_mismatch means an amount or the vendor's total is in a currency the reservation does not hold. All three arrived as operation_reused."
     }
   ]
 }

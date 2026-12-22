@@ -509,6 +509,7 @@ describe("the kernel agent-ledger client (CAP-18b)", () => {
     };
     expect(await conflictOf(refusal("operation_settled", "this business operation already took effect"))).toMatch(/^operation_settled: /);
     expect(await conflictOf(refusal("operation_reused", "this operation id was reserved with another payload"))).toMatch(/^operation_reused: /);
+    expect(await conflictOf(refusal("currency_mismatch", "a settled amount is in a currency the reservation never booked"))).toMatch(/^currency_mismatch: /);
 
     const unknown = await conflictOf(refusal("operation_paused", "customer Orla Fenwick"));
     expect(unknown).toMatch(/^operation_reused: /);

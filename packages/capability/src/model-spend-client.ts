@@ -12,8 +12,9 @@
  * (contract note 1). A reserve's refusal for budget is an answer, not an error:
  * `200` with `{ ok: false, reason: "budget_exhausted", retry_after_seconds }`.
  * A `409` throws `Conflict` under the kernel's own code (`CAP-31a`):
- * `operation_settled` when the operation already took effect, else
- * `operation_reused`.
+ * `operation_settled` when the operation already took effect,
+ * `currency_mismatch` when a settle names a currency the reservation does not
+ * hold, else `operation_reused`.
  *
  * `createKernelAgentLedger` is the same client as the full `AgentLedger`
  * (`CAP-18b`): sandbox and act reservations, per-currency settles and a
@@ -127,10 +128,11 @@ function boundingConflicts(doFetch: typeof globalThis.fetch): typeof globalThis.
   };
 }
 
-/** What each code the reserve route refuses an operation with means, in this client's words. */
+/** What each code the kernel refuses an operation with means, in this client's words. */
 const OPERATION_CONFLICTS = {
   operation_reused: "this operation id was reserved with another payload",
   operation_settled: "this business operation already took effect",
+  currency_mismatch: "a settled amount is in a currency the reservation does not hold",
 } as const;
 
 /** The code at the head of the kernel's problem `detail`; any other body reads as `operation_reused`. */
@@ -139,7 +141,9 @@ async function operationConflict(response: Response): Promise<keyof typeof OPERA
     const bytes = await response.arrayBuffer();
     if (bytes.byteLength > MAX_CONFLICT_BYTES) return "operation_reused";
     const body = JSON.parse(new TextDecoder().decode(bytes)) as { detail?: unknown } | null;
-    return typeof body?.detail === "string" && body.detail.startsWith("operation_settled: ") ? "operation_settled" : "operation_reused";
+    const detail = body?.detail;
+    if (typeof detail !== "string") return "operation_reused";
+    return (["operation_settled", "currency_mismatch"] as const).find((code) => detail.startsWith(`${code}: `)) ?? "operation_reused";
   } catch {
     return "operation_reused";
   }
