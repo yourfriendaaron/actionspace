@@ -478,9 +478,12 @@ export function createAgentStore(client: SqlClient): AgentStore {
 
     // An agent paused already keeps its pause and its reason; a draft or retired agent has no next act to stop.
     async pauseAllActive(at) {
+      // In id order, as a pause by definition takes them.
       const result = await client.query(
         `UPDATE kernel.cloud_agent SET paused_at = $1::timestamptz, pause_reason = 'paused'
-          WHERE lifecycle = 'active' AND paused_at IS NULL
+          WHERE id IN (
+            SELECT id FROM kernel.cloud_agent WHERE lifecycle = 'active' AND paused_at IS NULL
+             ORDER BY id FOR UPDATE)
          RETURNING *`,
         [at.toISOString()],
       );

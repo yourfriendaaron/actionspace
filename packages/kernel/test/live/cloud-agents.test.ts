@@ -15,6 +15,7 @@ import type { IsolatedDatabase } from "@yourfriendaaron/runtime-pg/test-support"
 import { migrateKernel } from "../../src/commands/migrate.js";
 import type { KernelDatabaseRoles } from "../../src/commands/role-split.js";
 import { inTransaction } from "../../src/db-client.js";
+import { pauseAllCloudAgents, pauseCloudAgentsOfDefinition } from "../../src/domain/cloud-agents.js";
 import type { SqlClient } from "../../src/db-client.js";
 import { createAgentStore } from "../../src/db/agents/store.js";
 import type { AgentStore } from "../../src/db/agents/store.js";
@@ -597,5 +598,64 @@ describe("a worker envelope's record and its orchestrator's lock (as-8wp.6, 0016
       await second.rollback();
     }
     expect(await store.childEnvelopes(envelopeId)).toHaveLength(10);
+  });
+});
+
+describe("two emergency stops at once (IDN-13)", () => {
+  it("pauses a fleet while every agent is being paused, without a deadlock", async () => {
+    const hash = "9".repeat(64);
+    await store.insertDefinition({
+      hash,
+      app: "notes",
+      name: "stop_racer",
+      version: "1.0.0",
+      definition: { ...DEFINITION, name: "stop_racer", version: "1.0.0" },
+      grantScopes: ["notes:read"],
+      capabilityMappings: [],
+      registeredBy: "svc_live",
+      registeredAt: NOW,
+    });
+    const ids = [prefixedId("agt", NOW.getTime() + 900), prefixedId("agt", NOW.getTime() + 901)];
+    // Written highest id first, so the table's own order is not the id order.
+    for (const id of [...ids].reverse()) {
+      await store.insertAgent({
+        id,
+        definitionHash: hash,
+        app: "notes",
+        name: id.toLowerCase(),
+        sponsorSub: "usr_sponsor",
+        maintainerSub: undefined,
+        nomineeSub: undefined,
+        lifecycle: "active",
+        pausedAt: undefined,
+        pauseReason: undefined,
+        createdBy: "usr_admin",
+        createdAt: NOW,
+        activatedAt: NOW,
+        retiredAt: undefined,
+      });
+      await store.activate(id, NOW);
+    }
+    const pool = runtimeDatabase(db, ROLES.runtime);
+    let everyAgent: Promise<unknown> | undefined;
+    let settled = false;
+    const outcomes = await inTransaction(pool, (tx) => {
+      const agents = createAgentStore(tx);
+      const pause = async (id: string, at: Date) => {
+        if (id === ids[1]) {
+          everyAgent = inTransaction(pool, (other) => pauseAllCloudAgents(createAgentStore(other), { now: NOW })).finally(() => {
+            settled = true;
+          });
+          everyAgent.catch(() => undefined);
+          await expect
+            .poll(async () => settled || (await db.raw(`SELECT 1 FROM pg_locks WHERE NOT granted AND locktype IN ('transactionid', 'tuple')`)).rows.length > 0)
+            .toBe(true);
+        }
+        return agents.pause(id, at);
+      };
+      return pauseCloudAgentsOfDefinition({ ...agents, pause }, { app: "notes", definitionName: "stop_racer", actor: { sub: "usr_admin", admin: true }, now: NOW });
+    });
+    await everyAgent;
+    expect(outcomes.map((row) => row.outcome)).toEqual(["paused", "paused"]);
   });
 });
