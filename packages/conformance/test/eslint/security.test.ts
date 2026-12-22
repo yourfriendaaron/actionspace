@@ -12,7 +12,7 @@ import objectKeyFromGenerator from "../../src/eslint/rules/object-key-from-gener
 import noUnsanitizedHtml from "../../src/eslint/rules/no-unsanitized-html.js";
 import noEmptyCatch from "../../src/eslint/rules/no-empty-catch.js";
 import requireNoindex from "../../src/eslint/rules/require-noindex.js";
-import { capabilityFile, surfaceFile, tester } from "./tester.js";
+import { capabilityFile, jsxTester, surfaceFile, tester } from "./tester.js";
 
 const kernelFile = "/repo/apps/kernel/src/identity/issue.ts";
 const testFile = "/repo/apps/crm/test/firm.test.ts";
@@ -696,6 +696,20 @@ tester.run("no-empty-catch", noEmptyCatch, {
   ],
 });
 
+const metaLayout = (meta: string): string => `export default () => <html><head>${meta}</head></html>;`;
+jsxTester.run("require-noindex over a meta element", requireNoindex, {
+  valid: [
+    { code: metaLayout('<meta name="robots" content="noindex, nofollow" />'), filename: "/repo/apps/crm/ui/app/layout.tsx" },
+    { code: metaLayout('<meta name={"robots"} content={"noindex"} />'), filename: "/repo/apps/crm/ui/app/layout.tsx" },
+  ],
+  invalid: [
+    '<meta name="robots" content="index, follow" />',
+    '<meta name="description" content="noindex" />',
+    '<meta name="googlebot" content="noindex" />',
+    '<meta name="robots" content={directive} />',
+  ].map((meta) => ({ code: metaLayout(meta), filename: "/repo/apps/crm/ui/app/layout.tsx", errors: [{ messageId: "missingNoindex" as const }] })),
+});
+
 /** RuleTester only: every layout glob is `.tsx`, and this repository lints none. */
 tester.run("require-noindex", requireNoindex, {
   valid: [
@@ -724,6 +738,10 @@ tester.run("require-noindex", requireNoindex, {
     // The meta-tag shape carries the object form too.
     {
       code: "export const meta = [{ name: 'robots', content: { index: false } }];",
+      filename: "/repo/apps/crm/ui/app/layout.tsx",
+    },
+    {
+      code: "export const metadata = { robots: { index: false } as const };",
       filename: "/repo/apps/crm/ui/app/layout.tsx",
     },
     // No `index` key emits no directive either way.

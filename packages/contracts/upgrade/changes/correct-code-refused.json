@@ -5,6 +5,9 @@
     },
     {
       "what": "cookie-carries-flags reads a flag through a cast: sameSite: \"lax\" as const is accepted, and \"none\" as const stays refused."
+    },
+    {
+      "what": "require-noindex accepts a root layout whose <meta name=\"robots\" content=\"...\"> says noindex, and a robots object written with a cast."
     }
   ]
 }
