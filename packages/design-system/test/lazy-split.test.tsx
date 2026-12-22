@@ -52,6 +52,7 @@ afterEach(() => {
   roots = [];
   document.body.innerHTML = "";
   vi.resetModules();
+  vi.unstubAllGlobals();
   vi.useRealTimers();
 });
 
@@ -134,6 +135,42 @@ describe("splitComponent", () => {
     });
     expect(byId("due").value).toBe("12/01/2026");
     expect(heard).toEqual(["12/01/2026"]);
+  });
+
+  // Catches a chunk fetched ahead of need sharing the network with the one the first screen is waiting on.
+  it("fetches a chunk nobody has asked for only once the one on screen has loaded", async () => {
+    vi.resetModules();
+    const { splitComponent: split } = await import("../src/lazy/split.js");
+    vi.stubGlobal("requestIdleCallback", (task: () => void) => {
+      task();
+    });
+    // The page as its script runs: the `load` event has yet to fire.
+    Object.defineProperty(document, "readyState", { configurable: true, value: "loading" });
+    try {
+      const asked: string[] = [];
+      let arrive: () => void = () => undefined;
+      const Real = (): ReactNode => <p>Real</p>;
+      const chunk = (name: string, until: Promise<void>) => async () => {
+        asked.push(name);
+        await until;
+        return { default: Real };
+      };
+      split(chunk("later", Promise.resolve()), () => null);
+      const First = split(chunk("on screen", new Promise<void>((done) => (arrive = done))), () => null);
+      render(<First />);
+      await act(async () => {
+        page.dispatchEvent(new page.Event("load"));
+        // A task, so every step the prefetch could take without the chunk has run.
+        await new Promise((done) => setTimeout(done, 0));
+      });
+      expect(asked).toEqual(["on screen"]);
+      await act(async () => {
+        arrive();
+        await vi.waitFor(() => expect(asked).toEqual(["on screen", "later"]));
+      });
+    } finally {
+      delete (document as { readyState?: string }).readyState;
+    }
   });
 
   // Catches text typed elsewhere on the page carried into the real field.
