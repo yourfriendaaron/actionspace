@@ -129,6 +129,17 @@ describe("DATA-05b, columns a hole hides", () => {
     expect(run(body, [READER]).findings.map((finding) => finding.file)).toEqual(["src/db/billing/store.ts:1", "src/db/billing/store.ts:2", "src/db/billing/store.ts:3"]);
   });
 
+  it("reads a quoted column named as a clause word as a column", () => {
+    for (const sql of [
+      'UPDATE runtime.budget_spend SET "from" = $1 WHERE capability = $2',
+      'UPDATE runtime.budget_spend SET amount = $1, "where" = $2 WHERE capability = $3',
+      'INSERT INTO runtime.budget_spend (capability) VALUES ($1) ON CONFLICT (capability) DO UPDATE SET amount = $2, "returning" = $3',
+    ]) {
+      const messages = run(`const q = ${BACKTICK}${sql}${BACKTICK};`, [INVOCATION]).findings.map((finding) => finding.message);
+      expect(messages, sql).toContainEqual(expect.stringMatching(/needs UPDATE on the table or on (?:amount, |amount and )?(?:from|where|returning)/));
+    }
+  });
+
   it("reads a sentence that opens like a statement as prose, and the statement beside it as SQL", () => {
     const prose = ["Update billing.invoices set by hand", "Delete from billing.invoices is refused", "Insert into billing.invoices only through the importer"].map((text, at) => `const p${at} = "${text}";`).join("\n");
     expect(run(prose, [READER])).toMatchObject({ ok: true, checked: 0 });

@@ -201,6 +201,9 @@ const FROM_END = /\b(?:WHERE|GROUP\s+BY|HAVING|WINDOW|ORDER\s+BY|LIMIT|OFFSET|FE
 const JOIN = /\b(?:NATURAL\s+)?(?:(?:LEFT|RIGHT|FULL|INNER|CROSS)\s+)?(?:OUTER\s+)?JOIN\b/i;
 const NOT_ALIAS = /^(?:ON|USING|WHERE|NATURAL|LEFT|RIGHT|FULL|INNER|CROSS|OUTER|JOIN|LATERAL|TABLESAMPLE)$/i;
 
+/** `text` with what its quoted identifiers hold blanked, so a column named `"from"` ends no clause and offsets still line up. */
+const unquotedWords = (text: string): string => text.replace(/"(?:[^"]|"")*"/g, (quoted) => `"${"_".repeat(quoted.length - 2)}"`);
+
 /** `text` with every parenthesized part deeper than its own level blanked, so offsets still line up. */
 function ownLevel(text: string): string {
   let depth = 0;
@@ -328,7 +331,7 @@ function needsOf(statement: string): { needs: Need[]; skipped: SkippedForm[] } {
     const conflict = /\bON\s+CONFLICT\b[\s\S]*?\bDO\s+UPDATE\s+SET\b/i.exec(rest);
     if (conflict !== null) {
       const after = rest.slice((conflict.index ?? 0) + conflict[0].length);
-      const own = ownLevel(after);
+      const own = ownLevel(unquotedWords(after));
       const stop = /\b(?:WHERE|RETURNING)\b/i.exec(own);
       needs.push({ table, privilege: "UPDATE", ...assignedColumns(after.slice(0, stop?.index ?? after.length)), what: "ON CONFLICT DO UPDATE" });
     }
@@ -337,7 +340,7 @@ function needsOf(statement: string): { needs: Need[]; skipped: SkippedForm[] } {
     const before = statement.slice(0, match.index ?? 0);
     if (/\b(?:DO|FOR|KEY)\s*$/i.test(before)) continue;
     const after = statement.slice((match.index ?? 0) + match[0].length);
-    const own = ownLevel(after);
+    const own = ownLevel(unquotedWords(after));
     const stop = CLAUSE_END.exec(own);
     const list = after.slice(0, stop?.index ?? after.length);
     if (list.trim() !== "" && !list.includes("=") && !list.includes(HOLE)) continue;

@@ -1288,6 +1288,7 @@ describe("checkRoleSplitReach, the ways round the grants checkRoleSplit passes",
     ["SET on session_replication_role", "GRANT SET ON PARAMETER session_replication_role TO example_billing_runtime;", "replication_parameter"],
     ["every privilege on it, among others", "GRANT ALL ON PARAMETER work_mem, session_replication_role TO example_billing_runtime;", "replication_parameter"],
     ["SET ROLE from one domain to another", "GRANT example_purchasing_runtime TO example_billing_runtime WITH INHERIT FALSE;", "assumed_schema"],
+    ["SET ROLE to a second domain from a login that inherits its first", "CREATE ROLE example_login LOGIN;\nGRANT example_billing_runtime TO example_login;\nGRANT example_purchasing_runtime TO example_login WITH INHERIT FALSE;", "assumed_schema"],
   ])("fails %s, which checkRoleSplit passes", (_label, split, kind) => {
     const { old, reach } = both(split);
     expect(old.findings).toEqual([]);
@@ -1307,10 +1308,21 @@ describe("checkRoleSplitReach, the ways round the grants checkRoleSplit passes",
       "a login with no grant of its own that assumes each domain's role",
       "CREATE ROLE example_login LOGIN;\nGRANT example_billing_runtime TO example_login WITH INHERIT FALSE;\nGRANT example_purchasing_runtime TO example_login WITH INHERIT FALSE;",
     ],
+    ["a login that inherits one domain's role and can assume the same", "CREATE ROLE example_login LOGIN;\nGRANT example_billing_runtime TO example_login;"],
+    [
+      "a login that holds what PUBLIC holds and assumes each domain's role",
+      "GRANT SELECT ON billing.invoices TO PUBLIC;\nCREATE ROLE example_login LOGIN;\nGRANT example_purchasing_runtime TO example_login WITH INHERIT FALSE;",
+    ],
     ["the invocation role assuming a domain's role", "GRANT example_billing_runtime TO example_app_invocation WITH INHERIT FALSE;"],
     ["a membership no SET ROLE crosses", "GRANT example_purchasing_runtime TO example_billing_runtime WITH INHERIT FALSE, SET FALSE;"],
   ])("passes %s", (_label, split) => {
     expect(both(split).reach.findings).toEqual([]);
+  });
+
+  it("drops a grant option with its table, so one made again under the name holds none", () => {
+    const again = "CREATE TABLE billing.drafts (id uuid);\nGRANT SELECT ON billing.drafts TO example_billing_runtime WITH GRANT OPTION;\nDROP TABLE billing.drafts;\nCREATE TABLE billing.drafts (id uuid);";
+    expect(kinds(both("", again.replace(/\nDROP[\s\S]*/, "")).reach)).toEqual(["grant_option"]);
+    expect(both("", again).reach.findings).toEqual([]);
   });
 
   it.each([

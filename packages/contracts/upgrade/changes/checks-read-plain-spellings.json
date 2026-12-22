@@ -16,7 +16,7 @@
       "id": "no-unverified-jwt-renamed",
       "kind": "lint-rule",
       "what": "A token decoder an import gives another local name is refused, as the known name is (SEC-02): import { jwtDecode as decode }, the default import of jwt-decode, and decode called on a default or namespace import of a token library under any name.",
-      "silencer": "Verify the token with the verifier its token system has and read the claims it returns. A decode that no decision rests on takes the justified disable no-unverified-jwt takes."
+      "silencer": "Verify the token with the verifier its token system has and read the claims it returns. A decode that no decision rests on takes the justified disable no-unverified-jwt takes. Give this rule the same decoders and objects options if you set them on no-unverified-jwt."
     },
     {
       "id": "no-role-gate-nested",
@@ -28,7 +28,7 @@
       "id": "connector-failure-logged-deadline",
       "kind": "lint-rule",
       "what": "A connector file whose provider calls go through fetchWithDeadline and that never logs connector_call_failed with provider and operation is refused, as one calling fetch is (OBS-05, CONN-07).",
-      "silencer": "Log connector_call_failed with provider and operation where the call fails. If you added fetchWithDeadline to connector-failure-logged's callees, remove it there: this rule reads it."
+      "silencer": "Log connector_call_failed with provider and operation where the call fails. If you added fetchWithDeadline to connector-failure-logged's callees, remove it there: this rule reads it. Give this rule the same event and paths options if you set them on connector-failure-logged."
     },
     {
       "id": "checkSourceReachExportsAndBuilders",
