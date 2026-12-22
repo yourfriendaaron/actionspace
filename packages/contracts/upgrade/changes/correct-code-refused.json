@@ -1,0 +1,7 @@
+{
+  "traps": [
+    {
+      "what": "no-foreign-framework-idiom no longer refuses a res bound to an awaited or built web Response, or the body of a parameter typed with the global Request. An Express handler's req and res, typed or not, stay refused. Remove any disable you wrote for the web forms."
+    }
+  ]
+}
