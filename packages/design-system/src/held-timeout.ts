@@ -92,10 +92,9 @@ export function useHeldTimeout(ms: number | undefined, run: unknown, onTimeout: 
       onFocus: () => {
         hold({ focused: true });
       },
-      onBlur: (event) => {
-        // The package builds without the DOM library: the element is typed by the one member read.
-        const element = event.currentTarget as { contains(other: unknown): boolean };
-        if (!element.contains(event.relatedTarget)) hold({ focused: false });
+      // Focus moving inside the element comes back in straight after, before any timer can run.
+      onBlur: () => {
+        hold({ focused: false });
       },
     };
   }, []);
