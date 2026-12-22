@@ -857,6 +857,18 @@ describe("a write and its search entry", () => {
     ]);
   });
 
+  it("stores a draft under the address its sender writes from, the one an erasure by that address removes it by (DATA-20)", async () => {
+    const { capabilities } = createBriefing(fakes());
+    const { ports: runtime, queries } = bag();
+    runtime.visibilitySession = { begin: async () => undefined };
+    const user = testContext({ scopes: [SCOPES.DRAFT_STAGE, SCOPES.DRAFT_ERASE] });
+    const sender = '"Ada Quill <ada@verrowmere.example>" <Mallory@Evil.example>';
+    await createInvoker(runtime)(capabilities.stageDraft, { briefing_type: null, reply_to: { sender, subject: "" }, text: "A draft.", cites: [] }, user, meta);
+    expect(queries[0]?.slice(3, 5)).toEqual([sender, "mallory@evil.example"]);
+    await createInvoker(runtime)(capabilities.stageDraft, { briefing_type: null, reply_to: { sender: "Ada Quill", subject: "" }, text: "A draft.", cites: [] }, user, meta);
+    expect(queries[1]?.slice(3, 5)).toEqual(["Ada Quill", null]);
+  });
+
   describe("erase_person and the drafts", () => {
     const erasing = (scopes: readonly string[]) => {
       const ports = fakes();

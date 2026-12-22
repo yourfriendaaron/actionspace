@@ -1,0 +1,12 @@
+{
+  "steps": [
+    {
+      "when": "an app that defines a briefing",
+      "do": "Nothing required. A sender line is read as the one address outside its quoted strings and comments; a line that carries none or several matches no record, so its request costs the small-model call."
+    },
+    {
+      "when": "an app whose draft store reads an address out of reply_to.sender",
+      "do": "Store the draft's reply_address instead, null where it is absent, so an erasure by address matches the address the briefing matched. Drop the store's own parsing of the line, and correct the staged drafts whose stored address the line only quotes."
+    }
+  ]
+}
