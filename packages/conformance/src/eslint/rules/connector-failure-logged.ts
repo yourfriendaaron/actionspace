@@ -3,6 +3,10 @@
  * a provider call logs `connector_call_failed` with `provider` and `operation`
  * fields somewhere in the file; the provider call is reported when it never does.
  *
+ * `connector-failure-logged-deadline` holds the same, under an id of its own
+ * (`WF-19a`), for a file whose provider calls all go through
+ * `fetchWithDeadline`; a file that also calls `fetch` is the first rule's.
+ *
  * Not caught: whether every failure branch logs, whether the line is reached,
  * or the remaining `OBS-05f` fields (`status`, `attempt`, `will_retry`).
  */
@@ -17,12 +21,15 @@ type MessageIds = "failureNotLogged";
 
 const required = ["provider", "operation"];
 
-export default createRule<Options, MessageIds>({
-  name: "connector-failure-logged",
+const PLAIN = ["fetch"];
+
+/** `answered` names the calls another id already reports the file for. */
+const failureLogged = (name: string, callees: string[], answered: readonly string[], description: string) => createRule<Options, MessageIds>({
+  name,
   meta: {
     type: "problem",
     docs: {
-      description: "A connector that calls a provider logs connector_call_failed with provider and operation.",
+      description,
       enforces: ["OBS-05", "CONN-07"],
     },
     messages: {
@@ -44,14 +51,14 @@ export default createRule<Options, MessageIds>({
   defaultOptions: [
     {
       paths: ["**/src/connectors/**", "**/*-connector/**"],
-      callees: ["fetch"],
+      callees,
       event: "connector_call_failed",
     },
   ],
   create(context, [options]) {
     if (!matchesFile(context, options.paths)) return {};
     const calls: TSESTree.CallExpression[] = [];
-    let logged = false;
+    let settled = false;
 
     const propNames = (node: TSESTree.ObjectExpression): Set<string> => {
       const out = new Set<string>();
@@ -70,16 +77,31 @@ export default createRule<Options, MessageIds>({
           : callee.type === "MemberExpression" && callee.property.type === "Identifier" ? callee.property.name
           : undefined;
         if (name !== undefined && options.callees.includes(name)) calls.push(node);
+        if (name !== undefined && answered.includes(name)) settled = true;
         const [event, fields] = node.arguments;
         if (event?.type === "Literal" && event.value === options.event && fields?.type === "ObjectExpression") {
           const have = propNames(fields);
-          if (required.every((key) => have.has(key))) logged = true;
+          if (required.every((key) => have.has(key))) settled = true;
         }
       },
       "Program:exit"() {
-        if (logged) return;
+        if (settled) return;
         for (const node of calls) context.report({ node, messageId: "failureNotLogged" });
       },
     };
   },
 });
+
+export default failureLogged(
+  "connector-failure-logged",
+  PLAIN,
+  [],
+  "A connector that calls a provider logs connector_call_failed with provider and operation.",
+);
+
+export const deadlineFailureLogged = failureLogged(
+  "connector-failure-logged-deadline",
+  ["fetchWithDeadline"],
+  PLAIN,
+  "A connector that calls a provider through fetchWithDeadline logs connector_call_failed with provider and operation.",
+);

@@ -1,0 +1,8 @@
+{
+  "fixtures": [
+    {
+      "what": "read_background_counts counts cloud agents' successful and failed records beside the services', and its summary says so. An agent's successful work was in neither the people view nor the counts, so a day's totals can rise. A snapshot of the capability's summary moves.",
+      "grep": "read_background_counts|readBackgroundCounts"
+    }
+  ]
+}

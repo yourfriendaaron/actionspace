@@ -6,6 +6,11 @@
  * The paths are those the `audit-through-library` lint reads, relative to the
  * app's `src/`.
  *
+ * A composition root wires an outbox where an identifier, a string key, the
+ * path of a module it imports, the table of an `INSERT` or a string that is a
+ * table's name and nothing else (`stageTo("crm.audit_outbox")`) names one. The
+ * word in any other string is text.
+ *
  * The walk follows a name the job references to its declaration, through
  * relative imports, `export … from`, and named or namespace imports of a
  * workspace package: one whose installed directory resolves inside the
@@ -251,6 +256,32 @@ function isNameSlot(node: ts.Identifier): boolean {
   );
 }
 
+const OUTBOX = /outbox/i;
+/** A string that is one name, qualified or not: a table handed to a helper. */
+const OUTBOX_TABLE = /^(?:[\w$]+\.)?[\w$]*outbox[\w$]*$/i;
+const INSERT_OUTBOX = /\bINSERT\s+INTO\s+\S*outbox/i;
+
+/** Whether `source` names an outbox in code: a name, a string key, a module path, an `INSERT`'s table or a table's name alone, never prose. */
+function wiresOutbox(source: ts.SourceFile): boolean {
+  const names = (node: ts.StringLiteralLike): boolean => {
+    const { parent } = node;
+    return (
+      ts.isImportDeclaration(parent) ||
+      ts.isExportDeclaration(parent) ||
+      (ts.isElementAccessExpression(parent) && parent.argumentExpression === node) ||
+      (ts.isPropertyAssignment(parent) && parent.name === node) ||
+      (ts.isCallExpression(parent) && (parent.expression.kind === ts.SyntaxKind.ImportKeyword || (ts.isIdentifier(parent.expression) && parent.expression.text === "require")))
+    );
+  };
+  const visit = (node: ts.Node): boolean => {
+    if (ts.isIdentifier(node) && OUTBOX.test(node.text)) return true;
+    if (ts.isStringLiteralLike(node)) return INSERT_OUTBOX.test(node.text) || OUTBOX_TABLE.test(node.text) || (OUTBOX.test(node.text) && names(node));
+    if (ts.isTemplateExpression(node) && INSERT_OUTBOX.test(node.getText(source).replace(/\$\{[^}]*\}/g, "_"))) return true;
+    return ts.forEachChild(node, visit) ?? false;
+  };
+  return visit(source);
+}
+
 const SKIPPED_DIRECTORY = new Set(["node_modules", "coverage", "test", "tests"]);
 
 /** A package directory's script files but declaration files and tests, keyed by its path relative to the directory. */
@@ -352,7 +383,7 @@ export function checkAuditDrain(options: AuditDrainOptions): AuditDrainVerdict {
   }
   const appenders = options.inProcessAppend ?? (options.app === "kernel" ? AUDIT_DRAIN_DEFAULTS.kernelInProcessAppend : []);
   const calls = (text: string, callee: string): boolean => new RegExp(`(?<![\\w$])${callee.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*\\(`).test(text);
-  const wiring = present.find((path) => /outbox/i.test(code(options.files.get(path) ?? "")));
+  const wiring = present.find((path) => wiresOutbox(parseSource(path, options.files.get(path) ?? "")));
   const inProcess = wiring !== undefined && appenders.some((callee) => calls(code(options.files.get(wiring) ?? ""), callee));
   if (wiring !== undefined && !inProcess) {
     const job = drains.find((path) => options.files.has(path));

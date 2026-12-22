@@ -1,0 +1,10 @@
+{
+  "traps": [
+    {
+      "what": "typeInto from ./testing throws on a disabled or read-only field, or one in a disabled fieldset, which no person can type into: a test that typed into one passed on input the browser never gives. Wait for the field to be enabled first."
+    },
+    {
+      "what": "fieldLabelled from ./testing reads aria-labelledby first, ahead of aria-label, as a browser names the field. A test that finds such a field by its other label uses the text the ids name."
+    }
+  ]
+}

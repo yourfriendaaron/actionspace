@@ -1,0 +1,8 @@
+{
+  "steps": [
+    {
+      "when": "an app with a remote MCP connector",
+      "do": "Nothing required. Disconnecting follows no redirect from the vendor's revocation endpoint: the answer is logged as connector_call_failed, and the stored connection is removed as before."
+    }
+  ]
+}

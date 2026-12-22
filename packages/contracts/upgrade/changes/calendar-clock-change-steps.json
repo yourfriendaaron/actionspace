@@ -1,0 +1,8 @@
+{
+  "steps": [
+    {
+      "when": "an app with a Calendar that sets onEventChange, onCreate or secondZone",
+      "do": "Nothing to change: over a clock change, a keyboard step of 15 minutes moves the event 15 minutes of elapsed time, a move by days keeps the clock time, a skipped hour reads at the offset before the change and a repeated one is its first pass."
+    }
+  ]
+}

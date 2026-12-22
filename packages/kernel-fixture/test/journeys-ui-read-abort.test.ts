@@ -1,8 +1,7 @@
 /**
  * The display screen's poll read (`journeys/ui`): a read the poll's own
- * deadline aborted shows the screen unavailable; one aborted because the
- * poll stopped, the page hid or a newer read superseded it leaves the screen
- * as it is.
+ * deadline aborted counts as unanswered; one aborted because the poll
+ * stopped, the page hid or a newer read superseded it does not.
  */
 
 import { DEFAULT_READ_TIMEOUT_MS } from "@yourfriendaaron/design-system/live";

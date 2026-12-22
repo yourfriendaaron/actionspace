@@ -1,0 +1,8 @@
+{
+  "steps": [
+    {
+      "when": "an app with notification kinds",
+      "do": "Nothing required. A row whose kind throws while rendering ends quarantined with reason render_threw on notification_quarantined, and the run sends the rows after it. It stopped the run, so an alert on the job's failure for this moves to that event."
+    }
+  ]
+}

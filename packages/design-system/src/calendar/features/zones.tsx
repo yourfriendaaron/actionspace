@@ -10,6 +10,7 @@
  */
 import { useMemo, type ReactNode } from "react";
 import type { SlotHeaderInfo } from "@fullcalendar/react";
+import { instantOf } from "../../app/team-zone.js";
 import { formatInZone } from "../../zone.js";
 import { LOCALE, type CalendarView } from "../days.js";
 import type { CalendarFeature, FeatureFrame } from "./types.js";
@@ -22,28 +23,10 @@ function zoneName(timeZone: string, at: Date, style: "short" | "long"): string {
   return formatInZone(at, { timeZone, locale: LOCALE, timeZoneName: style }).split(", ").pop() ?? timeZone;
 }
 
-/** How far `timeZone`'s clock runs ahead of UTC at `instant`, in milliseconds. */
-function offsetAt(instant: number, timeZone: string): number {
-  const shown = formatInZone(new Date(instant), {
-    timeZone,
-    locale: LOCALE,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-    hourCycle: "h23",
-  });
-  const [month = 1, day = 1, year = 0, hour = 0, minute = 0] = (shown.match(/\d+/g) ?? []).map(Number);
-  return Date.UTC(year, month - 1, day, hour, minute) - Math.floor(instant / 60_000) * 60_000;
-}
-
 /** The instant the team clock shows `ms` past midnight on `day`. */
 function teamInstant(day: string, ms: number, timeZone: string): Date {
   const [year = 0, month = 1, date = 1] = day.split("-").map(Number);
-  const wall = Date.UTC(year, month - 1, date) + ms;
-  const guess = wall - offsetAt(wall, timeZone);
-  return new Date(wall - offsetAt(guess, timeZone));
+  return new Date(instantOf(Date.UTC(year, month - 1, date) + ms, timeZone));
 }
 
 /** An hour as FullCalendar writes the team's beside it: "2pm", or "7:30pm" in a zone a half hour off. */

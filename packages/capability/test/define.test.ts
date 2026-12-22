@@ -33,6 +33,7 @@ import type {
 } from "../src/index.js";
 import { captureLogger } from "../src/testing.js";
 import { descriptor, meta, testContext, testPorts } from "./helpers.js";
+import { collectContribution, paySupplier, personWrite, refundContribution } from "./money-fixture.js";
 
 const reg = () => new Registry();
 
@@ -487,6 +488,19 @@ describe("define: CAP-24, lifecycle and replacement", () => {
     );
     expect(r.unresolvedReferences()).toEqual([]);
     expect(() => r.assertReferencesResolve()).not.toThrow();
+  });
+
+  // The record a payout's amount is read from is a person's to write, or a payout an agent asks for pays what it wrote.
+  it("refuses a delivery write a cloud agent reaches beside a payout, and takes the person's own (SEC-34)", () => {
+    const payouts = (delivery: Partial<Capability>): Registry => {
+      const r = reg();
+      for (const cap of [collectContribution(), refundContribution(), paySupplier(), personWrite("record_purchase_delivery", "funding.purchase_delivery", delivery)]) r.define(cap);
+      return r;
+    };
+    expect(() => payouts({ agent_reachable: undefined } as unknown as Partial<Capability>).assertReferencesResolve()).toThrow(
+      /record_purchase_delivery writes funding\.purchase_delivery, the record a payout's amount is read from.*\(SEC-34\)/,
+    );
+    expect(() => payouts({}).assertReferencesResolve()).not.toThrow();
   });
 });
 

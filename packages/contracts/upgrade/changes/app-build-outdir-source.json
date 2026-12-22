@@ -1,0 +1,7 @@
+{
+  "traps": [
+    {
+      "what": "buildAppUi refuses an outDir that holds a file the build reads (the entry, a module or stylesheet it imports, a package it links): it replaced such a directory whole and deleted the app's source. An outDir of its own, dist/ui by default, builds as before."
+    }
+  ]
+}

@@ -46,6 +46,7 @@ import { assertIdentifier, assertTableName } from "./identifier.js";
 import { renderTemplate } from "./render-template.js";
 import { pruneBatchSql, pruneInBatches } from "./prune.js";
 import type { PruneBatchOptions } from "./prune.js";
+import { storedJson } from "./stored-json.js";
 import { clockOf } from "./types.js";
 import type { Queryable } from "./types.js";
 
@@ -229,7 +230,7 @@ export function createPgNotificationStaging(config: PgNotificationsConfig): Noti
           origin.correlation_id,
           text(notification.record?.type, "record type"),
           text(notification.record?.id, "record id"),
-          JSON.stringify(parsed.data ?? null),
+          storedJson(parsed.data ?? null),
           text(notification.idempotency_key, "idempotency_key"),
           stagedAt,
           notificationExpiresAt(notification.kind, stagedAt),

@@ -1,0 +1,13 @@
+{
+  "steps": [
+    {
+      "when": "an app whose database adapter copies only `rows` out of a `pg` result",
+      "do": "Return the result's `command` beside `rows` from the held connection's `query`, so a commit PostgreSQL turned into a rollback is refused. An adapter that returns the `pg` result whole already does, and one that leaves `command` out behaves as before."
+    }
+  ],
+  "fixtures": [
+    {
+      "what": "createPgDomainHandles, beginTransaction and inTransaction throw at commit when a statement failed, the code caught the failure, and PostgreSQL rolled the transaction back. Run a statement that may fail in its own savepoint, or let the failure end the unit."
+    }
+  ]
+}

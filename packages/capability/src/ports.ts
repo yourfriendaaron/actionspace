@@ -266,8 +266,9 @@ export interface EffectsPort {
    */
   keep?(args: { effect: ExternalEffect; capability: string; correlation_id: string; at: Date; reconcile_until: Date }): Promise<boolean>;
   /**
-   * `CONN-19`. Claims up to `limit` kept intents whose next ask has come,
-   * oldest first, and moves their next ask `retry_seconds` on.
+   * `CONN-19`. Claims up to `limit` kept intents whose next ask has come, in
+   * turns by the actor each was staged for (`ARCH-22k`) and oldest first
+   * within each, and moves their next ask `retry_seconds` on.
    */
   dueReconcile?(args: { now: Date; limit: number; retry_seconds: number }): Promise<readonly KeptIntent[]>;
   /**

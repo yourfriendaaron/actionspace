@@ -1,0 +1,13 @@
+{
+  "traps": [
+    {
+      "what": "createWebhookRoute answers 500, not 400, when record refuses a delivery only for now: the capability is frozen (423 locked) or its idempotency key is held by a running request (409 idempotency_in_flight). The vendor sends the delivery again, and it is recorded once. Every other 4xx refusal still answers 400, and a rate limit 429. webhook_failed carries the status answered."
+    }
+  ],
+  "fixtures": [
+    {
+      "what": "A test that pins 400 from the webhook route while record_inbound_delivery is frozen now sees 500.",
+      "grep": "createWebhookRoute"
+    }
+  ]
+}

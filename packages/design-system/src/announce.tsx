@@ -8,7 +8,9 @@
  * - `AnnouncerProvider` renders its children and one visually hidden
  *   `role="status"` region. Announcing writes the region's text directly, so
  *   it renders nothing; the same message twice is cleared first, so it is
- *   read again.
+ *   read again. Messages given close together are said one after another, in
+ *   order, each left in the region for `ANNOUNCE_HOLD_MS`; one already waiting
+ *   is not queued twice.
  * - `Toast` is Carbon's `ToastNotification` with `aria-live="off"`: what it
  *   says is announced once through the provider when it appears. It slides
  *   up over Carbon's `$duration-moderate-02` on the entrance curve and, when
@@ -44,6 +46,15 @@ import { DesignSystemRefusal, oneOf, refuseEscapeHatches } from "./refusals.js";
 /** How long the region stays empty before a message, so a repeated one is read again. */
 export const ANNOUNCE_CLEAR_MS = 50;
 
+/**
+ * How long a message stays in the region before the next one waiting replaces
+ * it. Changed sooner, a polite region is read as its last message alone (NVDA
+ * merges a burst, VoiceOver reads the live DOM); 350 to 500 ms is the pause
+ * advised between updates (Sara Soueidan, "Accessible notifications with ARIA
+ * Live Regions (Part 2)"), its longer end taken for a slow machine.
+ */
+export const ANNOUNCE_HOLD_MS = 500;
+
 type Announce = (message: string) => void;
 
 const AnnouncerContext = createContext<Announce | undefined>(undefined);
@@ -55,23 +66,33 @@ export interface AnnouncerProviderProps {
 export function AnnouncerProvider(props: AnnouncerProviderProps): ReactNode {
   refuseEscapeHatches("AnnouncerProvider", props);
   const region = useRef<HTMLDivElement | null>(null);
+  // Said in turn; the timer runs while the region is being cleared for the first or holds the one before it.
+  const waiting = useRef<string[]>([]);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
   const announce = useCallback<Announce>((message) => {
-    const node = region.current;
     const text = message.trim();
-    if (node === null || text === "") return;
-    if (timer.current !== undefined) clearTimeout(timer.current);
-    (node as unknown as { textContent: string }).textContent = "";
-    timer.current = setTimeout(() => {
+    if (region.current === null || text === "" || waiting.current.includes(text)) return;
+    waiting.current.push(text);
+    if (timer.current === undefined) sayNext();
+
+    function sayNext(): void {
       timer.current = undefined;
-      (node as unknown as { textContent: string }).textContent = text;
-    }, ANNOUNCE_CLEAR_MS);
+      const node = region.current as { textContent: string } | null;
+      if (node === null || waiting.current.length === 0) return;
+      node.textContent = "";
+      timer.current = setTimeout(() => {
+        node.textContent = waiting.current.shift() ?? "";
+        timer.current = setTimeout(sayNext, ANNOUNCE_HOLD_MS);
+      }, ANNOUNCE_CLEAR_MS);
+    }
   }, []);
 
   useEffect(
     () => () => {
       if (timer.current !== undefined) clearTimeout(timer.current);
+      timer.current = undefined;
+      waiting.current = [];
     },
     [],
   );
@@ -259,9 +280,14 @@ export function Toast(props: ToastProps): ReactNode {
   // never pauses. It stops while the pointer is over the toast or focus is in
   // it, so its action can be reached (WCAG 2.2.1), and runs on from the time
   // it had left. A running or refused action holds it until the person acts or closes it.
-  const holdHandlers = useHeldTimeout(timeout, closing || busy || refusal !== null ? null : "open", () => {
-    setSelfClosed(true);
-  });
+  const holdHandlers = useHeldTimeout(
+    timeout,
+    closing || busy || refusal !== null ? null : "open",
+    () => {
+      setSelfClosed(true);
+    },
+    closing,
+  );
 
   // The app hears the close once the exit has played and the toast is gone.
   useEffect(() => {

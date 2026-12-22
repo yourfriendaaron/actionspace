@@ -13,9 +13,9 @@
  */
 import { useEffect, useMemo } from "react";
 import * as rruleModule from "rrule";
-import { addCalendarDays, startOfTeamDay } from "../../app/team-zone.js";
-import { formatInZone } from "../../zone.js";
+import { addCalendarDays, instantOf, offsetAt, startOfTeamDay } from "../../app/team-zone.js";
 import { isAllDay, type CalendarEvent, type CalendarRange, type CalendarRepeat, type CalendarTime } from "../days.js";
+import { reportOnce } from "../report.js";
 import type { CalendarFeature } from "./types.js";
 
 // rrule 2.8.1 has no exports field, so Node loads its CommonJS build, whose namespace holds the library under `default`.
@@ -27,35 +27,9 @@ const DAY_MS = 86_400_000;
 /** More than any zone's clock has ever moved at once (two hours, Antarctica/Troll): the most a wall time and its instant drift apart across a change. */
 const MOST_CLOCK_CHANGE_MS = 3 * 3_600_000;
 
-/** How far `timeZone`'s clock is ahead of UTC at `instant`, in milliseconds. */
-function offsetAt(instant: number, timeZone: string): number {
-  const shown = formatInZone(new Date(instant), {
-    timeZone,
-    locale: "en-CA",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-    second: "2-digit",
-    hourCycle: "h23",
-  });
-  const [year = 0, month = 1, day = 1, hour = 0, minute = 0, second = 0] = (shown.match(/\d+/g) ?? []).map(Number);
-  return Date.UTC(year, month - 1, day, hour, minute, second) - instant;
-}
-
 /** The team zone's wall clock at `instant`, written as the UTC instant that shows it. */
 function wallOf(instant: number, timeZone: string): number {
   return instant + offsetAt(instant, timeZone);
-}
-
-/** The instant the team zone's clock shows `wall`: the earlier of two, or past a skipped hour at the offset before it. */
-function instantOf(wall: number, timeZone: string): number {
-  // A zone changes its clock at most once in the two days around a wall time.
-  const before = offsetAt(wall - DAY_MS, timeZone);
-  const after = offsetAt(wall + DAY_MS, timeZone);
-  const shown = [wall - before, wall - after].filter((instant) => wallOf(instant, timeZone) === wall);
-  return shown.length > 0 ? Math.min(...shown) : wall - before;
 }
 
 /** `instant` as the team zone writes it: `2026-11-02T09:00:00-05:00`. */
@@ -200,9 +174,6 @@ function occurrencesOf(series: CalendarEvent & { repeat: CalendarRepeat }, range
   return { drawn, read: expansion !== null && ran };
 }
 
-/** Each series and rule already reported, so one bad rule reaches `reportError` once on the page. */
-const reported = new Set<string>();
-
 const Recurrence: CalendarFeature = ({ context, frame, next }) => {
   const { timeZone } = context;
   const { start, end } = context.range;
@@ -225,12 +196,9 @@ const Recurrence: CalendarFeature = ({ context, frame, next }) => {
   useEffect(() => {
     for (const event of expanded.unread) {
       const rule = event.repeat?.rule ?? "";
-      const key = `${event.id}\u0000${rule}`;
-      if (reported.has(key)) continue;
-      reported.add(key);
-      // Reported as the page reports an uncaught error, so the app's own error reporting hears of it.
-      (globalThis as { reportError?: (error: unknown) => void }).reportError?.(
-        new Error(`Calendar: the repeat rule "${rule}" of event "${event.id}" does not read; only its first occurrence is drawn.`),
+      reportOnce(
+        `${event.id}\u0000${rule}`,
+        `Calendar: the repeat rule "${rule}" of event "${event.id}" does not read; only its first occurrence is drawn.`,
       );
     }
   }, [expanded.unread]);

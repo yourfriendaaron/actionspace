@@ -452,8 +452,11 @@ export function memoryMandateStore(agents: MemoryAgentStore): MemoryMandateStore
         )
         .slice(0, limit),
     markDigestPosted: async (id, at) =>
-      move(id, (row) => row.digestPostedAt === undefined || row.digestPostedAt.getTime() < at.getTime(), () => ({ digestPostedAt: at })) !==
-      undefined,
+      move(
+        id,
+        (row) => row.state === "active" && (row.digestPostedAt === undefined || row.digestPostedAt.getTime() < at.getTime()),
+        () => ({ digestPostedAt: at }),
+      ) !== undefined,
   };
 }
 

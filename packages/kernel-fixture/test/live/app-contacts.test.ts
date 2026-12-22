@@ -5,7 +5,9 @@
  * an `unmatched_inbound` row and reaches the coordinator's inbox with no
  * reply (`CNT-08`); a tampered one records nothing; a person's contact
  * message to a recorded, consenting contact leaves through the scripted
- * channel provider once, after commit (`CNT-06`).
+ * channel provider once, after commit (`CNT-06`). Its invoice writes run on
+ * the same database: a repeated create is one invoice (`CAP-23`), and an audit
+ * mark names an invoice that exists.
  */
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -113,5 +115,40 @@ describe("the fixture app's contacts domain on PostgreSQL", () => {
     ]);
     const { rows } = await db.raw("SELECT status FROM contacts.contact_messages WHERE id = $1", [staged.contact_message_id]);
     expect(rows).toEqual([{ status: "sent" }]);
+  });
+});
+
+describe("the fixture app's invoice writes on PostgreSQL", () => {
+  const writer = () =>
+    buildAuthzContext({
+      principal: { sub: "usr_fixture_writer", type: "user" },
+      acting_for: { sub: "usr_fixture_writer", type: "user" },
+      roles: [],
+      scopes: ["invoices:write"],
+      claims: "fresh",
+      token: { jti: "tok_fixture_writer", iss: "https://kernel.fixture.test", aud: "invoices", exp: 4102444800 },
+    });
+  const write = (name: string, input: unknown, request_id: string, key?: string) => {
+    const { registry, invoke } = server.current.runtime;
+    return invoke(registry.get(name)!, input, writer(), {
+      correlation_id: "cor_fixture_invoices",
+      request_id,
+      surface: "rest",
+      ...(key === undefined ? {} : { idempotency_key: key }),
+    });
+  };
+  const PURCHASE = { purchase_order_id: "PO-TWICE", amount_minor: 1250, currency: "USD" };
+
+  it("writes one invoice for a create sent twice under one key", async () => {
+    const first = await write("create_invoice", PURCHASE, "req_invoice_1", "create-1");
+    expect(await write("create_invoice", PURCHASE, "req_invoice_2", "create-1")).toEqual(first);
+    expect((await db.raw("SELECT amount_minor FROM billing.invoices WHERE purchase_order_id = 'PO-TWICE'")).rows).toHaveLength(1);
+  });
+
+  it("refuses an audit mark on an invoice that does not exist, and writes none", async () => {
+    await expect(write("record_invoice_audit", { invoice_id: "inv_missing", note: "seen" }, "req_audit_1")).rejects.toMatchObject({ code: "not_found" });
+    expect((await db.raw("SELECT count(*)::int AS n FROM billing.invoice_audit")).rows).toEqual([{ n: 0 }]);
+    const { id } = (await write("create_invoice", { ...PURCHASE, purchase_order_id: "PO-MARKED" }, "req_audit_2", "create-2")) as { id: string };
+    await expect(write("record_invoice_audit", { invoice_id: id, note: "seen" }, "req_audit_3")).resolves.toMatchObject({ invoice_id: id, note: "seen" });
   });
 });

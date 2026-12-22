@@ -13,8 +13,10 @@
  *   reconciliation drain (`CONN-19`);
  * - on hold, once `inbox_after_seconds` has passed since `held_at`, posts one
  *   `held_effect` inbox item to the requester, and marks it posted;
+ * - an effect that will not be sent after all reaches a requester who was
+ *   told it was held as one more item, under a ref of its own;
  * - on hold because the envelope ended (revoked, expired, taken over), once
- *   the requester has the inbox item, resolves it `abandoned` and records the
+ *   the requester has the inbox item that says so, resolves it `abandoned` and records the
  *   intent `failed`: an ended envelope never becomes active again, and the
  *   effect never left;
  * - on pass with no intent row of its own capability through a port that
@@ -45,8 +47,8 @@
  * store's statements commit on their own, outside it (`DATA-14`).
  */
 import type { AgentLedger, EnvelopeIntrospection, EnvelopePort, HeldEffect, HeldEffectStore, InboxPort } from "./agent-ports.js";
-import { introspectForDispatch, runPreDispatch } from "./dispatch.js";
-import type { PreDispatchCheck } from "./dispatch.js";
+import { askStore, introspectForDispatch, runPreDispatch } from "./dispatch.js";
+import type { PreDispatchCheck, StoreAnswer } from "./dispatch.js";
 import { policiesOf } from "./agent-admission.js";
 import type { AdmissionRegistry } from "./agent-admission.js";
 import type { HoldVerdict } from "./dispatch.js";
@@ -55,6 +57,7 @@ import type { EffectContext, EffectOutcome, EffectResult, ExternalEffect, Report
 import { isReportedAmount } from "./invocation-context.js";
 import type { BudgetLedger, EffectIntent, EffectsPort, Logger, SpendOwner } from "./ports.js";
 import { effectPayloadCopy } from "./effect-response.js";
+import { storeErrorLogFields } from "./redact.js";
 
 /**
  * `ARCH-22d`. The drain's timing and limits, the named constants the inbox
@@ -150,26 +153,24 @@ export interface HeldEffectDrainReport {
 }
 
 /** `DATA-14`, `CAP-18`: a write after the work happened answers whether it held; the caller logs a failure, never throws. */
-async function settled(work: () => Promise<unknown>): Promise<boolean> {
-  try {
+async function settled(work: () => Promise<unknown>): Promise<StoreAnswer> {
+  return askStore(async () => {
     await work();
     return true;
-  } catch {
-    return false;
-  }
+  });
 }
 
 /**
  * `CAP-35`: the intent row, `undefined` when the port reads none or holds no
- * row, and `"unreadable"` when the read fails: that send waits for the next
+ * row, and `unreadable`, with the error's log fields, when the read fails: that send waits for the next
  * run, so it never goes without the payload the handler staged.
  */
-async function settledRead(effects: EffectsPort, effect: ExternalEffect): Promise<EffectIntent | undefined | "unreadable"> {
+async function settledRead(effects: EffectsPort, effect: ExternalEffect): Promise<EffectIntent | undefined | { readonly unreadable: StoreAnswer["error_fields"] }> {
   if (effects.read === undefined) return undefined;
   try {
     return await effects.read({ ...effect });
-  } catch {
-    return "unreadable";
+  } catch (err) {
+    return { unreadable: storeErrorLogFields(err) };
   }
 }
 
@@ -185,6 +186,32 @@ const REASON_TEXT: Record<HoldVerdict["reason"], string> = {
 function renderHeld(held: HeldEffect, verdict: HoldVerdict): string {
   const tail = verdict.reason === "envelope_inactive" ? "" : " It is sent once the check passes.";
   return `An effect of ${held.capability} through ${held.effect.provider} is held: ${REASON_TEXT[verdict.reason]}.${tail}`;
+}
+
+/**
+ * The ref of the one item that says a held effect will not be sent, whatever
+ * ended it: the inbox is idempotent on (app, kind, ref_id), so under the held
+ * notice's ref it would be dropped, and under this one it posts once.
+ */
+const endedRef = (held: HeldEffect): string => `${held.held_id}:refused`;
+
+const ENDED_TEXT = {
+  failed: "could not be sent",
+  intent_missing: "is no longer on record",
+} as const;
+
+/** The item for a requester the held notice told to expect the send. */
+export function endedNotice(held: HeldEffect, why: keyof typeof ENDED_TEXT, deadline: Date): Parameters<InboxPort["post"]>[0] {
+  return {
+    kind: "held_effect",
+    app: held.app,
+    ref_id: endedRef(held),
+    rendered: `An effect of ${held.capability} through ${held.effect.provider} that was held ${ENDED_TEXT[why]}. It will not be sent.`,
+    recipient_sub: held.requester_sub,
+    agent_sub: held.agent_sub,
+    deadline,
+    correlation_id: held.correlation_id,
+  };
 }
 
 /** The owner bucket step 7b records under (`CAP-17`, `limiterBucket`). */
@@ -225,20 +252,21 @@ export function createHeldEffectDrain(deps: HeldEffectDrainDeps): (args: { corre
     let inboxPosted = 0;
     let deferred = 0;
 
-    const storeFailed = (held: HeldEffect, step: string): void => {
-      logger.internal("held_effect_store_failed", { correlation_id, held_id: held.held_id, step });
+    const storeFailed = (held: HeldEffect, step: string, error_fields: StoreAnswer["error_fields"]): void => {
+      logger.internal("held_effect_store_failed", { correlation_id, held_id: held.held_id, step, ...error_fields });
     };
 
     const record = async (held: HeldEffect, outcome: EffectOutcome, result?: EffectResult): Promise<void> => {
       const effect: ExternalEffect = { ...held.effect };
       const recorded = await settled(() => deps.effects.record({ effect, outcome, ...(result === undefined ? {} : { result }) }));
-      if (!recorded) {
+      if (!recorded.done) {
         // `DATA-14`: the call already happened, so a failed record is left for reconciliation.
         logger.internal("effect_outcome_record_failed", {
           capability: held.capability,
           correlation_id,
           provider: held.effect.provider,
           outcome,
+          ...recorded.error_fields,
         });
       }
     };
@@ -246,8 +274,8 @@ export function createHeldEffectDrain(deps: HeldEffectDrainDeps): (args: { corre
     const resolve = async (held: HeldEffect, outcome: "sent" | "failed" | "indeterminate" | "abandoned"): Promise<void> => {
       try {
         await deps.store.resolve({ held_id: held.held_id, outcome, at: deps.now() });
-      } catch {
-        storeFailed(held, "resolve");
+      } catch (err) {
+        storeFailed(held, "resolve", storeErrorLogFields(err));
       }
       logger.internal("held_effect_resolved", {
         capability: held.capability,
@@ -262,8 +290,8 @@ export function createHeldEffectDrain(deps: HeldEffectDrainDeps): (args: { corre
       const spends: ReportedSpend[] = [];
       // `CAP-35`: the payload and the actor are the intent row's; the held row keeps identifiers alone.
       const intent = await settledRead(deps.effects, held.effect);
-      if (intent === "unreadable") {
-        storeFailed(held, "read_intent");
+      if (intent !== undefined && "unreadable" in intent) {
+        storeFailed(held, "read_intent", intent.unreadable);
         stillHeld += 1;
         return;
       }
@@ -273,7 +301,7 @@ export function createHeldEffectDrain(deps: HeldEffectDrainDeps): (args: { corre
         // Every held effect is staged before it is held, so a missing row was erased or pruned (`DATA-20`): it is never sent bare.
         // A row another capability staged under the same key is another claim's content, never sent as this one's (`CAP-35`).
         logger.internal("held_effect_intent_missing", { correlation_id, held_id: held.held_id, provider: held.effect.provider });
-        if (!(await released(held))) {
+        if (!(await tellEnded(held, "intent_missing")) || !(await released(held))) {
           stillHeld += 1;
           return;
         }
@@ -311,7 +339,7 @@ export function createHeldEffectDrain(deps: HeldEffectDrainDeps): (args: { corre
           const recorded = await settled(() =>
             deps.budget.record({ capability: held.capability, principalSub: held.agent_sub, bucket: bucketOf(held), spend, ...ownerOf(held) }),
           );
-          if (!recorded) {
+          if (!recorded.done) {
             logger.internal("effect_spend_record_failed", {
               capability: held.capability,
               correlation_id,
@@ -331,19 +359,34 @@ export function createHeldEffectDrain(deps: HeldEffectDrainDeps): (args: { corre
       } else {
         // An indeterminate send that could not be kept is resolved, never sent again: its intent row is the reconciliation queue (`DATA-14`).
         await resolve(held, outcome === "sent" ? "sent" : outcome === "indeterminate" ? "indeterminate" : "failed");
+        // The refused send is never repeated for the notice's sake: one that cannot be posted is logged.
+        if (outcome === "failed") await tellEnded(held, "failed");
       }
       if (outcome === "sent") sent += 1;
       else if (outcome === "indeterminate") indeterminate += 1;
       else failed += 1;
     };
 
-    /** `CAP-30g`: a terminal refusal reaches the requester's inbox at once, under its own ref: the inbox is idempotent on (app, kind, ref_id), so the held notice's ref would drop it. */
+    /** Tells a requester the held notice reached that the effect ended unsent; false when the item could not be posted. */
+    const tellEnded = async (held: HeldEffect, why: "failed" | "intent_missing"): Promise<boolean> => {
+      if (held.inbox_posted_at === undefined) return true;
+      try {
+        await deps.inbox.post(endedNotice(held, why, new Date(deps.now().getTime() + settings.inbox_deadline_seconds * 1000)));
+      } catch {
+        logger.internal("held_effect_inbox_failed", { correlation_id, held_id: held.held_id, reason: why });
+        return false;
+      }
+      inboxPosted += 1;
+      return true;
+    };
+
+    /** `CAP-30g`: a terminal refusal reaches the requester's inbox at once, under its own ref. */
     const postRefused = async (held: HeldEffect, introspection: EnvelopeIntrospection | undefined, now: Date): Promise<boolean> => {
       try {
         await deps.inbox.post({
           kind: "held_effect",
           app: held.app,
-          ref_id: `${held.held_id}:refused`,
+          ref_id: endedRef(held),
           rendered: `An effect of ${held.capability} through ${held.effect.provider} was refused before it was sent: what it pays no longer matches what was signed or recorded. It will not be sent.`,
           recipient_sub: held.requester_sub,
           agent_sub: held.agent_sub,
@@ -362,14 +405,15 @@ export function createHeldEffectDrain(deps: HeldEffectDrainDeps): (args: { corre
       return true;
     };
 
-    /** True once the requester has the item, now or before. */
+    /** True once the requester has the item `verdict` calls for, now or before: an ended envelope's is its own, whatever the held notice said. */
     const postInbox = async (
       held: HeldEffect,
       verdict: HoldVerdict,
       introspection: EnvelopeIntrospection | undefined,
       now: Date,
     ): Promise<boolean> => {
-      if (held.inbox_posted_at !== undefined) return true;
+      const ended = verdict.reason === "envelope_inactive";
+      if (held.inbox_posted_at !== undefined && !ended) return true;
       if (now.getTime() - held.held_at.getTime() < settings.inbox_after_seconds * 1000) return false;
       // An ended envelope's expiry is no deadline: the item stays a day.
       const exp = introspection?.active === true ? introspection.exp * 1000 : 0;
@@ -378,7 +422,7 @@ export function createHeldEffectDrain(deps: HeldEffectDrainDeps): (args: { corre
         await deps.inbox.post({
           kind: "held_effect",
           app: held.app,
-          ref_id: held.held_id,
+          ref_id: ended ? endedRef(held) : held.held_id,
           rendered: renderHeld(held, verdict),
           recipient_sub: held.requester_sub,
           // The kernel falls back to this agent's sponsor when the requester is gone.
@@ -397,9 +441,9 @@ export function createHeldEffectDrain(deps: HeldEffectDrainDeps): (args: { corre
       inboxPosted += 1;
       try {
         await deps.store.markInboxPosted({ held_id: held.held_id, at: now });
-      } catch {
+      } catch (err) {
         // The post is idempotent on (app, kind, ref_id): the next run posts it again harmlessly.
-        storeFailed(held, "mark_inbox_posted");
+        storeFailed(held, "mark_inbox_posted", storeErrorLogFields(err));
       }
       return true;
     };
@@ -409,12 +453,12 @@ export function createHeldEffectDrain(deps: HeldEffectDrainDeps): (args: { corre
      * without leaving. False leaves the row unresolved, for the next run.
      */
     const released = async (held: HeldEffect): Promise<boolean> => {
-      if (held.reservation_id === undefined) return true;
-      if (deps.ledger === undefined || !(await settled(() => deps.ledger!.release({ reservation_id: held.reservation_id!, correlation_id: held.correlation_id })))) {
-        storeFailed(held, "release");
-        return false;
-      }
-      return true;
+      const { ledger } = deps;
+      const { reservation_id } = held;
+      if (reservation_id === undefined) return true;
+      const answer: StoreAnswer = ledger === undefined ? { done: false } : await settled(() => ledger.release({ reservation_id, correlation_id: held.correlation_id }));
+      if (!answer.done) storeFailed(held, "release", answer.error_fields);
+      return answer.done;
     };
 
     for (const held of claimed) {

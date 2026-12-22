@@ -4,7 +4,7 @@
  * changes; and the zone-free moves along the calendar.
  */
 import { describe, expect, it } from "vitest";
-import { addCalendarDays, mondayOf, startOfTeamDay, teamDate } from "../src/app/team-zone.js";
+import { addCalendarDays, instantOf, mondayOf, startOfTeamDay, teamDate } from "../src/app/team-zone.js";
 
 const NEW_YORK = "America/New_York";
 
@@ -38,6 +38,25 @@ describe("the team's zone", () => {
   it("reads the zone it is given, so two teams' days differ", () => {
     expect(startOfTeamDay("2026-07-15", "Europe/London").toISOString()).toBe("2026-07-14T23:00:00.000Z");
     expect(startOfTeamDay("2026-07-15", "Asia/Tokyo").toISOString()).toBe("2026-07-14T15:00:00.000Z");
+  });
+});
+
+describe("a wall time in the team's zone", () => {
+  // Catches a skipped time read before the change, a repeated one read as its second pass, or a change taken to be an hour long.
+  it.each([
+    // [zone, the wall time, its instant, why]
+    [NEW_YORK, "2026-03-08T01:45:00Z", "2026-03-08T06:45:00.000Z", "just before the skipped hour"],
+    [NEW_YORK, "2026-03-08T02:30:00Z", "2026-03-08T07:30:00.000Z", "skipped: 3:30 after the change"],
+    [NEW_YORK, "2026-11-01T01:30:00Z", "2026-11-01T05:30:00.000Z", "repeated: the first pass"],
+    ["Europe/Berlin", "2026-03-29T02:30:00Z", "2026-03-29T01:30:00.000Z", "skipped: 3:30 after the change"],
+    ["Europe/Berlin", "2026-10-25T02:00:00Z", "2026-10-25T00:00:00.000Z", "repeated: the first pass"],
+    ["Europe/Berlin", "2026-10-25T03:00:00Z", "2026-10-25T02:00:00.000Z", "just after the repeated hour"],
+    ["Australia/Lord_Howe", "2026-10-04T02:15:00Z", "2026-10-03T15:45:00.000Z", "in the skipped half hour: 2:45 after the change"],
+    ["Australia/Lord_Howe", "2026-04-05T01:45:00Z", "2026-04-04T14:45:00.000Z", "in the repeated half hour: the first pass"],
+    ["America/Santiago", "2026-09-06T00:30:00Z", "2026-09-06T04:30:00.000Z", "skipped from midnight: 1:30 after the change"],
+    ["America/Santiago", "2026-04-04T23:30:00Z", "2026-04-05T02:30:00.000Z", "repeated up to midnight: the first pass"],
+  ])("reads %s %s as %s, %s", (zone, wall, instant) => {
+    expect(new Date(instantOf(Date.parse(wall), zone)).toISOString()).toBe(instant);
   });
 });
 

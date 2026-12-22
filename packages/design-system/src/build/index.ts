@@ -32,7 +32,8 @@
  *
  * The build is written beside `outDir` and replaces it only once it is
  * whole, so a failed build leaves the last one serving. `outDir` may not be
- * the app's directory or hold it, since replacing it would delete the app.
+ * the app's directory or hold it, nor hold a file the build read (the entry,
+ * what it imports, each stylesheet), since replacing it would delete them.
  *
  * Every package resolves from the app's directory, as Node resolves it for a
  * file there. `esbuild` is an optional peer of this package, loaded only
@@ -44,7 +45,7 @@
  * ```
  */
 import { createHash, randomUUID } from "node:crypto";
-import { copyFileSync, existsSync, mkdirSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readdirSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -59,7 +60,7 @@ export interface BuildAppUiOptions {
   entry?: string;
   /** The app's own stylesheet, relative to `appDir`, last in the cascade; `ui/styles.scss` by default. */
   stylesheet?: string;
-  /** Where the build goes, replaced whole once it succeeds; `dist/ui/` under `appDir` by default. Never `appDir` or a directory holding it. */
+  /** Where the build goes, replaced whole once it succeeds; `dist/ui/` under `appDir` by default. Never `appDir`, a directory holding it or one the build reads from. */
   outDir?: URL;
   /** Whether `app.<hash>.css` carries `charts.scss`, the styles a `MetricChart` reads; `true` by default. */
   charts?: boolean;
@@ -231,6 +232,33 @@ function holds(dir: string, path: string): boolean {
   }
 }
 
+/**
+ * The first of `files` that emptying `dir` would remove, judged by file
+ * identity as `holds` is: one under `dir`, or one reached through a link that
+ * is, since esbuild reports a linked module by its target.
+ */
+function removedWith(dir: string, files: readonly string[]): string | undefined {
+  if (!existsSync(dir)) return undefined;
+  const links = readdirSync(dir, { recursive: true, withFileTypes: true }).filter((entry) => entry.isSymbolicLink());
+  const roots = [dir, ...links.map((entry) => join(entry.parentPath, entry.name))];
+  const identity = (path: string): string | undefined => {
+    const seen = statSync(path, { throwIfNoEntry: false });
+    return seen === undefined ? undefined : `${String(seen.dev)}:${String(seen.ino)}`;
+  };
+  const removed = new Set(roots.map(identity).filter((id) => id !== undefined));
+  const known = new Map<string, boolean>();
+  const under = (path: string): boolean => {
+    const answer = known.get(path);
+    if (answer !== undefined) return answer;
+    const id = identity(path);
+    const up = dirname(path);
+    const found = (id !== undefined && removed.has(id)) || (up !== path && under(up));
+    known.set(path, found);
+    return found;
+  };
+  return files.find((file) => under(resolve(file)));
+}
+
 export async function buildAppUi(options: BuildAppUiOptions): Promise<void> {
   const appDir = asDirectory(options.appDir);
   const app = fileURLToPath(appDir);
@@ -254,8 +282,10 @@ export async function buildAppUi(options: BuildAppUiOptions): Promise<void> {
     holderOf(packageDir(require, "@carbon/styles"), "@carbon/styles"),
     holderOf(packageDir(require, "@carbon/react"), "@carbon/react"),
   ];
-  const compileStylesheet = (entry: string): string =>
-    compile(entry, {
+  /** Every file the build read, by the path its tool reports. */
+  const read: string[] = [];
+  const compileStylesheet = (entry: string): string => {
+    const { css, loadedUrls } = compile(entry, {
       style: "compressed",
       // No byte-order mark or @charset: the stylesheets are joined into one UTF-8 file, where a mark mid-file breaks the rule after it.
       charset: false,
@@ -264,13 +294,18 @@ export async function buildAppUi(options: BuildAppUiOptions): Promise<void> {
       silenceDeprecations: ["import"],
       importers: [packageStylesImporter],
       loadPaths,
-    }).css;
+    });
+    read.push(...loadedUrls.filter((url) => url.protocol === "file:").map((url) => fileURLToPath(url)));
+    return css;
+  };
 
   // Built beside outDir, a sibling so the swap is a rename on one file system.
   // The old build moves aside before the new one moves in, so a failed swap leaves one of them in place.
   const building = `${outDir}.building-${randomUUID()}`;
   try {
     await buildInto(building);
+    const lost = removedWith(outDir, read);
+    if (lost !== undefined) throw new Error(`buildAppUi replaces outDir whole, and the build reads ${lost} from it: ${outDir}`);
   } catch (error) {
     rmSync(building, { recursive: true, force: true });
     throw error;
@@ -303,6 +338,7 @@ export async function buildAppUi(options: BuildAppUiOptions): Promise<void> {
       plugins: [carbonIconsAsModules, splitModules],
       logLevel: "warning",
     })) as BuildResult;
+    read.push(...Object.keys(metafile.inputs).map((path) => resolve(app, path)));
     // Compressed on the thread pool while Sass compiles; awaited below, so a Sass failure leaves its rejection handled.
     const scriptFiles = Promise.all(scriptOutputs(outputFiles, metafile)).then((files) => files.flat());
     scriptFiles.catch(() => undefined);
@@ -333,7 +369,7 @@ const ENTRY_OUTPUT = "app.js";
 /** The parts of esbuild's answer this file reads, with `write: false` and `metafile: true`. */
 interface BuildResult {
   outputFiles: readonly { path: string; contents: Uint8Array }[];
-  metafile: { outputs: Record<string, { imports: readonly { path: string }[] }> };
+  metafile: { inputs: Record<string, unknown>; outputs: Record<string, { imports: readonly { path: string }[] }> };
 }
 
 /**

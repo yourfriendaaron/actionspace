@@ -21,7 +21,7 @@
 
 import { randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
-import { contactMessageKey, createContactEffects, recordContactMessageStaged } from "@yourfriendaaron/capability";
+import { contactMessageKey, createContactEffects, recordContactMessageStaged, wellFormedAuditText } from "@yourfriendaaron/capability";
 import type {
   ContactEffects,
   ContactEffectsConfig,
@@ -38,6 +38,7 @@ import type { ContactsMigrationOptions } from "./contacts.js";
 import { assertIdentifier, assertTableName } from "./identifier.js";
 import { pruneBatchSql, pruneInBatches } from "./prune.js";
 import type { PruneBatchOptions } from "./prune.js";
+import { storedJson } from "./stored-json.js";
 import { clockOf } from "./types.js";
 import type { Queryable } from "./types.js";
 import { asDate } from "./columns.js";
@@ -166,7 +167,7 @@ export function createPgContactMessageStore(config: PgContactMessageStoreConfig)
           message.kind.name,
           message.contact_id,
           message.kind.purpose,
-          JSON.stringify(parsed.data ?? null),
+          storedJson(parsed.data ?? null),
           message.payload_hash,
           origin.capability,
           origin.origin_sub,
@@ -179,7 +180,7 @@ export function createPgContactMessageStore(config: PgContactMessageStoreConfig)
           message.staged_at,
           expires,
           message.status,
-          message.preview ?? null,
+          message.preview === undefined ? null : wellFormedAuditText(message.preview),
         ],
       );
       const created = inserted.rows[0];

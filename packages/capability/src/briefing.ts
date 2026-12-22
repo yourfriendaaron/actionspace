@@ -3,8 +3,9 @@
  * The briefing capability: the app's model at both ends of a playbook run,
  * and nothing between.
  *
- * A run takes an inbound message. It parses what needs no model: the
- * sender's address gives an email and an email-domain key. A sender whose
+ * A run takes an inbound message. It parses what needs no model: the one
+ * address the sender line carries gives an email and an email-domain key, and
+ * a line that carries none or several gives neither. A sender whose
  * address resolves through the app's search, as the caller, to a record a
  * recorded-sender rule names needs no reading: the rule gives the briefing
  * type. Any other request costs one small-model call, which picks the
@@ -84,6 +85,7 @@ import type {
 import { defineBuilt } from "./registry.js";
 import type { Registry } from "./registry.js";
 import { EXTERNAL_ROW_ID_PATTERN } from "./search.js";
+import { senderAddress } from "./sender-address.js";
 
 /** The most model calls the fallback loop makes in one run. */
 export const BRIEFING_LOOP_MODEL_CALLS_MAX = 4;
@@ -187,6 +189,13 @@ export interface DraftToStage {
   briefing_type: string | null;
   /** The message the draft answers, as it arrived: ingested external text, and no recipient until the user confirms (`SEC-21c`). */
   reply_to: { sender: string; subject: string };
+  /**
+   * The one address `reply_to.sender` carries, as `KEY_KINDS.email` normalises
+   * it: what the briefing matched its records by, and what an erasure by
+   * address matches (`DATA-20`). Absent where the line carries none, or more
+   * than one.
+   */
+  reply_address?: string;
   /** Model output or a host's argument, stored as given: ingested external text wherever it is read back (`SEC-08`). */
   text: string;
   cites: string[];
@@ -294,9 +303,18 @@ export function defineDrafts(options: DefineDraftsOptions): { stage: StageDraftH
     output: stageOutput,
     handler: async (input, ctx) => {
       const staged_at = now();
+      const reply_address = senderAddress(input.reply_to.sender);
       const { draft_id } = await store.stage(
         { handle: ctx.db },
-        { owner_sub: ctx.acting_for.sub, briefing_type: input.briefing_type, reply_to: input.reply_to, text: input.text, cites: input.cites, staged_at },
+        {
+          owner_sub: ctx.acting_for.sub,
+          briefing_type: input.briefing_type,
+          reply_to: input.reply_to,
+          ...(reply_address === undefined ? {} : { reply_address }),
+          text: input.text,
+          cites: input.cites,
+          staged_at,
+        },
       );
       return { draft_id, staged_at: staged_at.toISOString() };
     },
@@ -445,7 +463,6 @@ export function writtenCitations(text: string): { keys: string[]; links: string[
   const links = [...text.matchAll(WRITTEN_LINK)].map((match) => proseEnd(match[0])).filter((link) => isDeepLink(link));
   return { keys: [...new Set(keys)], links: [...new Set(links)] };
 }
-const ADDRESS = /<([^<>\s]+@[^<>\s]+)>/;
 
 const MICRO_PER_MINOR = 1_000_000n;
 
@@ -610,8 +627,8 @@ export function defineBriefing(options: DefineBriefingOptions): BriefingCapabili
 
       // 1. Parse what needs no model.
       const { sender, subject, body } = request.message;
-      const address = (ADDRESS.exec(sender)?.[1] ?? sender).trim();
-      const keys = senderKinds.map((kind) => ({ key_kind: kind, value: address }));
+      const address = senderAddress(sender);
+      const keys = address === undefined ? [] : senderKinds.map((kind) => ({ key_kind: kind, value: address }));
       const whole = `From: ${sender}\nSubject: ${subject}\n\n${body}`;
       // Every tag the prompts and the staged draft carry: no ingested text forges a sibling's wrapper (`SEC-08a`).
       const vocabulary = [requestTag, draftTag, ...playbooks.externalTags()];
@@ -622,7 +639,7 @@ export function defineBriefing(options: DefineBriefingOptions): BriefingCapabili
       let names: string[] = [];
       let extraction: BriefingOutput["extraction"] = "made";
       let refusal: ExtractionRefusal | null = null;
-      const recorded = senderKinds.includes("email") ? await recordedSender(ctx, address) : undefined;
+      const recorded = address !== undefined && senderKinds.includes("email") ? await recordedSender(ctx, address) : undefined;
       if (recorded !== undefined) {
         briefingType = recorded;
         extraction = "skipped_recorded_sender";

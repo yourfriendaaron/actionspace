@@ -1,0 +1,8 @@
+{
+  "steps": [
+    {
+      "when": "an app whose tests read the announcer's region after advancing ANNOUNCE_CLEAR_MS",
+      "do": "A message given while an earlier one is still being said waits its turn: advance the fake timers until the region holds the text the test expects. A key held in Calendar says only where it stopped, once it comes up."
+    }
+  ]
+}

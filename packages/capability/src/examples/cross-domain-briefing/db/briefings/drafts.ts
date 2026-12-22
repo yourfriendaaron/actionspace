@@ -5,16 +5,8 @@
  * another user's draft is no draft to the caller; the table's row-level
  * security holds the same line behind this predicate (`DATA-21`).
  */
-import { KEY_KINDS } from "../../../../index.js";
 import type { DraftStore } from "../../../../index.js";
 import { sqlOf } from "../sql.js";
-
-const ADDRESS = /<([^<>\s]+@[^<>\s]+)>/;
-
-/** The address a sender line carries, as the `email` key kind normalises it. */
-function addressOf(sender: string): string | null {
-  return KEY_KINDS.email.normalise((ADDRESS.exec(sender)?.[1] ?? sender).trim()) ?? null;
-}
 
 export const draftStore: DraftStore = {
   async stage(tx, draft) {
@@ -28,7 +20,7 @@ export const draftStore: DraftStore = {
         draft.owner_sub,
         draft.briefing_type,
         draft.reply_to.sender,
-        addressOf(draft.reply_to.sender),
+        draft.reply_address ?? null,
         draft.reply_to.subject,
         draft.text,
         JSON.stringify(draft.cites),

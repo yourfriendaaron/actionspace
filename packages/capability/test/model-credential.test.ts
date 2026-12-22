@@ -72,6 +72,41 @@ describe("a model credential reader", () => {
     expect(vendor.seen).toEqual(["revoked-value"]);
   });
 
+  it("starts a refresh's own read past one already under way, shares it between refreshes, and keeps the newer value though the older read ends last", async () => {
+    const answers: ((value: string) => void)[] = [];
+    const reader = createModelCredentialReader({
+      name: "model-api-key",
+      store: { read: () => new Promise((resolve) => answers.push((value) => resolve({ value }))) },
+    });
+    const older = reader.get();
+    const refreshes = [reader.refresh(), reader.refresh()];
+    expect(answers).toHaveLength(2);
+    const joined = reader.get();
+    answers[1]!("rotated");
+    expect(await Promise.all([...refreshes, joined])).toEqual(["rotated", "rotated", "rotated"]);
+    answers[0]!("retired");
+    await older;
+    expect(await reader.get()).toBe("rotated");
+    expect(answers).toHaveLength(2);
+  });
+
+  it("does not cache a read a refresh overtook, though the refresh fails", async () => {
+    const answers: { resolve(value: string): void; reject(error: Error): void }[] = [];
+    const reader = createModelCredentialReader({
+      name: "model-api-key",
+      store: { read: () => new Promise((resolve, reject) => answers.push({ resolve: (value) => resolve({ value }), reject })) },
+    });
+    const older = reader.get();
+    const refresh = reader.refresh();
+    answers[1]?.reject(new Error("the store is down"));
+    answers[0]!.resolve("retired");
+    await older;
+    await expect(refresh).rejects.toThrow("the store is down");
+    const next = reader.get();
+    answers[2]!.resolve("rotated");
+    expect(await next).toBe("rotated");
+  });
+
   it("does not re-read the store for an error that is not a refusal", async () => {
     let reads = 0;
     const reader = createModelCredentialReader({

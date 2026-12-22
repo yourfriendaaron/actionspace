@@ -1,0 +1,8 @@
+{
+  "fixtures": [
+    {
+      "what": "Binding a fresh code to an existing display, suspending it and revoking it now burn every device code bound to it that no poll has redeemed: the code's next poll answers invalid_grant, where one bound earlier could still sign a second screen in, or sign in after a resume. resume_display also ends any refresh family still live from before the suspend. A test that suspends and resumes a display and then redeems the code bound before the suspend binds a fresh code by display_id instead.",
+      "grep": "resume_display|suspend_display|enroll_display"
+    }
+  ]
+}

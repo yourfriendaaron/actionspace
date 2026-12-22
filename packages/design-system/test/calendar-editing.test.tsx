@@ -347,6 +347,52 @@ describe("moving by keyboard", () => {
     expect(container().querySelector('[role="application"]')).toBeNull();
   });
 
+  // Catches a held arrow queueing a sentence per repeat, read long after the key came up, or saying nothing of where it stopped.
+  it("says where a held arrow stopped, once, as the key comes up", () => {
+    start({ onEventChange: vi.fn<Change>() });
+    act(() => {
+      frame().popupActions(STANDUP)[0]?.run(STANDUP);
+    });
+    const grip = container().querySelector('[role="application"]');
+    press("ArrowDown", grip);
+    for (let step = 0; step < 3; step += 1) {
+      act(() => {
+        grip?.dispatchEvent(new page.KeyboardEvent("keydown", { key: "ArrowDown", repeat: true, bubbles: true, cancelable: true }));
+      });
+    }
+    expect(vi.mocked(context().announce).mock.calls).toEqual([["Standup, Tuesday 9:15 AM to 9:30 AM"]]);
+    act(() => {
+      grip?.dispatchEvent(new page.KeyboardEvent("keyup", { key: "ArrowDown", bubbles: true }));
+    });
+    expect(vi.mocked(context().announce).mock.calls.slice(1)).toEqual([["Standup, Tuesday 10:00 AM to 10:15 AM"]]);
+  });
+
+  // Catches a step that goes back over a clock change, lands on the wrong pass of a repeated hour, or a day's move that loses the clock time.
+  it.each([
+    // [zone, day, the start, key, the start it sends]
+    ["America/New_York", "2026-03-08", "2026-03-08T01:45:00-05:00", "ArrowDown", "2026-03-08T03:00:00-04:00"],
+    ["America/New_York", "2026-03-08", "2026-03-08T03:00:00-04:00", "ArrowUp", "2026-03-08T01:45:00-05:00"],
+    ["America/New_York", "2026-11-01", "2026-11-01T01:30:00-05:00", "ArrowDown", "2026-11-01T01:45:00-05:00"],
+    ["Europe/Berlin", "2026-10-25", "2026-10-25T01:45:00+02:00", "ArrowDown", "2026-10-25T02:00:00+02:00"],
+    ["Europe/Berlin", "2026-10-25", "2026-10-25T02:45:00+02:00", "ArrowDown", "2026-10-25T02:00:00+01:00"],
+    ["Australia/Lord_Howe", "2026-10-04", "2026-10-04T01:45:00+10:30", "ArrowDown", "2026-10-04T02:30:00+11:00"],
+    ["America/Santiago", "2026-09-05", "2026-09-05T23:45:00-04:00", "ArrowDown", "2026-09-06T01:00:00-03:00"],
+    ["America/New_York", "2026-03-07", "2026-03-07T09:00:00-05:00", "ArrowRight", "2026-03-08T09:00:00-04:00"],
+    ["America/New_York", "2026-03-07", "2026-03-07T02:30:00-05:00", "ArrowRight", "2026-03-08T03:30:00-04:00"],
+  ])("steps in %s on %s from %s with %s to %s", (timeZone, day, from, key, to) => {
+    const onEventChange = vi.fn<Change>();
+    const event: CalendarEvent = { id: "e", title: "Relay", start: from, end: new Date(Date.parse(from) + 900_000).toISOString() };
+    start({ onEventChange }, [event], { timeZone, day, days: [day] });
+    act(() => {
+      frame().popupActions(event)[0]?.run(event);
+    });
+    const grip = container().querySelector('[role="application"]');
+    press(key, grip);
+    press("Enter", grip);
+    expect(onEventChange).toHaveBeenCalledWith(expect.objectContaining({ start: to, end: expect.anything() as unknown }));
+    expect(Date.parse(onEventChange.mock.calls[0]?.[0].end ?? "") - Date.parse(to)).toBe(900_000);
+  });
+
   // Catches Escape that leaves the previewed place drawn, or a move by week that steps a day.
   it("puts the event back on Escape, and steps by a week with up and down in the month", () => {
     const onEventChange = vi.fn<Change>();
@@ -631,10 +677,18 @@ describe("creating", () => {
   // Catches c bound without onCreate, or creating at a time other than the next hour today and the first working hour on another day.
   it("creates with c: the next hour today, else the first working hour", () => {
     const onCreate = vi.fn();
-    start({ onCreate }, [], { view: "month", day: "2026-11-18" });
+    start({ onCreate, now: new Date("2026-11-18T15:00:00Z") }, [], { view: "month", day: "2026-11-18" });
     frame().shortcuts.find((shortcut) => shortcut.key === "c")?.run();
     // Now is 10:00 in New York.
     expect(onCreate).toHaveBeenLastCalledWith({ start: "2026-11-18T11:00:00-05:00", end: "2026-11-18T12:00:00-05:00", allDay: false });
+    rendered?.unmount();
+
+    // With no `now`, the next hour is the clock's at the press, on a calendar drawn hours before.
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-11-18T20:10:00Z") });
+    start({ onCreate }, [], { view: "month", day: "2026-11-18" });
+    frame().shortcuts.find((shortcut) => shortcut.key === "c")?.run();
+    vi.useRealTimers();
+    expect(onCreate).toHaveBeenLastCalledWith({ start: "2026-11-18T16:00:00-05:00", end: "2026-11-18T17:00:00-05:00", allDay: false });
     rendered?.unmount();
 
     start({ onCreate }, [], { view: "week", day: "2026-11-20" });

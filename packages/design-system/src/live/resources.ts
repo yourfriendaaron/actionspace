@@ -31,7 +31,7 @@
  *   (the header's, or an app's own that calls `endSession` from `./live`).
  *   A session's end is told to every other tab of the origin
  *   (`BroadcastChannel`), which drops everything the same way and has its
- *   mounted keyed readers read again; a document whose sign-out was
+ *   mounted readers read again; a document whose sign-out was
  *   submitted tells them again as it leaves, once the server has ended the
  *   session, so a read they made in between is dropped too. A tab with no
  *   `BroadcastChannel` empties on its own change read's 401.
@@ -70,6 +70,9 @@ interface Load {
 
 type Listener = () => void;
 
+/** Told the session ended; `readAgain` when it ended in another tab, so this page stays and its screens read again. */
+type SessionEndListener = (readAgain: boolean) => void;
+
 /** The page's `BroadcastChannel`, as the cache uses it. */
 interface SessionChannel {
   postMessage(message: unknown): void;
@@ -89,7 +92,11 @@ const failedPrefetches = new Map<string, number>();
 let pageWatched: unknown;
 let channel: SessionChannel | undefined;
 /** Told when the session ends, here or in another tab: the live layer's own cache drops what it read under it. */
-const sessionEndListeners = new Set<Listener>();
+const sessionEndListeners = new Set<SessionEndListener>();
+/** Told when the session answers after all, or the page came back: a read that stopped at the session's end runs again. */
+const readAgainListeners = new Set<Listener>();
+/** Whether a mounted read may stand stopped since this document's session ended. */
+let stopped = false;
 /** This document's session ended: its leaving tells the other tabs again. */
 let endedHere = false;
 /** What a dropped load's reader waits on: it is told nothing. */
@@ -127,7 +134,7 @@ function startsWith(key: ResourceKey, prefix: ResourceKey): boolean {
 /**
  * Once per page window: drops everything when the document leaves, and
  * listens for another tab's session ending, on which it drops everything and
- * its mounted keyed readers read again.
+ * its mounted readers read again.
  */
 function watchPage(): void {
   const window = (globalThis as { window?: { addEventListener(type: string, listener: () => void): void } }).window;
@@ -140,31 +147,50 @@ function watchPage(): void {
     endedHere = false;
     channel?.postMessage("ended");
   });
+  // Back to a page the sign-out left: its stopped reads answer for whoever is signed in now.
+  window.addEventListener("pageshow", readStopped);
   const Channel = (globalThis as { BroadcastChannel?: new (name: string) => SessionChannel }).BroadcastChannel;
   if (Channel === undefined) return;
   channel = new Channel(SESSION_CHANNEL);
   channel.onmessage = () => {
     clearResources();
     invalidateResources(() => true);
-    tellSessionEnded();
+    tellSessionEnded(true);
   };
 }
 
-function tellSessionEnded(): void {
-  for (const listener of [...sessionEndListeners]) listener();
+function tellSessionEnded(readAgain: boolean): void {
+  stopped = !readAgain;
+  for (const listener of [...sessionEndListeners]) listener(readAgain);
 }
 
 /**
  * Tells `listener` each time the session ends, in this tab or another of the
  * origin (`endSession`, the other tab's notice); answers the unsubscribe.
  */
-export function onSessionEnd(listener: () => void): () => void {
+export function onSessionEnd(listener: SessionEndListener): () => void {
   watchPage();
-  const own: Listener = () => listener();
+  const own: SessionEndListener = (readAgain) => listener(readAgain);
   sessionEndListeners.add(own);
   return () => {
     sessionEndListeners.delete(own);
   };
+}
+
+/** Tells `listener` when a read stopped at the session's end may run again; answers the unsubscribe. */
+export function onReadAgain(listener: Listener): () => void {
+  const own: Listener = () => listener();
+  readAgainListeners.add(own);
+  return () => {
+    readAgainListeners.delete(own);
+  };
+}
+
+/** Runs the mounted reads that stopped when this document's session ended. */
+export function readStopped(): void {
+  if (!stopped) return;
+  stopped = false;
+  for (const listener of [...readAgainListeners]) listener();
 }
 
 /**
@@ -177,7 +203,7 @@ export function endSession(): void {
   clearResources();
   endedHere = true;
   channel?.postMessage("ended");
-  tellSessionEnded();
+  tellSessionEnded(false);
 }
 
 /** The answer kept for a key, and whether a mount may use it without reading; `undefined` when none or past its age. */

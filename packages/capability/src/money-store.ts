@@ -133,6 +133,9 @@ export type RefundRefusal = "not_found" | "disputed" | "exceeds_remainder" | "du
 export const MONEY_OUTCOME_KINDS = ["collection", "payout", "refund", "payment"] as const;
 export type MoneyOutcomeKind = (typeof MONEY_OUTCOME_KINDS)[number];
 
+/** How many movements without an outcome a claim takes for each collected payment it takes (`MoneyStore.dueOutcomes`). */
+const UNSETTLED_PER_PAYMENT_WATCH = 4;
+
 /**
  * `CONN-22d`, `DATA-14`. One movement the money outcome drain polls until its
  * outcome is final, written on the unit that records its row. A collection,
@@ -241,9 +244,13 @@ export interface MoneyStore {
    */
   markSent(tx: UnitHandle, args: { kind: Exclude<MoneyOutcomeKind, "payment">; row_id: string; vendor_ref?: string }): Promise<boolean>;
   /**
-   * `CONN-22d`. Claims up to `limit` open watches whose next poll has come,
-   * the longest unpolled first, and moves each one's next poll `poll_seconds`
-   * on, so overlapping runs never poll one twice.
+   * `CONN-22d`. Claims up to `limit` open watches whose next poll has come
+   * and moves each one's next poll `poll_seconds` on, so overlapping runs
+   * never poll one twice. Movements still without an outcome come first, and
+   * after every four of them one collected payment, watched for a later
+   * refund or dispute, so neither holds the other back; within each, in turns
+   * by `accountable_sub`, the longest unpolled first (`ARCH-22k`). Answers
+   * them in that order.
    */
   dueOutcomes(tx: UnitHandle, args: { now: Date; limit: number; poll_seconds: number }): Promise<readonly MoneyOutcomeWatch[]>;
   /** Records the overdue item's post, or ends the watch once its outcome is final. */
@@ -552,10 +559,26 @@ export function createMemoryMoneyStore(options: { readonly logger: Logger }): Me
       return true;
     },
     async dueOutcomes(tx, { now, limit, poll_seconds }) {
+      const turns = new Map<string, number>();
+      let unsettled_due = 0;
+      let payments_due = 0;
       const due = [...outcomes.entries()]
         .filter(([, row]) => row.ended_at === undefined && row.next_poll_at.getTime() <= now.getTime())
         .sort(([, a], [, b]) => a.next_poll_at.getTime() - b.next_poll_at.getTime())
-        .slice(0, limit);
+        .map((entry) => {
+          const settled = entry[1].watch.kind === "payment";
+          const whose = JSON.stringify([settled, entry[1].watch.accountable_sub]);
+          const turn = turns.get(whose) ?? 0;
+          turns.set(whose, turn + 1);
+          return { entry, settled, turn };
+        })
+        .sort((a, b) => a.turn - b.turn)
+        .map(({ entry, settled }) => {
+          return { entry, settled, rank: settled ? (payments_due += 1) * UNSETTLED_PER_PAYMENT_WATCH : (unsettled_due += 1) };
+        })
+        .sort((a, b) => a.rank - b.rank || Number(a.settled) - Number(b.settled))
+        .slice(0, limit)
+        .map(({ entry }) => entry);
       for (const [key, row] of due) put(tx, outcomes, key, { ...row, next_poll_at: new Date(now.getTime() + poll_seconds * 1000) });
       return due.map(([, row]) => row.watch);
     },

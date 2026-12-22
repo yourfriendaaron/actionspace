@@ -117,6 +117,25 @@ describe("the recipient is a recorded contact id (CNT-03)", () => {
   });
 });
 
+describe("a kind's parameters are read by its own schema (CNT-02)", () => {
+  const kind = <P extends z.ZodObject>(name: string, parameters: P): ContactKind =>
+    defineContactKind({ ...longNote, name, parameters, renderers: { en: () => ({ text: "Your repair is booked." }) } });
+  const counted = kind("repairs.counted", z.strictObject({ ref: z.string().max(40), count: z.number().int().default(1) }));
+  const plain = kind("repairs.plain", z.strictObject({ ref: z.string().max(40) }));
+
+  for (const [first, second] of [[counted, plain], [plain, counted]] as const) {
+    it(`whichever is declared first: ${first.name}, then ${second.name}`, async () => {
+      const world = contactsWorld({ kinds: [first, second] });
+      const contact_id = await world.tenant();
+      await world.stage(contact_id, { kind: plain.name, parameters: { ref: "r1" } });
+      await world.stage(contact_id, { kind: counted.name, parameters: { ref: "r1" } });
+      expect([...world.memory.state.messages.values()].map((row) => row.parameters)).toEqual([{ ref: "r1" }, { ref: "r1", count: 1 }]);
+      const refused = (await world.attempt(world.caps.stageContactMessage, { contact_id, kind: plain.name, channel: "sms", parameters: { ref: "r1", count: 2 } })) as DomainError;
+      expect(refused.status).toBe(422);
+    });
+  }
+});
+
 describe("a recorded address (CNT-01)", () => {
   it("refuses an address carrying a bidi override or a control character as invalid input, and records nothing", async () => {
     const world = contactsWorld();
@@ -185,6 +204,24 @@ describe("rate limits wait, never drop (CNT-09)", () => {
     expect(world.provider.sends).toHaveLength(6);
   });
 
+  it("retries a timed-out send when its backoff ends, its own attempt counted against every message but itself", async () => {
+    const world = contactsWorld();
+    const contact_id = await world.tenant();
+    for (let at = 0; at < 4; at += 1) await world.stage(contact_id);
+    world.provider.respond("timeout");
+    await world.stage(contact_id).catch(() => undefined);
+    const timedOut = [...world.memory.state.messages.values()].find((row) => row.status === "indeterminate")!;
+    // Five attempts stand: another message waits for the hour to clear.
+    const sixth = await world.stage(contact_id);
+    expect(world.memory.state.messages.get(sixth.contact_message_id)?.next_attempt_at.toISOString()).toBe(new Date(START.getTime() + HOUR).toISOString());
+
+    world.clock.now = timedOut.next_attempt_at;
+    expect((await redispatch(world, timedOut.id)).outcome).toBe("sent");
+    expect(world.memory.state.messages.get(timedOut.id)).toMatchObject({ status: "sent", attempt_count: 2 });
+    // Four messages and the retried one: both its attempts carry one key, and the sixth message was never sent.
+    expect(new Set(world.provider.sends.map((send) => send.idempotency_key)).size).toBe(5);
+  });
+
   it("counts sent and indeterminate attempts in a rolling day, per contact, at twenty", () => {
     const attempts = Array.from({ length: 20 }, (_, at) => ({ kind: `repairs.kind_${String(at % 10)}`, at: new Date(START.getTime() + at * HOUR) }));
     const at = new Date(START.getTime() + 20 * HOUR);
@@ -214,6 +251,12 @@ describe("rate limits wait, never drop (CNT-09)", () => {
     expect(world.memory.state.messages.get(staged.contact_message_id)?.status).toBe("expired");
     expect(world.provider.accepted).toHaveLength(0);
   });
+});
+
+it("keeps a staged message's parameters as PostgreSQL's jsonb does, U+0000 and half a surrogate pair replaced", async () => {
+  const world = contactsWorld();
+  const staged = await world.stage(await world.tenant(), { parameters: { visit_time: "14:00\u0000 \ud83d" } });
+  expect(world.memory.state.messages.get(staged.contact_message_id)?.parameters).toEqual({ visit_time: "14:00\ufffd \ufffd" });
 });
 
 describe("erasure (CNT-01a)", () => {

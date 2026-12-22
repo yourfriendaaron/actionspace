@@ -6,7 +6,7 @@
  * ends it.
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { beginTransaction, connectionsOf, createPgDomainHandles, enclosedIn, pgHandleOf } from "../../src/index.js";
+import { beginTransaction, connectionsOf, createPgDomainHandles, enclosedIn, inTransaction, pgHandleOf } from "../../src/index.js";
 import type { PgDatabase } from "../../src/index.js";
 import type { IsolatedDatabase } from "../../src/test-support/index.js";
 import { createPooledDb } from "./support.js";
@@ -84,6 +84,28 @@ describe("units enclosed in one transaction", () => {
 
   it("drops every unit when the owner rolls back", async () => {
     expect(await run("rollback")).toEqual([]);
+  });
+});
+
+describe("a commit that PostgreSQL turns into a rollback", () => {
+  it("rejects instead of answering that the writes were kept", async () => {
+    await pool.raw("TRUNCATE probe.unit_probe");
+    const outcome = await inTransaction(db, async (client) => {
+      await client.query("INSERT INTO probe.unit_probe (id) VALUES ('lost')");
+      await client.query("SELECT 1 / 0").catch(() => undefined);
+      return "kept";
+    }).catch(() => "refused");
+    expect({ outcome, ids: await ids() }).toEqual({ outcome: "refused", ids: [] });
+  });
+
+  it("rejects from a unit of work's commit too", async () => {
+    await pool.raw("TRUNCATE probe.unit_probe");
+    const handles = createPgDomainHandles({ connect: connectionsOf(db), openAt: "begin", readOnly: "ignored" });
+    const unit = await handles.begin({ domain: "kernel", read_only: false });
+    await pgHandleOf(unit).query("INSERT INTO probe.unit_probe (id) VALUES ('lost')");
+    await pgHandleOf(unit).query("SELECT 1 / 0").catch(() => undefined);
+    const outcome = await unit.commit().then(() => "kept", () => "refused");
+    expect({ outcome, ids: await ids() }).toEqual({ outcome: "refused", ids: [] });
   });
 });
 

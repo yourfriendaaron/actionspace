@@ -17,6 +17,7 @@ import type {
   AuditQuarantineBacklog,
   StagedAuditRow,
 } from "./audit-client.js";
+import { storedText } from "./stored-text.js";
 import type { SpendCap } from "./descriptor.js";
 import type {
   EffectContext,
@@ -326,7 +327,7 @@ export function createMemoryIdempotencyStore(options: MemoryIdempotencyOptions =
       if (existing?.status !== "in_flight" || existing.claim_token !== claim_token) throw lost("complete", capability);
       // A copy, as a row of JSON is: the caller's later edits never reach the stored response.
       // `undefined` is stored as JSON `null`, as a jsonb column holds it.
-      const stored = output === undefined ? null : (JSON.parse(JSON.stringify(output)) as unknown);
+      const stored = output === undefined ? null : storedText(JSON.parse(JSON.stringify(output)) as unknown);
       const at = now().getTime();
       onCommit(unit, () => {
         if (held.get(id) !== existing) return;
@@ -334,7 +335,7 @@ export function createMemoryIdempotencyStore(options: MemoryIdempotencyOptions =
           intent_hash: existing.intent_hash,
           status: "completed",
           output: stored,
-          ...(unobserved === undefined ? {} : { unobserved }),
+          ...(unobserved === undefined ? {} : { unobserved: storedText(unobserved) }),
           ...(mandate === undefined ? {} : { mandate: { ...mandate } }),
           claim_token,
           completed_ms: at,
@@ -639,7 +640,7 @@ export function createMemoryEffects(
         staged.push(effect);
         if (rows.has(key)) return;
         rows.set(key, {
-          ...(effect.payload === undefined ? {} : { payload: effect.payload }),
+          ...(effect.payload === undefined ? {} : { payload: storedText(effect.payload) }),
           ...(actor === undefined ? {} : { actor: { sub: actor.sub, type: actor.type } }),
           ...(capability === undefined ? {} : { capability }),
         });
@@ -657,8 +658,8 @@ export function createMemoryEffects(
       const row = rows.get(key);
       if (row === undefined || (row.outcome !== undefined && row.outcome !== "indeterminate" && row.outcome !== "held")) return;
       row.outcome = args.outcome;
-      row.result = args.outcome === "sent" ? args.result : undefined;
-      row.refusal = args.outcome === "failed" ? args.refusal : undefined;
+      row.result = args.outcome === "sent" ? storedText(args.result) : undefined;
+      row.refusal = args.outcome === "failed" ? storedText(args.refusal) : undefined;
       kept.delete(key);
     },
     read: async (effect) => {
@@ -681,10 +682,20 @@ export function createMemoryEffects(
       return true;
     },
     dueReconcile: async ({ now, limit, retry_seconds }) => {
+      const turns = new Map<string | undefined, number>();
       const due = [...kept.values()]
         .filter((row) => row.next_ask.getTime() <= now.getTime())
         .sort((a, b) => a.kept_at.getTime() - b.kept_at.getTime())
-        .slice(0, limit);
+        // `ARCH-22k`: in turns by the actor each row was staged for, oldest first within each.
+        .map((row) => {
+          const actor = actors.get(intentKey(row.effect))?.sub;
+          const turn = turns.get(actor) ?? 0;
+          turns.set(actor, turn + 1);
+          return { row, turn };
+        })
+        .sort((a, b) => a.turn - b.turn)
+        .slice(0, limit)
+        .map(({ row }) => row);
       for (const row of due) row.next_ask = new Date(now.getTime() + retry_seconds * 1000);
       return due.map(({ next_ask: _next, ...intent }) => intent);
     },

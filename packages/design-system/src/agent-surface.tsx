@@ -125,6 +125,12 @@ function isoDay(date: Date): string {
   return `${String(date.getFullYear())}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
 }
 
+/** YYYY-MM-DD as the start of that day where the browser is, so `isoDay` reads the same day back. */
+function localDay(day: string): Date {
+  const [year, month, date] = day.split("-").map(Number) as [number, number, number];
+  return new Date(year, month - 1, date);
+}
+
 const [TextC, HeadingC, CardC, RowC, ColumnC, ChoiceC, DatePickerC, TextFieldC, NumberFieldC, SelectC, ToggleC, ButtonC, StagedActC, NoticeC] = BASE_COMPONENTS;
 
 /** The base catalog's renderers: A2UI's basic primitives in Carbon, and `StagedAct` over `ApprovalCard`. */
@@ -177,13 +183,22 @@ export const BASE_RENDERERS = [
   }),
   defineSurfaceRenderer(DatePickerC, ({ props, kit }) => {
     const store = kit.field(props.value);
+    const value = useFieldValue(store);
     const range = props.mode === "range";
+    const held = useMemo(() => (Array.isArray(value) ? value : [value]).filter((day): day is string => typeof day === "string" && day !== ""), [value]);
+    // Dates, not text: Carbon rewrites a range's text through `new Date(text)`, which is the day before west of UTC.
+    // One array for one answer, since the picker sets itself again for a new one.
+    const days = useMemo(() => held.map(localDay), [held]);
+    // The picker blanks a day outside its bounds, and the answer would still send it: a held day widens them.
+    const min = props.min === undefined ? undefined : [props.min, ...held].sort()[0];
+    const max = props.max === undefined ? undefined : [props.max, ...held].sort().at(-1);
     return (
       <DatePicker
         datePickerType={range ? "range" : "single"}
         dateFormat="Y-m-d"
-        {...(props.min === undefined ? {} : { minDate: props.min })}
-        {...(props.max === undefined ? {} : { maxDate: props.max })}
+        value={days}
+        {...(min === undefined ? {} : { minDate: min })}
+        {...(max === undefined ? {} : { maxDate: max })}
         onChange={(dates: Date[]) => store.set(range ? dates.map(isoDay) : dates[0] === undefined ? null : isoDay(dates[0]))}
       >
         {range

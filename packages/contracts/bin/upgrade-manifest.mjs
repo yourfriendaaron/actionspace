@@ -529,11 +529,22 @@ export const render = (manifest) => {
 /** The flags that take no value. */
 const SWITCHES = ["pre", "dry-run"];
 
-const args = (argv) => {
+/** The flags each subcommand takes; any other is refused, so a misspelled one never runs as its default. */
+const FLAGS = {
+  show: ["from", "to", "pre", "dir"],
+  apply: ["from", "to", "pre", "dry-run", "root", "dir"],
+  build: ["version", "notes", "dir", "published"],
+  check: ["base", "head", "exempt"],
+  delta: ["version"],
+};
+
+const args = (command, argv) => {
   const out = {};
+  const accepted = FLAGS[command];
   for (let i = 0; i < argv.length; i += 1) {
     const flag = argv[i];
     if (!flag.startsWith("--")) fail(`unexpected argument ${flag}`);
+    if (!accepted.includes(flag.slice(2))) fail(`${command} takes no ${flag}; it takes ${accepted.map((name) => `--${name}`).join(", ")}`);
     if (SWITCHES.includes(flag.slice(2))) {
       out[flag.slice(2)] = true;
       continue;
@@ -1264,14 +1275,9 @@ const apply = (options) => {
 
 if (process.argv[1] && realpathSync(fileURLToPath(import.meta.url)) === realpathSync(process.argv[1])) {
   const [command, ...rest] = process.argv.slice(2);
-  const options = args(rest);
-  if (command === "build") build(options);
-  else if (command === "check") check(options);
-  else if (command === "delta") delta(options);
-  else if (command === "show") show(options);
-  else if (command === "apply") apply(options);
-  else
+  if (command === undefined || !Object.hasOwn(FLAGS, command))
     fail(
       "usage: upgrade-manifest show --from <version> [--to <version>] [--pre] | apply --from <version> [--to <version>] [--pre] [--dry-run] --root <dir> | build --version <version> [--notes <file>] [--dir <dir>] [--published <tarball|dir|none>] | check [--base <ref>] [--head <ref>] [--exempt dependency-bot] | delta --version <version>",
     );
+  ({ build, check, delta, show, apply })[command](args(command, rest));
 }

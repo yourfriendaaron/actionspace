@@ -11,8 +11,10 @@
  * throws a plain error naming its status; the hooks fail closed on either
  * (contract note 1). A reserve's refusal for budget is an answer, not an error:
  * `200` with `{ ok: false, reason: "budget_exhausted", retry_after_seconds }`.
- * A `409` is a business operation reused with another payload (`CAP-31a`)
- * and throws `Conflict`.
+ * A `409` throws `Conflict` under the kernel's own code (`CAP-31a`):
+ * `operation_settled` when the operation already took effect,
+ * `currency_mismatch` when a settle names a currency the reservation does not
+ * hold, else `operation_reused`.
  *
  * `createKernelAgentLedger` is the same client as the full `AgentLedger`
  * (`CAP-18b`): sandbox and act reservations, per-currency settles and a
@@ -99,12 +101,60 @@ function reserveBody(input: AgentReserveInput): Record<string, unknown> {
   };
 }
 
+/** The most of a `409`'s problem body that is read; the kernel's own is a few hundred bytes. */
+const MAX_CONFLICT_BYTES = 16 * 1024;
+
+/**
+ * `doFetch`, its `409` bodies ended at the chunk that passes
+ * `MAX_CONFLICT_BYTES` and the kernel's stream cancelled there. The declared
+ * length goes, since `fetchWithDeadline` refuses a call on it, and an
+ * oversized refusal is still a refusal, never an unreachable kernel.
+ */
+function boundingConflicts(doFetch: typeof globalThis.fetch): typeof globalThis.fetch {
+  return async (input, init) => {
+    const response = await doFetch(input, init);
+    if (response.status !== 409 || response.body === null) return response;
+    let total = 0;
+    const bounded = response.body.pipeThrough(new TransformStream<Uint8Array, Uint8Array>({
+      transform(chunk, controller) {
+        total += chunk.byteLength;
+        controller.enqueue(chunk);
+        if (total > MAX_CONFLICT_BYTES) controller.terminate();
+      },
+    }));
+    const headers = new Headers(response.headers);
+    headers.delete("content-length");
+    return new Response(bounded, { status: response.status, statusText: response.statusText, headers });
+  };
+}
+
+/** What each code the kernel refuses an operation with means, in this client's words. */
+const OPERATION_CONFLICTS = {
+  operation_reused: "this operation id was reserved with another payload",
+  operation_settled: "this business operation already took effect",
+  currency_mismatch: "a settled amount is in a currency the reservation does not hold",
+} as const;
+
+/** The code at the head of the kernel's problem `detail`; any other body reads as `operation_reused`. */
+async function operationConflict(response: Response): Promise<keyof typeof OPERATION_CONFLICTS> {
+  try {
+    const bytes = await response.arrayBuffer();
+    if (bytes.byteLength > MAX_CONFLICT_BYTES) return "operation_reused";
+    const body = JSON.parse(new TextDecoder().decode(bytes)) as { detail?: unknown } | null;
+    const detail = body?.detail;
+    if (typeof detail !== "string") return "operation_reused";
+    return (["operation_settled", "currency_mismatch"] as const).find((code) => detail.startsWith(`${code}: `)) ?? "operation_reused";
+  } catch {
+    return "operation_reused";
+  }
+}
+
 export function createKernelModelSpendLedger(config: KernelModelSpendConfig): ModelSpendLedger {
   return createKernelAgentLedger(config);
 }
 
 export function createKernelAgentLedger(config: KernelModelSpendConfig): AgentLedger {
-  const doFetch = config.fetch ?? globalThis.fetch;
+  const doFetch = boundingConflicts(config.fetch ?? globalThis.fetch);
   const timeoutMs = config.timeoutMs ?? DEFAULT_KERNEL_FETCH_TIMEOUT_MS;
   const base = config.endpoint.replace(/\/+$/, "");
 
@@ -132,13 +182,15 @@ export function createKernelAgentLedger(config: KernelModelSpendConfig): AgentLe
     } catch (err) {
       throw new KernelUnreachable("model_spend", err);
     }
+    if (response.status === 409) {
+      // `SEC-05`: one known code, never the body's text.
+      const code = await operationConflict(response);
+      throw new Conflict(code, `${OPERATION_CONFLICTS[code]}, correlation_id ${correlation_id}`);
+    }
     if (!response.ok) {
       // `SEC-05`: identifiers only, never the body.
       await response.body?.cancel().catch(() => undefined);
       if (unreachableStatus(response.status)) throw new KernelUnreachable("model_spend", new Error(`status ${String(response.status)}`));
-      if (response.status === 409) {
-        throw new Conflict("operation_reused", `this operation id was reserved with another payload, correlation_id ${correlation_id}`);
-      }
       throw new Error(`Model-spend ledger refused: status ${String(response.status)}, correlation_id ${correlation_id}.`);
     }
     return response.json().catch(() => undefined);

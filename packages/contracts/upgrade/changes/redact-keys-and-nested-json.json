@@ -1,0 +1,7 @@
+{
+  "traps": [
+    {
+      "what": "redactSecrets, and so errorLogFields and the runtime logger, also removes a PEM private key block (its newlines real or escaped, or cut off before its END line), a quoted value whole when it holds an escaped quote, and a secret in JSON carried inside JSON. A quoted value with no closing quote is removed to the end of its line. A long hostile text no longer holds the event loop."
+    }
+  ]
+}

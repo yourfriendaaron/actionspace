@@ -6,7 +6,7 @@
  * issued or received to no log line or response body, and the verifier to no
  * URL.
  */
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { Hono } from "hono";
 import { describe, expect, it } from "vitest";
 import { problemDetails, statusFor, InvalidToken } from "../src/index.js";
@@ -183,6 +183,18 @@ function cookieNamed(lines: readonly string[], name: string): string | undefined
   return lines.find((line) => line.startsWith(`${name}=`));
 }
 
+/** The names of the sign-ins a browser has in flight, oldest first. */
+function flowsOf(browser: { readonly jar: ReadonlyMap<string, string> }): string[] {
+  return [...browser.jar.keys()].filter((name) => name === FLOW || name.startsWith(`${FLOW}.`));
+}
+
+/** The one sign-in a browser has in flight. */
+function flowOf(browser: { readonly jar: ReadonlyMap<string, string> }): { name: string; value: string } {
+  const [name, ...others] = flowsOf(browser);
+  if (name === undefined || others.length > 0) throw new Error("not one flow cookie");
+  return { name, value: browser.jar.get(name) ?? "" };
+}
+
 function clears(lines: readonly string[], name: string): boolean {
   return lines.some((line) => line.startsWith(`${name}=;`) && /Max-Age=0(;|$)/.test(line));
 }
@@ -201,7 +213,7 @@ describe("web sign-in kit", () => {
     expect(location.searchParams.get("redirect_uri")).toBe(`${ORIGIN}/auth/callback`);
     expect(location.searchParams.has("code_verifier")).toBe(false);
 
-    const flow = cookieNamed(start.setCookies, FLOW);
+    const flow = cookieNamed(start.setCookies, `${FLOW}.${(location.searchParams.get("state") ?? "").slice(0, 16)}`);
     expect(flow).toBeDefined();
     const attributes = (flow ?? "").split(";").map((part) => part.trim());
     expect(attributes).toEqual(expect.arrayContaining(["Path=/", "HttpOnly", "Secure", "SameSite=Lax"]));
@@ -230,9 +242,10 @@ describe("web sign-in kit", () => {
     const browser = w.browser();
     const start = await browser.request("/auth/login?return_to=%2F");
     const at = Date.parse("2026-11-06T09:00:00Z");
-    const flow = openEnvelope(w.key, "flow", browser.jar.get(FLOW), at, ["state", "verifier", "return_to"] as const);
+    const { name, value } = flowOf(browser);
+    const flow = openEnvelope(w.key, "flow", value, at, ["state", "verifier", "return_to"] as const);
     if (flow === undefined) throw new Error("no flow cookie");
-    browser.jar.set(FLOW, sealEnvelope(w.key, "flow", { state: flow.state, verifier: flow.verifier, return_to: "//evil.test/x" }, at, 600));
+    browser.jar.set(name, sealEnvelope(w.key, "flow", { state: flow.state, verifier: flow.verifier, return_to: "//evil.test/x" }, at, 600));
     const back = new URL(w.fake.approve(start.location ?? ""));
     const callback = await browser.request(`${back.pathname}${back.search}`);
     expect(callback.status).toBe(302);
@@ -242,14 +255,17 @@ describe("web sign-in kit", () => {
   it("3. the callback lands on the exact deep path, sets the session and clears the flow cookie", async () => {
     const w = world();
     const browser = w.browser();
-    const callback = await browser.signIn("/deep/path?q=1");
+    const start = await browser.request("/auth/login?return_to=%2Fdeep%2Fpath%3Fq%3D1");
+    const { name } = flowOf(browser);
+    const back = new URL(w.fake.approve(start.location ?? ""));
+    const callback = await browser.request(`${back.pathname}${back.search}`);
     expect(callback.status).toBe(302);
     expect(callback.location).toBe("/deep/path?q=1");
     const session = cookieNamed(callback.setCookies, SESSION) ?? "";
     expect(session.split(";").map((part) => part.trim())).toEqual(
       expect.arrayContaining(["Path=/", "HttpOnly", "Secure", "SameSite=Lax"]),
     );
-    expect(clears(callback.setCookies, FLOW)).toBe(true);
+    expect(clears(callback.setCookies, name)).toBe(true);
     expect(session.length).toBeLessThan(4096);
 
     const landed = await browser.request("/deep/path?q=1");
@@ -268,6 +284,122 @@ describe("web sign-in kit", () => {
     expect(cookieNamed(callback.setCookies, SESSION)).toBeUndefined();
     expect(callback.status).toBe(200);
     expect(callback.contentType).toContain("text/html");
+  });
+
+  it("4. a state that names a sign-in's cookie and differs in the rest is refused with zero token calls", async () => {
+    const w = world();
+    const browser = w.browser();
+    const start = await browser.request("/auth/login");
+    const back = new URL(w.fake.approve(start.location ?? ""));
+    const state = back.searchParams.get("state") ?? "";
+    const forged = new URL(back);
+    forged.searchParams.set("state", `${state.slice(0, 16)}${"A".repeat(state.length - 16)}`);
+    for (const answer of [forged.search, `?error=access_denied&state=${forged.searchParams.get("state") ?? ""}`]) {
+      const refusal = await browser.request(`${forged.pathname}${answer}`);
+      expect([refusal.status, refusal.location]).toEqual([200, null]);
+    }
+    expect(w.fake.calls().authorizationCode).toBe(0);
+    // The person's own answer still completes.
+    expect((await browser.request(`${back.pathname}${back.search}`)).status).toBe(302);
+  });
+
+  describe("two tabs signing in at once", () => {
+    const leaves = async (w: ReturnType<typeof world>, browser: ReturnType<ReturnType<typeof world>["browser"]>, path: string) => {
+      const start = await browser.request(`/auth/login?return_to=${encodeURIComponent(path)}`);
+      return new URL(w.fake.approve(start.location ?? ""));
+    };
+    const lands = async (browser: ReturnType<ReturnType<typeof world>["browser"]>, back: URL) => {
+      const seen = await browser.request(`${back.pathname}${back.search}`);
+      return { status: seen.status, location: seen.location };
+    };
+
+    it.each(["before", "after"])("the first tab, back %s the second, lands on its own page", async (when) => {
+      const w = world();
+      const browser = w.browser();
+      const first = { back: await leaves(w, browser, "/deep/path?tab=1"), location: "/deep/path?tab=1" };
+      const second = { back: await leaves(w, browser, "/deep/path?tab=2"), location: "/deep/path?tab=2" };
+      for (const tab of when === "before" ? [first, second] : [second, first]) {
+        expect(await lands(browser, tab.back)).toEqual({ status: 302, location: tab.location });
+      }
+      expect(flowsOf(browser)).toEqual([]);
+    });
+
+    it("a declined first tab leaves the second tab's sign-in standing", async () => {
+      const w = world();
+      const browser = w.browser();
+      const first = await leaves(w, browser, "/deep/path?tab=1");
+      const second = await leaves(w, browser, "/deep/path?tab=2");
+      await browser.request(`/auth/callback?error=access_denied&state=${first.searchParams.get("state") ?? ""}`);
+      expect(flowsOf(browser)).toHaveLength(1);
+      expect(await lands(browser, second)).toEqual({ status: 302, location: "/deep/path?tab=2" });
+    });
+
+    it("holds five sign-ins, the oldest cleared for a sixth, and an unreadable one before any", async () => {
+      const w = world();
+      const browser = w.browser();
+      const unreadable = `${FLOW}.${"x".repeat(16)}`;
+      const tabs: URL[] = [];
+      for (const tab of [1, 2, 3, 4]) {
+        tabs.push(await leaves(w, browser, `/deep/path?tab=${String(tab)}`));
+        w.advance(1000);
+      }
+      browser.jar.set(unreadable, "tampered");
+      tabs.push(await leaves(w, browser, "/deep/path?tab=5"));
+      expect(flowsOf(browser)).toHaveLength(5);
+      expect(browser.jar.has(unreadable)).toBe(false);
+
+      // Sent newest first, so age and not the order sent picks the one cleared.
+      const sent = [...browser.jar].reverse();
+      browser.jar.clear();
+      for (const [name, value] of sent) browser.jar.set(name, value);
+      w.advance(1000);
+      tabs.push(await leaves(w, browser, "/deep/path?tab=6"));
+      expect(flowsOf(browser)).toHaveLength(5);
+      const [oldest, ...rest] = tabs;
+      expect((await lands(browser, oldest as URL)).status).toBe(200);
+      for (const [at, back] of rest.entries()) {
+        expect(await lands(browser, back)).toEqual({ status: 302, location: `/deep/path?tab=${String(at + 2)}` });
+      }
+    });
+
+    it("holds the cookies of long return paths to 4 KB, the newest kept", async () => {
+      const w = world();
+      const browser = w.browser();
+      const long = (tab: number): string => `/deep/path?tab=${String(tab)}&q=${"q".repeat(1000)}`;
+      let last: URL | undefined;
+      for (const tab of [1, 2, 3, 4, 5]) {
+        last = await leaves(w, browser, long(tab));
+        w.advance(1000);
+        const bytes = flowsOf(browser).reduce((sum, name) => sum + `${name}=${browser.jar.get(name) ?? ""}; `.length, 0);
+        expect(bytes).toBeLessThanOrEqual(4096);
+      }
+      expect(await lands(browser, last as URL)).toEqual({ status: 302, location: long(5) });
+    });
+
+    it("a sign-in begun under the bare cookie name completes, and clears it", async () => {
+      const w = world();
+      const browser = w.browser();
+      const back = await leaves(w, browser, "/deep/path?tab=1");
+      const { name, value } = flowOf(browser);
+      browser.jar.delete(name);
+      browser.jar.set(FLOW, value);
+      expect(await lands(browser, back)).toEqual({ status: 302, location: "/deep/path?tab=1" });
+      expect(flowsOf(browser)).toEqual([]);
+    });
+
+    it("signing out clears every sign-in in flight", async () => {
+      const w = world();
+      const browser = w.browser();
+      await browser.signIn();
+      await leaves(w, browser, "/deep/path?tab=1");
+      await leaves(w, browser, "/deep/path?tab=2");
+      browser.jar.set(FLOW, "tampered");
+      const hop = browser.copy();
+      await browser.request("/auth/logout", { method: "POST", headers: { origin: ORIGIN } });
+      expect(flowsOf(browser)).toEqual([]);
+      await hop.request("/auth/sign-out", { headers: { "sec-fetch-site": "same-site" } });
+      expect(flowsOf(hop)).toEqual([]);
+    });
   });
 
   it("5. a stale callback: signed out gets a 200 sign-in page, signed in a 302 to /", async () => {
@@ -446,6 +578,29 @@ describe("web sign-in kit", () => {
     expect(api.status).toBe(401);
     expect(JSON.parse(api.body)).toMatchObject({ code: "invalid_token" });
     expect(clears(api.setCookies, SESSION)).toBe(true);
+  });
+
+  it("sends a token retired past the overlap to the kernel, which ends the family (JWT-16)", async () => {
+    const w = world();
+    const browser = w.browser();
+    await browser.signIn();
+    const behind = browser.copy();
+    w.advance(FIFTEEN_MINUTES);
+    await browser.request("/");
+    w.advance(11_000);
+    const late = await behind.request("/");
+    expect(w.fake.calls().refresh).toBe(2);
+    expect(late.status).toBe(302);
+    expect(w.fake.revokedFamilies()).toBe(1);
+  });
+
+  it("refuses a cross-site sign-out that carries no Origin", async () => {
+    const w = world();
+    const browser = w.browser();
+    await browser.signIn();
+    const forged = await browser.request("/auth/logout", { method: "POST", headers: { "sec-fetch-site": "cross-site" } });
+    expect(forged.status).toBe(403);
+    expect(w.fake.revokedFamilies()).toBe(0);
   });
 
   it("9. a document with no session is redirected to sign-in, never sent problem+json", async () => {
@@ -1055,14 +1210,14 @@ describe("scope renewal", () => {
     const entered = new Promise<void>((resolve) => { w.slow.entered = resolve; });
     // Due for refresh; the ten-minute flow cookie is resealed as if the person left just now.
     w.advance(FIFTEEN_MINUTES);
-    const flow = browser.jar.get(FLOW) ?? "";
+    const { name, value: flow } = flowOf(browser);
     const pending = other.request("/api/slow", { headers: API });
     await entered;
     expect(w.fake.calls().refresh).toBe(1);
     const flowStart = Date.parse("2026-11-06T09:00:00Z");
     const opened = openEnvelope(w.key, "flow", flow, flowStart, ["state", "verifier", "return_to", "sid", "sub"] as const);
     if (opened === undefined) throw new Error("no flow cookie");
-    browser.jar.set(FLOW, sealEnvelope(w.key, "flow", opened, w.now(), 600));
+    browser.jar.set(name, sealEnvelope(w.key, "flow", opened, w.now(), 600));
     await land(browser, back);
     release();
     await pending;
@@ -1417,7 +1572,10 @@ describe("scope renewal", () => {
       const { w, browser } = await renewing();
       const back = await leave(w, browser, GAIN);
       const old = browser.jar.get(SESSION) ?? "";
+      const flow = flowOf(browser);
       await signOut(browser);
+      // The callback left with its flow cookie before the sign-out's answer cleared it.
+      browser.jar.set(flow.name, flow.value);
       if (when === "nine minutes later") w.advance(9 * 60 * 1000);
       if (when === "with the old cookie put back") browser.jar.set(SESSION, old);
       if (when !== "at the copy that signed out") browser.host = w.hostCopy(BOTH);
@@ -1428,7 +1586,7 @@ describe("scope renewal", () => {
       expect(w.fake.calls().authorizationCode).toBe(spent);
       expect(answer.setCookies.filter((line) => line.startsWith(`${SESSION}=v1`))).toEqual([]);
       expect(cookieNamed(answer.setCookies, HANDOFF)).toBeUndefined();
-      expect(clears(answer.setCookies, FLOW)).toBe(true);
+      expect(clears(answer.setCookies, flow.name)).toBe(true);
       await expectSignedOut(w, browser);
     });
 
@@ -1436,7 +1594,9 @@ describe("scope renewal", () => {
       const { w, browser } = await renewing();
       const back = await leave(w, browser, GAIN);
       const before = browser.copy();
+      const left = flowOf(browser);
       await signOut(browser);
+      browser.jar.set(left.name, left.value);
       browser.jar.delete("__Host-demo_ended");
       browser.host = w.hostCopy(BOTH);
       await land(browser, back);
@@ -1444,8 +1604,9 @@ describe("scope renewal", () => {
 
       const other = await renewing();
       const next = await leave(other.w, other.browser, GAIN);
-      const flow = openEnvelope(other.w.key, "flow", other.browser.jar.get(FLOW), other.w.now(), ["state", "verifier", "return_to", "sid", "sub", "had"] as const);
-      other.browser.jar.set(FLOW, sealEnvelope(other.w.key, "flow", { ...flow, root: "another" }, other.w.now(), 600));
+      const sealed = flowOf(other.browser);
+      const flow = openEnvelope(other.w.key, "flow", sealed.value, other.w.now(), ["state", "verifier", "return_to", "sid", "sub", "had"] as const);
+      other.browser.jar.set(sealed.name, sealEnvelope(other.w.key, "flow", { ...flow, root: "another" }, other.w.now(), 600));
       const kept = other.browser.jar.get(SESSION);
       const spent = other.w.fake.calls().authorizationCode;
       expect((await land(other.browser, next)).location).toBe("/deep/path?q=1");
@@ -1533,7 +1694,9 @@ describe("scope renewal", () => {
     it.each([false, true])("with renewal switched off before it returns, it signs nobody in (signed out first: %s)", async (out) => {
       const { w, browser } = await renewing();
       const back = await leave(w, browser, GAIN);
+      const flow = flowOf(browser);
       if (out) await signOut(browser);
+      browser.jar.set(flow.name, flow.value);
       const kept = browser.jar.get(SESSION);
       browser.host = w.hostCopy(BOTH, false);
       const spent = w.fake.calls().authorizationCode;
@@ -1541,21 +1704,17 @@ describe("scope renewal", () => {
       expect(w.fake.calls().authorizationCode).toBe(spent);
       expect(browser.jar.get(SESSION)).toBe(kept);
       expect([answer.status, answer.location]).toEqual(out ? [200, null] : [302, "/deep/path?q=1"]);
-      expect(answer.setCookies.filter((line) => !line.startsWith(`${FLOW}=`))).toEqual([]);
+      expect(answer.setCookies.filter((line) => !line.startsWith(`${flow.name}=`))).toEqual([]);
       expect((await browser.request("/api/me", { headers: API })).status).toBe(out ? 401 : 200);
     });
 
     it("a second tab's renewal, returning once the first has renewed, spends no code and keeps the renewed session", async () => {
       const { w, browser } = await renewing();
       const first = await leave(w, browser, GAIN);
-      const flow = browser.jar.get(FLOW) ?? "";
       const start = await browser.request(LOGIN);
       const second = new URL(w.fake.approve(start.location ?? ""));
-      const secondFlow = browser.jar.get(FLOW) ?? "";
-      browser.jar.set(FLOW, flow);
       await land(browser, first);
       const renewed = browser.jar.get(SESSION);
-      browser.jar.set(FLOW, secondFlow);
       const spent = w.fake.calls().authorizationCode;
       expect((await land(browser, second)).location).toBe("/deep/path?q=1");
       expect(w.fake.calls().authorizationCode).toBe(spent);
@@ -1565,7 +1724,9 @@ describe("scope renewal", () => {
     it.each(["access_denied", "server_error"])("answered %s, it signs nobody in", async (error) => {
       const { w, browser } = await renewing();
       const back = await leave(w, browser, GAIN);
+      const flow = flowOf(browser);
       await signOut(browser);
+      browser.jar.set(flow.name, flow.value);
       await land(browser, asError(back, error));
       await expectSignedOut(w, browser);
     });
@@ -1606,10 +1767,8 @@ describe("scope renewal", () => {
   it("a renewal that returns after the browser signed in afresh keeps that session and spends no code", async () => {
     const { w, browser } = await renewing();
     const back = await leave(w, browser, "demo.read demo.export");
-    const flow = browser.jar.get(FLOW) ?? "";
     await browser.signIn("/", OLD);
     const current = browser.jar.get(SESSION);
-    browser.jar.set(FLOW, flow);
     const spent = w.fake.calls().authorizationCode;
     expect((await land(browser, back)).location).toBe("/deep/path?q=1");
     expect(browser.jar.get(SESSION)).toBe(current);
@@ -1669,5 +1828,79 @@ describe("the fake kernel's verifier", () => {
     expect(contexts[0]?.claims).toBe("degraded");
     expect(contexts[0]?.principal.sub).toBe("usr_fake");
     await expect(w.fake.verifier.verify("not-issued", "fresh")).rejects.toBeInstanceOf(InvalidToken);
+  });
+});
+
+describe("the fake kernel refuses what the kernel refuses", () => {
+  const REDIRECT = `${ORIGIN}/auth/callback`;
+  const VERIFIER = "v".repeat(43);
+
+  /** A code for `VERIFIER`, and its exchange with the fields or content type a test changes. */
+  function granted() {
+    let clock = Date.parse("2026-11-06T09:00:00Z");
+    const fake = fakeKernelOAuth({ now: () => clock });
+    const authorize = new URL(`${fake.dialUrl}/authorize`);
+    authorize.search = new URLSearchParams({
+      response_type: "code",
+      client_id: fake.clientId,
+      code_challenge_method: "S256",
+      code_challenge: createHash("sha256").update(VERIFIER, "utf8").digest("base64url"),
+      resource: fake.resource,
+      redirect_uri: REDIRECT,
+      state: "state-of-the-test",
+    }).toString();
+    const code = new URL(fake.approve(authorize.toString())).searchParams.get("code") ?? "";
+    const post = async (path: string, fields: Record<string, string>, contentType = "application/x-www-form-urlencoded") => {
+      const body = new URLSearchParams({ client_id: fake.clientId, client_secret: fake.clientSecret, resource: fake.resource, ...fields }).toString();
+      const answer = await fake.fetch(`${fake.dialUrl}${path}`, { method: "POST", headers: { "content-type": contentType }, body });
+      const text = await answer.text();
+      return { status: answer.status, body: (text === "" ? {} : JSON.parse(text)) as { error?: string; refresh_token?: string } };
+    };
+    const exchange = (fields: Record<string, string> = {}, contentType?: string) =>
+      post("/token", { grant_type: "authorization_code", code, redirect_uri: REDIRECT, code_verifier: VERIFIER, ...fields }, contentType);
+    return {
+      fake,
+      post,
+      exchange,
+      refresh: (token: string | undefined) => post("/token", { grant_type: "refresh_token", refresh_token: token ?? "" }),
+      advance: (ms: number) => {
+        clock += ms;
+      },
+    };
+  }
+
+  it("reads no field of a body sent under another content type", async () => {
+    const { fake, post, exchange } = granted();
+    expect(await exchange({}, "text/plain")).toMatchObject({ status: 401, body: { error: "invalid_client" } });
+    const { body } = await exchange({}, "application/x-www-form-urlencoded; charset=UTF-8");
+    expect(body.refresh_token).toBeDefined();
+    expect((await post("/revoke", { token: body.refresh_token ?? "" }, "text/plain")).status).toBe(401);
+    expect(fake.revokedFamilies()).toBe(0);
+  });
+
+  it.each([
+    [5 * 60 * 1000 - 1, 200],
+    [5 * 60 * 1000, 400],
+  ])("answers a code %d ms old %d (JWT-05)", async (age, status) => {
+    const { exchange, advance } = granted();
+    advance(age);
+    expect((await exchange()).status).toBe(status);
+  });
+
+  it("ends the family of a code redeemed twice (JWT-16)", async () => {
+    const { fake, exchange, refresh } = granted();
+    const { body } = await exchange();
+    expect(await exchange()).toMatchObject({ status: 400, body: { error: "invalid_grant" } });
+    expect(await refresh(body.refresh_token)).toMatchObject({ status: 400, body: { error: "invalid_grant" } });
+    expect(fake.revokedFamilies()).toBe(1);
+  });
+
+  it.each([
+    ["verifier", { code_verifier: "w".repeat(43) }],
+    ["redirect URI", { redirect_uri: "https://elsewhere.test/auth/callback" }],
+  ])("spends a code presented with another %s (JWT-16)", async (_name, fields) => {
+    const { exchange } = granted();
+    expect((await exchange(fields)).status).toBe(400);
+    expect(await exchange()).toMatchObject({ status: 400, body: { error: "invalid_grant" } });
   });
 });

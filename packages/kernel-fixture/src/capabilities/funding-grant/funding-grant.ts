@@ -309,7 +309,11 @@ export function createFundingGrantRegistry(deps: FundingGrantRegistryDeps): Regi
       };
       const stored = store.insertHold(hold);
       // After commit, through the dispatch check, to the kernel's inbox (CONTRACT-NOTES 8).
-      await ctx.dispatch({ provider: KERNEL_INBOX_PROVIDER, target: stored.id, idempotency_key: `inbox:${stored.id}` });
+      await ctx.dispatch({ provider: KERNEL_INBOX_PROVIDER, target: stored.id, idempotency_key: `inbox:${stored.id}` }).catch((err: unknown) => {
+        // A refused inbox dispatch rolls the invocation back: the hold it staged is not kept either.
+        if (stored === hold) store.holds.delete(hold.id);
+        throw err;
+      });
       return { hold_id: stored.id, status: stored.status };
     },
   });
@@ -347,9 +351,12 @@ export function createFundingGrantRegistry(deps: FundingGrantRegistryDeps): Regi
       if (hold.payload_hash !== input.payload_hash) {
         throw new Conflict("hold_payload_changed", "The outcome names another payload than the hold staged.");
       }
+      const at = deps.now();
+      // A confirmation after the deadline is a lapse: the hold the confirmer saw is no longer open.
+      const outcome = input.outcome === "confirmed" && hold.deadline.getTime() <= at.getTime() ? "lapsed" : input.outcome;
       const settled = store.settleHold(hold.id, {
-        status: input.outcome,
-        at: deps.now(),
+        status: outcome,
+        at,
         ...(input.confirmer_sub === undefined ? {} : { by: input.confirmer_sub }),
       });
       if (settled === undefined) throw new NotFound(FUNDING_NAMES.resource_hold, input.staged_act_id);

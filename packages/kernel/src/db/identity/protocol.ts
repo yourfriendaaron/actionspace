@@ -294,8 +294,10 @@ export interface RefreshTokenStore {
    */
   unretire(id: string): Promise<void>;
   /**
-   * Every family issued to one client ends, as `revokeFamily` ends one: a
-   * suspend (`IDN-11`). Returns how many families this call recorded.
+   * Every family issued to one client ends, as `revokeFamily` ends one, and
+   * every authorization code issued to it and not yet redeemed is spent, so
+   * none founds another: a suspend or a resume (`IDN-11`). Returns how many
+   * families this call recorded.
    */
   revokeClientFamilies(clientId: string, reason: string, now: Date): Promise<number>;
   /**
@@ -838,6 +840,11 @@ export function createRefreshTokenStore(client: SqlClient): RefreshTokenStore {
     },
 
     async revokeClientFamilies(clientId, reason, now) {
+      // First, so a redemption that spends its code after this finds it spent.
+      await client.query(
+        `UPDATE kernel.authorization_code SET consumed_at = $2::timestamptz WHERE client_id = $1 AND consumed_at IS NULL`,
+        [clientId, now.toISOString()],
+      );
       // Each family is recorded first, as `revokeFamily` records one, so a
       // rotation racing this call cannot add a row to a family it ended.
       const recorded = await client.query(
