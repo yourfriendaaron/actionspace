@@ -9,6 +9,7 @@
  * `agent-store-contract.ts` (`live/agent-store.test.ts`).
  */
 
+import { randomBytes } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createIsolatedDatabase, createRoleOnce } from "@yourfriendaaron/runtime-pg/test-support";
 import type { IsolatedDatabase } from "@yourfriendaaron/runtime-pg/test-support";
@@ -29,11 +30,13 @@ import { configureFixtureIdentity } from "../identity-fixture.js";
 import { liveDbConfig } from "../../../runtime-pg/test/live/env.js";
 import { runtimeDatabase } from "./runtime-database.js";
 
+const RUN = randomBytes(4).toString("hex");
+/** Cluster-global, so named for this run too: two runs on one server share none, and `close` drops them. */
 const ROLES: KernelDatabaseRoles = {
-  owner: "kernel_agents_live_owner",
-  runtime: "kernel_agents_live_runtime",
-  operator: "kernel_agents_live_operator",
-  readOnly: "kernel_agents_live_readonly",
+  owner: `kernel_agents_live_owner_${RUN}`,
+  runtime: `kernel_agents_live_runtime_${RUN}`,
+  operator: `kernel_agents_live_operator_${RUN}`,
+  readOnly: `kernel_agents_live_readonly_${RUN}`,
 };
 
 const NOW = new Date("2026-05-08T18:54:00.000Z");

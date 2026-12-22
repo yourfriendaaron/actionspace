@@ -19,6 +19,7 @@
  * role that does not.
  */
 
+import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { Client } from "pg";
 import { afterAll, describe, expect, it } from "vitest";
@@ -45,18 +46,27 @@ import { bindServiceApp, recordPolicyReceipt } from "../../src/domain/policy.js"
 import { configureFixtureIdentity, NOTES_APP } from "../identity-fixture.js";
 import { liveDbConfig } from "../../../runtime-pg/test/live/env.js";
 
-/** This file's roles: cluster-global, so named for it alone and left standing, NOLOGIN. */
+const RUN = randomBytes(4).toString("hex");
+/** Cluster-global, so named for this run too: two runs on one server share none, and the file drops them at its end. */
 const ROLES: KernelDatabaseRoles = {
-  owner: "kernel_live_owner",
-  runtime: "kernel_live_runtime",
-  operator: "kernel_live_operator",
-  readOnly: "kernel_live_readonly",
+  owner: `kernel_live_owner_${RUN}`,
+  runtime: `kernel_live_runtime_${RUN}`,
+  operator: `kernel_live_operator_${RUN}`,
+  readOnly: `kernel_live_readonly_${RUN}`,
 };
+
+/** A login the host would create for the serving process: a member of the runtime role, never the role itself. */
+const LOGIN = `kernel_live_login_${RUN}`;
+/** A host's deploy login: a member of the migration owner, never able to create a role (as on Azure's). */
+const DEPLOYER = `kernel_live_deployer_${RUN}`;
 
 const open: IsolatedDatabase[] = [];
 
 afterAll(async () => {
+  // The roles own objects in every database here: they go with the last one closed.
+  const last = open.pop();
   await Promise.all(open.splice(0).map((db) => db.close()));
+  await last?.close({ dropRoles: [LOGIN, DEPLOYER, ...Object.values(ROLES)] });
 });
 
 /**
@@ -741,9 +751,6 @@ describe("the registered-client functions", () => {
 });
 
 describe("a kernel pool session", () => {
-  /** A login the host would create for the serving process: a member of the runtime role, never the role itself. */
-  const LOGIN = "kernel_live_runtime_login";
-
   async function runtimeLogin(db: IsolatedDatabase): Promise<void> {
     const exists = await db.raw("SELECT 1 FROM pg_roles WHERE rolname = $1", [LOGIN]);
     if (exists.rows.length === 0) {
@@ -870,9 +877,6 @@ describe("a kernel pool session", () => {
 });
 
 describe("a deploy principal without CREATEROLE", () => {
-  /** A host's deploy login: a member of the migration owner, never able to create a role (as on Azure's). */
-  const DEPLOYER = "kernel_live_deployer";
-
   async function deployerLogin(db: IsolatedDatabase): Promise<void> {
     const exists = await db.raw("SELECT 1 FROM pg_roles WHERE rolname = $1", [DEPLOYER]);
     if (exists.rows.length === 0) {
@@ -944,8 +948,7 @@ describe("a deploy principal without CREATEROLE", () => {
     const db = await emptyDb();
     await migrateKernel(db.client, { roles: ROLES });
     await deployerLogin(db);
-    const missing = { ...ROLES, readOnly: "kernel_live_missing_readonly" };
-    await db.raw(`DROP ROLE IF EXISTS ${missing.readOnly}`);
+    const missing = { ...ROLES, readOnly: `kernel_live_missing_${RUN}` };
 
     const failure = await asDeployer(db, (client) => applyKernelRoleSplit(client, missing)).catch((cause: unknown) => cause);
     expect((failure as { code?: unknown }).code).toBe("42501");

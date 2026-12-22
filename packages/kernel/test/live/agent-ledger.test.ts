@@ -14,6 +14,7 @@
  * reserve checks the agent's envelope in the seeded envelope tables (`IDN-14`).
  */
 
+import { randomBytes } from "node:crypto";
 import { Hono } from "hono";
 import { z } from "zod";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -58,11 +59,13 @@ import { liveDbConfig } from "../../../runtime-pg/test/live/env.js";
 import { runtimeDatabase } from "./runtime-database.js";
 
 
+const RUN = randomBytes(4).toString("hex");
+/** Cluster-global, so named for this run too: two runs on one server share none, and `close` drops them. */
 const ROLES: KernelDatabaseRoles = {
-  owner: "kernel_ledger_live_owner",
-  runtime: "kernel_ledger_live_runtime",
-  operator: "kernel_ledger_live_operator",
-  readOnly: "kernel_ledger_live_readonly",
+  owner: `kernel_ledger_live_owner_${RUN}`,
+  runtime: `kernel_ledger_live_runtime_${RUN}`,
+  operator: `kernel_ledger_live_operator_${RUN}`,
+  readOnly: `kernel_ledger_live_readonly_${RUN}`,
 };
 
 const NOW = new Date("2026-05-08T18:54:00.123Z");
