@@ -70,7 +70,7 @@ import noRawSecurityHeader from "./rules/no-raw-security-header.js";
 import noResidentRuntime from "./rules/no-resident-runtime.js";
 import noRoleGate from "./rules/no-role-gate.js";
 import noSecretLogging, { optionalSecretLogging } from "./rules/no-secret-logging.js";
-import noSqlInterpolation from "./rules/no-sql-interpolation.js";
+import noSqlInterpolation, { nestedSqlInterpolation } from "./rules/no-sql-interpolation.js";
 import noSurfaceDbAccess from "./rules/no-surface-db-access.js";
 import noUnsanitizedHtml from "./rules/no-unsanitized-html.js";
 import noUntrustedNoteRender from "./rules/no-untrusted-note-render.js";
@@ -136,6 +136,7 @@ export const rules = {
   "no-secret-logging": noSecretLogging,
   "no-secret-logging-optional": optionalSecretLogging,
   "no-sql-interpolation": noSqlInterpolation,
+  "no-sql-interpolation-nested": nestedSqlInterpolation,
   "no-surface-db-access": noSurfaceDbAccess,
   "no-unsanitized-html": noUnsanitizedHtml,
   "no-untrusted-note-render": noUntrustedNoteRender,

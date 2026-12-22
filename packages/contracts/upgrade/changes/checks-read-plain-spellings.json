@@ -5,6 +5,12 @@
       "kind": "lint-rule",
       "what": "A token, header, body or credential passed to a logging call through an optional chain (req?.headers, ctx.session?.token) is refused, as the plain spelling is (SEC-05).",
       "silencer": "Log the subject, the token id or the correlation id instead of the value. A redacting logger gets the justified disable no-secret-logging takes; give this rule the same loggers and secrets options if you set them there."
+    },
+    {
+      "id": "no-sql-interpolation-nested",
+      "kind": "lint-rule",
+      "what": "An interpolated string reaching a raw-SQL call one step inside its argument is refused, as the plain argument is (SEC-06, ARCH-06): the text of a query config object (db.query({ text: `... ${id}` })) and each branch of a conditional or logical expression.",
+      "silencer": "Write a placeholder in the text and pass the value in values, and pass an identifier through assertIdentifier or escapeIdentifier. Give this rule the same calls, identifiers and trustedPaths options if you set them on no-sql-interpolation."
     }
   ]
 }

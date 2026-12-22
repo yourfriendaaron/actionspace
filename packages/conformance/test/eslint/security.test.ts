@@ -8,7 +8,7 @@ import noUnverifiedJwt from "../../src/eslint/rules/no-unverified-jwt.js";
 import noMultiAlgorithm from "../../src/eslint/rules/no-multi-algorithm-validator.js";
 import noRawEnv from "../../src/eslint/rules/no-raw-env.js";
 import noSecretLogging, { optionalSecretLogging } from "../../src/eslint/rules/no-secret-logging.js";
-import noSqlInterpolation from "../../src/eslint/rules/no-sql-interpolation.js";
+import noSqlInterpolation, { nestedSqlInterpolation } from "../../src/eslint/rules/no-sql-interpolation.js";
 import objectKeyFromGenerator from "../../src/eslint/rules/object-key-from-generator.js";
 import noUnsanitizedHtml from "../../src/eslint/rules/no-unsanitized-html.js";
 import noEmptyCatch from "../../src/eslint/rules/no-empty-catch.js";
@@ -302,6 +302,24 @@ tester.run("no-secret-logging-optional", optionalSecretLogging, {
     "logger.info(`signed in ${user?.password}`);",
     'logger.info("x", { t: request?.headers.get("x-key") });',
   ].map((code) => ({ code, filename: capabilityFile, errors: [{ messageId: "secretLogged" as const }] })),
+});
+
+tester.run("no-sql-interpolation-nested", nestedSqlInterpolation, {
+  valid: [
+    { code: 'db.query({ text: "select * from firm where id = $1", values: [id] });', filename: capabilityFile },
+    { code: 'db.query(all ? "select * from firm" : "select * from firm where id = $1", values);', filename: capabilityFile },
+    { code: "db.query({ text: `select * from ${assertIdentifier(table)}` });", filename: capabilityFile },
+    // Only a query config carries SQL under `text`.
+    { code: "tool.execute({ text: `Hello ${name}` });", filename: capabilityFile },
+    // `no-sql-interpolation` reports this; a finding is not reported twice.
+    { code: "db.query(`select * from firm where id = ${id}`);", filename: capabilityFile },
+  ],
+  invalid: [
+    "db.query({ text: `select * from firm where id = ${id}`, values: [] });",
+    "db.query(all ? 'select * from firm' : `select * from firm where id = ${id}`);",
+    "db.query(given ?? `select * from firm where id = ${id}`);",
+    "db.query({ text: all ? 'select * from firm' : 'select * from firm where id = ' + id });",
+  ].map((code) => ({ code, filename: capabilityFile, errors: [{ messageId: "interpolatedSql" as const }] })),
 });
 
 tester.run("no-sql-interpolation", noSqlInterpolation, {
