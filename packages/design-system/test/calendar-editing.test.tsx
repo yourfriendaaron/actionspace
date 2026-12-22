@@ -47,7 +47,10 @@ const WEEKLY: CalendarEvent = {
 };
 const EMPTY = { of: "meetings", firstStep: "Add a meeting to see it here." };
 
-type Deferred = PromiseWithResolvers<boolean | void>;
+interface Deferred {
+  resolve(value: boolean | void): void;
+  reject(error: Error): void;
+}
 type Change = (change: CalendarEventChange) => boolean | void | Promise<boolean | void>;
 
 let rendered: RenderedFeature | undefined;
@@ -309,9 +312,12 @@ describe("moving by pointer", () => {
     { answered: "refused", settle: (deferred: Deferred) => deferred.resolve(false) },
     { answered: "failed", settle: (deferred: Deferred) => deferred.reject(new Error("offline")) },
   ])("says and draws nothing of a change $answered after the session ended", async ({ settle }) => {
-    const deferred = Promise.withResolvers<boolean | void>();
+    let deferred: Deferred = { resolve: () => undefined, reject: () => undefined };
+    const answer = new Promise<boolean | void>((resolve, reject) => {
+      deferred = { resolve, reject };
+    });
     const announce = vi.fn();
-    start({ onEventChange: () => deferred.promise }, [STANDUP], { announce });
+    start({ onEventChange: () => answer }, [STANDUP], { announce });
     drop("standup", "2026-11-17T14:45:00Z", "2026-11-17T15:00:00Z");
     act(() => {
       endSession();
