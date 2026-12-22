@@ -627,6 +627,19 @@ export function afterRateLimits(
   return new Date(clear);
 }
 
+/**
+ * The attempts that count against `row`'s own send: an `indeterminate` row's
+ * last attempt is among those its store answers, and a retry under the same
+ * key is that attempt again. It still counts against every other message.
+ */
+function attemptsOfOthers<Attempt extends { readonly kind: string; readonly at: Date }>(row: ContactMessageRow, attempts: readonly Attempt[]): readonly Attempt[] {
+  if (row.status !== "indeterminate" || row.attempted_at === null) return attempts;
+  const attempted = row.attempted_at.getTime();
+  // Another message's attempt of the same kind at the same instant counts the same, so either may go.
+  const own = attempts.findIndex((attempt) => attempt.kind === row.kind && attempt.at.getTime() === attempted);
+  return own === -1 ? attempts : attempts.filter((_, index) => index !== own);
+}
+
 // --- The effect ---------------------------------------------------------------
 
 /** `CNT-06`. The effect a staged row is dispatched as. */
@@ -758,7 +771,7 @@ export function createContactEffects(config: ContactEffectsConfig): ContactEffec
 
     // `CNT-09`: over a limit or inside quiet hours it waits, never dropped, while its time to live allows.
     const attempts = await messages.attemptsSince({ contact_id: row.contact_id, since: new Date(at.getTime() - 24 * 3_600_000) });
-    let clear = afterRateLimits(at, row.kind, attempts, limits);
+    let clear = afterRateLimits(at, row.kind, attemptsOfOthers(row, attempts), limits);
     clear = afterQuietHours(clear, kind.quiet_hours, view.time_zone);
     if (clear.getTime() > at.getTime()) {
       if (clear.getTime() >= row.expires_at.getTime()) return settle("expired", {}, "contact_message_expired", { reason: "waited_past_ttl" });

@@ -204,6 +204,23 @@ describe("rate limits wait, never drop (CNT-09)", () => {
     expect(world.provider.sends).toHaveLength(6);
   });
 
+  it("retries a timed-out send when its backoff ends, its own attempt counted against every message but itself", async () => {
+    const world = contactsWorld();
+    const contact_id = await world.tenant();
+    for (let at = 0; at < 4; at += 1) await world.stage(contact_id);
+    world.provider.respond("timeout");
+    await world.stage(contact_id).catch(() => undefined);
+    const timedOut = [...world.memory.state.messages.values()].find((row) => row.status === "indeterminate")!;
+    // Five attempts stand: another message waits for the hour to clear.
+    const sixth = await world.stage(contact_id);
+    expect(world.memory.state.messages.get(sixth.contact_message_id)?.next_attempt_at.toISOString()).toBe(new Date(START.getTime() + HOUR).toISOString());
+
+    world.clock.now = timedOut.next_attempt_at;
+    expect((await redispatch(world, timedOut.id)).outcome).toBe("sent");
+    expect(world.memory.state.messages.get(timedOut.id)).toMatchObject({ status: "sent", attempt_count: 2 });
+    expect(world.provider.accepted).toHaveLength(5);
+  });
+
   it("counts sent and indeterminate attempts in a rolling day, per contact, at twenty", () => {
     const attempts = Array.from({ length: 20 }, (_, at) => ({ kind: `repairs.kind_${String(at % 10)}`, at: new Date(START.getTime() + at * HOUR) }));
     const at = new Date(START.getTime() + 20 * HOUR);
