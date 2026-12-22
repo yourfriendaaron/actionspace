@@ -831,6 +831,14 @@ describe("Toast", () => {
       vi.advanceTimersByTime(10_000);
     });
     expect(toast(), "held while focus is inside").not.toBeNull();
+    // Tab to the close control: focus leaves the button, not the toast.
+    act(() => {
+      (container.querySelector(".cds--actionable-notification__close-button") as unknown as { focus(): void }).focus();
+    });
+    act(() => {
+      vi.advanceTimersByTime(10_000);
+    });
+    expect(toast(), "still held while focus moves inside").not.toBeNull();
     act(() => {
       outside.focus();
     });
