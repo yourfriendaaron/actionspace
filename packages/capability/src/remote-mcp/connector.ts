@@ -497,6 +497,8 @@ export function createRemoteMcpConnector<Tools extends RemoteMcpTools>(deps: Rem
           // RFC 7009 §2.1: revoking the refresh token ends the grant; a public client names itself by client_id.
           const response = await bounded("revoke_token", TOKEN_DEADLINE_MS, seen)(endpoint, {
             method: "POST",
+            // A redirect would carry the refresh token to a server the metadata never named (`SEC-05`).
+            redirect: "manual",
             headers: { "content-type": "application/x-www-form-urlencoded" },
             body: new URLSearchParams({
               token: await deps.cipher.decrypt(row.refresh_token, sealedAs(userSub, "refresh_token")),
