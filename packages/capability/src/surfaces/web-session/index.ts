@@ -103,7 +103,7 @@ import type { IssuedTokens } from "./token-client.js";
 
 /** What `createWebSession` is built with. */
 export interface WebSessionOptions {
-  /** The app's name, `kernel.app.name`: the cookies are `__Host-<app>_session` and `__Host-<app>_signin`, and single sign-out's hop returns as `after=<app>`. */
+  /** The app's name, `kernel.app.name`: the cookies are `__Host-<app>_session` and, for each sign-in in flight, `__Host-<app>_signin.<16 characters of its state>`, and single sign-out's hop returns as `after=<app>`. */
   app: string;
   /** The app's own origin, `https://app.example`: the `Origin` an unsafe method must carry. */
   origin: string;
@@ -178,6 +178,17 @@ const HANDOFF_TTL_SECONDS = 60;
 const MAX_ENDED_ROOTS = 20;
 const DEFAULT_TOKEN_DEADLINE_MS = 15_000;
 const FLOW_TTL_SECONDS = 10 * 60;
+/** How much of a sign-in's state names its cookie; the whole of it is still compared in constant time. */
+const FLOW_ID_CHARS = 16;
+const FLOW_ID = new RegExp(`^[A-Za-z0-9_-]{${String(FLOW_ID_CHARS)}}$`);
+/**
+ * The sign-ins one browser may have in flight, and the bytes their cookies may
+ * take: every one rides each request, and with the session they stay inside
+ * the 8 KB a common proxy allows a header line. Five ordinary sign-ins take
+ * under 3 KB; long return paths and renewals of many scopes meet the bytes first.
+ */
+const MAX_FLOWS = 5;
+const MAX_FLOW_BYTES = 4096;
 const SESSION_TTL_SECONDS = JWT_LIFETIME_CEILINGS.refresh;
 /** How long a request still presenting a retired refresh token is served the current session: the kernel's overlap window (`JWT-16`). */
 const RETIRED_GRACE_MS = REFRESH_OVERLAP.seconds * 1000;
@@ -258,15 +269,25 @@ class RefreshUnavailable extends Error {
   }
 }
 
-function readCookie(c: Context, name: string): string | undefined {
-  const header = c.req.header("cookie");
-  if (header === undefined) return undefined;
-  for (const pair of header.split(";")) {
+/** The request's cookies by name, the first of a name kept, in the order sent. */
+function presentedCookies(c: Context): Map<string, string> {
+  const cookies = new Map<string, string>();
+  for (const pair of (c.req.header("cookie") ?? "").split(";")) {
     const at = pair.indexOf("=");
-    if (at < 0 || pair.slice(0, at).trim() !== name) continue;
-    return pair.slice(at + 1).trim();
+    if (at < 0) continue;
+    const name = pair.slice(0, at).trim();
+    if (!cookies.has(name)) cookies.set(name, pair.slice(at + 1).trim());
   }
-  return undefined;
+  return cookies;
+}
+
+function readCookie(c: Context, name: string): string | undefined {
+  return presentedCookies(c).get(name);
+}
+
+/** What a cookie adds to the request's `Cookie` line. */
+function cookieBytes(name: string, value: string): number {
+  return `${name}=${value}; `.length;
 }
 
 function cookieLine(name: string, value: string, maxAgeSeconds: number): string {
@@ -734,6 +755,42 @@ export function createWebSession(o: WebSessionOptions): WebSession {
     if (renewal !== undefined) state.handoffLine = noHandoff;
   }
 
+  /** The cookie of the sign-in `state` names: one each, so two tabs signing in at once both complete. */
+  function flowCookieFor(state: string): string {
+    return `${flowCookie}.${state.slice(0, FLOW_ID_CHARS)}`;
+  }
+
+  /** The sign-ins this browser has in flight, in the order sent; the bare name is one, so a sign-in begun by a release that sets it completes. */
+  function heldFlows(c: Context): [name: string, value: string][] {
+    return [...presentedCookies(c)].filter(
+      ([name]) => name === flowCookie || (name.startsWith(`${flowCookie}.`) && FLOW_ID.test(name.slice(flowCookie.length + 1))),
+    );
+  }
+
+  /** Sets a sign-in's cookie, clearing the oldest others past `MAX_FLOWS` or `MAX_FLOW_BYTES`. */
+  function setFlow(c: Context, response: Response, state: string, sealed: string): void {
+    const name = flowCookieFor(state);
+    // An expired or altered one opens to nothing and counts as the oldest; a browser sends the older first, which settles a tie.
+    const newestFirst = heldFlows(c)
+      .map(([held, value]) => ({ held, bytes: cookieBytes(held, value), at: Number(openEnvelope(o.key, "flow", value, now(), [], ["at"])?.at ?? 0) }))
+      .sort((a, b) => a.at - b.at)
+      .reverse();
+    let count = 1;
+    let bytes = cookieBytes(name, sealed);
+    for (const flow of newestFirst) {
+      count += 1;
+      bytes += flow.bytes;
+      if (count > MAX_FLOWS || bytes > MAX_FLOW_BYTES) response.headers.append("set-cookie", cookieLine(flow.held, "", 0));
+    }
+    response.headers.append("set-cookie", cookieLine(name, sealed, FLOW_TTL_SECONDS));
+  }
+
+  /** A sign-out's answer: no sign-in this browser left in flight completes after it. */
+  function clearFlows(c: Context, response: Response): Response {
+    for (const [name] of heldFlows(c)) response.headers.append("set-cookie", cookieLine(name, "", 0));
+    return response;
+  }
+
   /** A callback with no usable flow: a live session goes home, a signed-out browser is offered sign-in. */
   function stale(state: RequestState): Response {
     return state.status === "live" || state.status === "unavailable" ? redirect("/", 302) : html(staleSignInPage("/auth/login"), 200);
@@ -840,7 +897,7 @@ export function createWebSession(o: WebSessionOptions): WebSession {
         const state = randomBytes(32).toString("base64url");
         const verifier = randomBytes(32).toString("base64url");
         const challenge = createHash("sha256").update(verifier, "utf8").digest("base64url");
-        const flow = sealEnvelope(o.key, "flow", { state, verifier, return_to: returnTo, ...renews }, now(), FLOW_TTL_SECONDS);
+        const flow = sealEnvelope(o.key, "flow", { state, verifier, return_to: returnTo, at: String(now()), ...renews }, now(), FLOW_TTL_SECONDS);
         const location = kernel.authorizeUrl({
           response_type: "code",
           redirect_uri: o.redirectUri,
@@ -850,16 +907,21 @@ export function createWebSession(o: WebSessionOptions): WebSession {
           code_challenge_method: "S256",
         });
         const response = redirect(location, 302);
-        response.headers.append("set-cookie", cookieLine(flowCookie, flow, FLOW_TTL_SECONDS));
+        setFlow(c, response, state, flow);
         return response;
       });
 
       app.get("/auth/callback", async (c) => {
         const state = stateOf(c);
-        const flowValue = readCookie(c, flowCookie);
+        const presentedState = c.req.query("state");
+        // Only the cookie `state` names is read and spent, else the bare name.
+        const flows = new Map(heldFlows(c));
+        const named = flowCookieFor(presentedState ?? "");
+        const flowName = flows.has(named) ? named : flowCookie;
+        const flowValue = flows.get(flowName);
         const flow = openEnvelope(o.key, "flow", flowValue, now(), ["state", "verifier", "return_to"] as const, ["sid", "root", "sub", "had"] as const);
         const clearFlow = (response: Response): Response => {
-          response.headers.append("set-cookie", cookieLine(flowCookie, "", 0));
+          response.headers.append("set-cookie", cookieLine(flowName, "", 0));
           return response;
         };
         // A callback with none of `code`, `state` or `error` presents no credential, as a link scanner sends (`OBS-11`).
@@ -868,7 +930,8 @@ export function createWebSession(o: WebSessionOptions): WebSession {
           return flow === undefined && flowValue !== undefined ? clearFlow(stale(state)) : stale(state);
         }
         if (flow === undefined) {
-          refused(state, "callback_invalid", "login_envelope_invalid");
+          // With other sign-ins in flight, a state naming none of them is a mismatch, not a lost cookie.
+          refused(state, "callback_invalid", flowValue === undefined && flows.size > 0 ? "state_mismatch" : "login_envelope_invalid");
           return flowValue === undefined ? stale(state) : clearFlow(stale(state));
         }
         const renewing = renewal !== undefined && flow.sid !== undefined && flow.root !== undefined && flow.sub !== undefined ? { sid: flow.sid, root: flow.root, sub: flow.sub } : undefined;
@@ -893,14 +956,14 @@ export function createWebSession(o: WebSessionOptions): WebSession {
         const providerError = c.req.query("error");
         if (providerError !== undefined) {
           refused(state, "callback_invalid", "provider_error", oauthErrorCode(providerError));
-          if (renewing !== undefined && sameSecret(c.req.query("state") ?? "", flow.state)) {
+          if (!sameSecret(presentedState ?? "", flow.state)) return stale(state);
+          if (renewing !== undefined) {
             const back = unchanged(renewing.sub, providerError === "access_denied" ? "d" : "r");
             if (back !== undefined) return back;
           }
           return clearFlow(stale(state));
         }
         const code = c.req.query("code");
-        const presentedState = c.req.query("state");
         if (code === undefined || code === "" || presentedState === undefined || presentedState === "") {
           refused(state, "callback_invalid", "missing_params");
           return stale(state);
@@ -1004,7 +1067,7 @@ export function createWebSession(o: WebSessionOptions): WebSession {
         if (crossOrigin(c, origin)) return refuseCrossOrigin(c, state);
         await endSession(c, state);
         // Not a 303 to the kernel: a browser holds a form submission's redirect to `form-action 'self'`, so it continues by the page.
-        return html(signedOutPage(kernelSignOut), 200);
+        return clearFlows(c, html(signedOutPage(kernelSignOut), 200));
       });
 
       // The kernel's single sign-out hop: it ends the session only on an arrival from our own site, as the kernel follows its own hop, and returns only to the kernel's fixed sign-out.
@@ -1013,7 +1076,7 @@ export function createWebSession(o: WebSessionOptions): WebSession {
         const site = c.req.header("sec-fetch-site");
         if (site !== "same-origin" && site !== "same-site") return refuseCrossOrigin(c, state);
         await endSession(c, state);
-        return redirect(kernelSignOut, 303);
+        return clearFlows(c, redirect(kernelSignOut, 303));
       });
     },
   };
