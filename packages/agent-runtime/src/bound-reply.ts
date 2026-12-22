@@ -152,7 +152,8 @@ export function withUnreadTriggers(handoff: HandoffRecord, unread: readonly Trig
   if (unread.length > UNREAD_MAX_NAMED) named.push(`${String(unread.length - UNREAD_MAX_NAMED)} more`);
   return {
     ...handoff,
-    why_stopped: `${handoff.why_stopped} News that arrived while it worked was not read: ${named.join(", ")}.`,
+    // First, so a long reason is what the post's cap cuts.
+    why_stopped: `News that arrived while it worked was not read: ${named.join(", ")}. ${handoff.why_stopped}`,
     recommended_step: `Check the unread news first. ${handoff.recommended_step}`,
   };
 }

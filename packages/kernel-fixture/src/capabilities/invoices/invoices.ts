@@ -184,6 +184,7 @@ export function createInvoicesRegistry(changes: ChangeMarkReader): Registry {
     resource_id: ({ output }) => output.id,
     surfaces: ["rest"],
     rest: { method: "POST", path: "/v1/invoice-audit", success: 201 },
+    failure_states: [{ code: "not_found", status: 404, when: "The invoice is not recorded." }],
     input: z.strictObject({
       invoice_id: z.string().min(1).max(200),
       note: z.string().min(1).max(500),
@@ -199,7 +200,7 @@ export function createInvoicesRegistry(changes: ChangeMarkReader): Registry {
         [id, input.invoice_id, input.note],
       );
       const row = result.rows[0];
-      if (row === undefined) throw new NotFound("invoice", input.invoice_id);
+      if (row === undefined) throw new NotFound(INVOICE_RESOURCE_TYPE, input.invoice_id);
       return {
         id: String(row["id"]),
         invoice_id: String(row["invoice_id"]),

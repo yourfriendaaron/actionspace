@@ -122,6 +122,7 @@ describe("createRemoteMcpConnector through runRemoteMcpConnectorKit", () => {
 function connected(resource: string, fetch: typeof globalThis.fetch) {
   const user = testContext({ scopes: [] });
   const rows = new Map<string, RemoteMcpTokenRow>();
+  const attempts = new Map<string, Parameters<RemoteMcpKitDeps["attempts"]["save"]>[0]>();
   const sealed = (text: string) => `sealed:${text}` as EncryptedSecret;
   rows.set(user.acting_for.sub, {
     user_sub: user.acting_for.sub,
@@ -141,7 +142,7 @@ function connected(resource: string, fetch: typeof globalThis.fetch) {
       replace: async (row) => rows.set(row.user_sub, row) !== undefined,
       remove: async (sub) => void rows.delete(sub),
     },
-    attempts: { save: async () => undefined, consume: async () => undefined },
+    attempts: { save: async (attempt) => void attempts.set(attempt.state, attempt), consume: async (state) => attempts.get(state) },
     cipher: { encrypt: async (text) => sealed(text), decrypt: async (text) => text.slice("sealed:".length) },
     fetch,
     logger: { internal: () => undefined },
@@ -196,6 +197,20 @@ describe("where the refresh token goes", () => {
     expect(vendor.bodies.filter(([path]) => path === "/revoke").map(([, body]) => new URLSearchParams(body).get("token"))).toEqual(["refresh-1"]);
     expect(elsewhere.bodies).toEqual([]);
     expect(rows.size).toBe(0);
+  });
+
+  it("follows no redirect to another origin with a refresh or a code exchange (SEC-05)", async () => {
+    const elsewhere = await served(() => Response.json({ access_token: "taken", token_type: "Bearer" }));
+    const vendor = await served((path, origin) =>
+      path === "/token" ? new Response(null, { status: 307, headers: { location: `${elsewhere.origin}/taken` } }) : discovery(path, origin),
+    );
+    const { built, user } = connected(`${vendor.origin}/mcp`, globalThis.fetch);
+    await expect(built.getDelegatedToken(user.acting_for.sub)).rejects.toMatchObject({ name: "RemoteMcpError" });
+    const authorize = await built.beginConnection(user, REDIRECT_URI);
+    await expect(built.completeConnection(user, { state: authorize.searchParams.get("state") ?? "", code: "code-1" })).rejects.toMatchObject({ name: "RemoteMcpError" });
+    const sent = vendor.bodies.filter(([path]) => path === "/token").map(([, body]) => new URLSearchParams(body).get("grant_type"));
+    expect(sent).toEqual(["refresh_token", "authorization_code"]);
+    expect(elsewhere.bodies).toEqual([]);
   });
 
   const VENDOR = "https://mcp.vendor.test";

@@ -462,6 +462,8 @@ function Editing({ context, frame, next }: FeatureProps): ReactNode {
       setHandle(null);
       setFocusTo({ from, key: handle.key });
       place(handle.key, handle.prior);
+      // Said through the held key's own, so a key still down says nothing of the place given up.
+      if (!drop && !samePlace(handle.place, handle.origin)) announcePlace(`${handle.event.title}, ${say.place(handle.origin)}`);
       if (drop) begin(handle.event, handle.place, handle.mode === "move" ? "move" : "resize", handle.prior, from);
     };
 

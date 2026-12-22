@@ -377,12 +377,20 @@ describe("checkRowLevelSecurityReach, the ways round a policy checkRowLevelSecur
     ["a granted table filled from one under row-level security", COPY, READ, "table_copy", "DATA-21"],
     ["one filled through a list of columns and a storage option", "CREATE TABLE billing.recent (id) WITH (fillfactor = 70) AS SELECT id FROM billing.invoices;", READ, "table_copy", "DATA-21"],
     ["one filled from a forced table", `ALTER TABLE billing.invoices FORCE ROW LEVEL SECURITY;\n${COPY}`, READ, "table_copy", "DATA-21"],
+    ["a materialized view over a view of one", `CREATE VIEW billing.inner_view AS SELECT id FROM billing.invoices;\nCREATE MATERIALIZED VIEW billing.recent AS SELECT id FROM billing.inner_view;`, READ, "materialized_copy", "DATA-21"],
+    ["a login that inherits a domain's role and can assume one with BYPASSRLS", NOTES, `${BYPASS}CREATE ROLE example_login LOGIN;\nGRANT example_billing_runtime TO example_login;\nGRANT example_job TO example_login WITH INHERIT FALSE;`, "assumed_bypass", "DATA-21a"],
     ["a role that can assume one with BYPASSRLS", NOTES, `${BYPASS}GRANT example_job TO example_billing_runtime WITH INHERIT FALSE;`, "assumed_bypass", "DATA-21a"],
   ])("fails %s, which checkRowLevelSecurity passes", (_label, migration, split, kind, rule) => {
     expect(check(SECURED + migration, split).findings).toEqual([]);
     const verdict = reach(migration, split);
     expect(kinds(verdict)).toEqual([kind]);
     expectCites(verdict.findings[0]?.message ?? "", rule);
+  });
+
+  it("leaves a materialized view straight over such a table to checkRowLevelSecurity", () => {
+    const direct = "CREATE MATERIALIZED VIEW billing.recent AS SELECT id FROM billing.invoices;";
+    expect(kinds(check(SECURED + direct, READ))).toEqual(["materialized_copy"]);
+    expect(reach(direct, READ).findings).toEqual([]);
   });
 
   it("passes runtime-pg's ranked-read view for the role that reads the whole table beneath, and no other role", () => {
@@ -402,6 +410,10 @@ describe("checkRowLevelSecurityReach, the ways round a policy checkRowLevelSecur
     ["a view over a table that forces row-level security", `ALTER TABLE billing.invoices FORCE ROW LEVEL SECURITY;\n${VIEW}`, READ],
     ["a view over a table under none", "CREATE VIEW billing.recent AS SELECT id FROM purchasing.purchase_orders;", READ],
     ["a copy no role is granted", COPY, ""],
+    ["a view PUBLIC may write to and not read", VIEW, "GRANT INSERT ON billing.recent TO PUBLIC;"],
+    ["a table shaped by a query and filled with none of its rows", "CREATE TABLE billing.recent AS SELECT id FROM billing.invoices WITH NO DATA;", READ],
+    ["a materialized view over a view of one, granted to no role", `CREATE VIEW billing.inner_view AS SELECT id FROM billing.invoices;\nCREATE MATERIALIZED VIEW billing.recent AS SELECT id FROM billing.inner_view;`, ""],
+    ["a login that inherits the bypassing role's grants alone", NOTES, `${BYPASS}CREATE ROLE example_job_login LOGIN;\nGRANT example_job TO example_job_login;`],
     ["a copy under row-level security of its own", `${COPY}\nALTER TABLE billing.recent ENABLE ROW LEVEL SECURITY;`, READ],
     ["a table with a generated column", "CREATE TABLE billing.recent (id uuid, twice int GENERATED ALWAYS AS (1 + 1) STORED);", READ],
     ["a login with no grant of its own that assumes the bypassing role", NOTES, `${BYPASS}CREATE ROLE example_job_login LOGIN;\nGRANT example_job TO example_job_login WITH INHERIT FALSE;`],

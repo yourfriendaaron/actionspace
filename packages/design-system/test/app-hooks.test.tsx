@@ -23,7 +23,7 @@ import { ApiError, SignInRedirect, createApiClient } from "../src/app/api.js";
 import { BELOW_MD_QUERY, useBelowLg, useBelowMd } from "../src/app/breakpoints.js";
 import { prefetchResource, useResource, type Resource } from "../src/app/states.js";
 import { createLiveClient } from "../src/live/client.js";
-import { endSession, invalidateResourcePrefixes } from "../src/live/resources.js";
+import { endSession, invalidateResourcePrefixes, readStopped } from "../src/live/resources.js";
 import { DesignSystemRefusal } from "../src/refusals.js";
 
 (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -992,8 +992,11 @@ describe("useResource with a key", () => {
     await act(async () => {
       keyed.runs[0]?.resolve("invoice 1");
     });
-    act(() => endSession());
-    expect(runs[0]?.signal.aborted).toBe(true);
+    act(() => {
+      endSession();
+      // Before any render: an answer that lands ahead of one would be shown.
+      expect(runs[0]?.signal.aborted).toBe(true);
+    });
     await act(async () => {
       runs[0]?.resolve("the ended session's");
     });
@@ -1010,6 +1013,36 @@ describe("useResource with a key", () => {
       runs[1]?.resolve("after all");
     });
     expect(latest("own")).toMatchObject({ state: "ready", data: "after all" });
+  });
+
+  // Catches a session ending between a mount's render and its effects: the hook is not listening yet, and its copy of the kept answer would stay.
+  it.each([
+    ["waits when this page ended it", false],
+    ["reads again when reads may run", true],
+  ])("shows nothing of a kept answer when the session ends as the screen mounts, and %s", async (_name, again) => {
+    const { runs, loader } = scripted();
+    prefetchResource(INVOICE, loader);
+    await act(async () => {
+      runs[0]?.resolve("invoice 1");
+    });
+    function End(): ReactNode {
+      useLayoutEffect(() => {
+        endSession();
+        if (again) readStopped();
+      }, []);
+      return null;
+    }
+    show(<End key="e" />, <Read key="r" name="r" loader={loader} cacheKey={INVOICE} />);
+    expect(latest("r")).toMatchObject({ state: "loading", data: undefined });
+    await act(async () => {
+      runs.at(-1)?.resolve("the next answer");
+    });
+    expect(latest("r")).toMatchObject(again ? { state: "ready", data: "the next answer" } : { state: "loading", data: undefined });
+    act(() => readStopped());
+    await act(async () => {
+      runs.at(-1)?.resolve("the next answer");
+    });
+    expect(latest("r")).toMatchObject({ state: "ready", data: "the next answer" });
   });
 
   // Catches Back to the page a sign-out left showing a loading state for good.

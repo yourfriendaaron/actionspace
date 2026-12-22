@@ -948,6 +948,16 @@ describe("mountApp's boot data", () => {
     expect(mine()).toContain(path);
   });
 
+  // Catches a tab that stays open after its session ended answering the next person's first read from the page's old block.
+  it("reads from the network once the session has ended, though the page holds an unread answer", async () => {
+    const unread = "/v1/setup?load=unread";
+    await load((at) => ({ ...fromThePage(at), [unread]: { team: "the ended session's" } }));
+    await vi.waitFor(() => expect(shown()).toBe("from the page"));
+    act(() => live.endSession());
+    await expect(browserApiClient().get(unread)).resolves.toEqual({ team: "from the network" });
+    expect(requested).toContain(unread);
+  });
+
   // Catches a hostile value in the boot data running as script or reaching the screen altered (SEC-07).
   it("reads a hostile value back exactly, as text, and the page gains no script", async () => {
     const name = "</script><script>alert(1)</script><!--";

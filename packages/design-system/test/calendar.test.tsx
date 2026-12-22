@@ -20,6 +20,7 @@ import { Theme } from "@carbon/react";
 import type { Window } from "happy-dom";
 
 import { AnnouncerProvider } from "../src/announce.js";
+import { whenLabel } from "../src/calendar/days.js";
 import {
   Calendar,
   type CalendarEvent,
@@ -1066,6 +1067,13 @@ describe("Calendar event faces", () => {
     const piece = container.querySelector('.as-ds-calendar__grid [data-event-id="lease"]');
     expect(piece?.textContent).toContain("Monday, January 1, 2024 to Wednesday, June 30, 2027, all day");
     expect(piece?.querySelector(".as-ds-calendar__event-time")?.textContent).toBe("From Jan 1, 2024");
+  });
+
+  // Catches an event to midnight on January 1 naming that day with no year, since its last instant is in the year before.
+  it("names both years of an event that ends as a new year starts", () => {
+    expect(whenLabel({ id: "eve", title: "Year end", start: "2026-12-31T22:00:00-05:00", end: "2027-01-01T00:00:00-05:00" }, "America/New_York")).toBe(
+      "Thursday, December 31, 2026, 10:00 PM to Friday, January 1, 2027, 12:00 AM",
+    );
   });
 
   // Catches the calendar walking every day of an event: one of a hundred years would cost 36,500 days on each render.

@@ -302,13 +302,23 @@ export function createPgDomainHandles(config: PgDomainHandlesConfig): PgDomainHa
           if (ended) throw unitEnded();
           // Each statement is its own transaction: a failed one aborts nothing after it.
           if (releases) return work();
-          await handle.query(UNIT_SAVEPOINT.take);
+          // On an unopened unit it waits for the work's first statement, so work that sends none takes no connection (`DATA-14`).
+          const take = { text: UNIT_SAVEPOINT.take, values: undefined };
+          if (opening === undefined) first.push(take);
+          else await handle.query(take.text);
+          const unsent = (): boolean => {
+            if (opening !== undefined) return false;
+            first.splice(first.indexOf(take), 1);
+            return true;
+          };
           try {
             const result = await work();
+            if (unsent()) return result;
             // Refused when `work` caught a failed statement of its own: that is its failure too.
             await handle.query(UNIT_SAVEPOINT.release);
             return result;
           } catch (error) {
+            if (unsent()) throw error;
             await handle.query(UNIT_SAVEPOINT.rollback);
             await handle.query(UNIT_SAVEPOINT.release);
             throw error;

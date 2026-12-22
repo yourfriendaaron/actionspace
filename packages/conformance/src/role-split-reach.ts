@@ -11,10 +11,10 @@
  *   on outside this file;
  * - `SET` or `ALTER SYSTEM` on `session_replication_role`, which turns off
  *   triggers and foreign keys for a session;
- * - a role that holds grants on one domain's tables and can `SET ROLE` to a
- *   role that reaches another's, though it inherits none of them. A login that
- *   holds no grant on a domain's table of its own and assumes each domain role
- *   for one unit is the design, and passes;
+ * - a role that holds grants on one domain's tables, its own or inherited, and
+ *   can `SET ROLE` to a role that reaches another's. A login that holds none,
+ *   its own or inherited, and assumes each domain role for one unit is the
+ *   design, and passes, whatever `PUBLIC` holds;
  * - an audit table renamed or moved out of a name that says so, and a table
  *   that `INHERITS` one, held to `AUD-02a` as the table itself is.
  *
@@ -31,7 +31,7 @@ import type { Check } from "./check.js";
 import { cite } from "./cite.js";
 import { auditGrants, auditTablesOf, isAuditName, schemasOf } from "./role-split.js";
 import type { RoleSplitInput } from "./role-split.js";
-import { PUBLIC, ROLE_SPLIT_FILE, ownersOf, readSql, rolesAssumed, rolesOf, schemaOf, sqlOf, tableReach } from "./sql-model.js";
+import { PUBLIC, ROLE_SPLIT_FILE, ownersOf, readSql, rolesAssumed, rolesOf, rolesReached, schemaOf, sqlOf, tableReach } from "./sql-model.js";
 import type { RoleSplitOwn, SqlModel } from "./sql-model.js";
 
 const SERVER_ROLES = ["pg_read_server_files", "pg_write_server_files", "pg_execute_server_program"];
@@ -108,13 +108,13 @@ export function checkRoleSplitReach(
   };
   const reached = (role: string): Set<string> => new Set([...tableReach(model, role, true).keys()].filter(counted).map(schemaOf));
   for (const role of roles) {
-    if (role === owner || ![...(model.tableGrants.get(role)?.keys() ?? [])].some(counted)) continue;
+    if (role === owner || ![...rolesReached(model, role, true)].some((held) => [...(model.tableGrants.get(held)?.keys() ?? [])].some(counted))) continue;
     const own = reached(role);
     for (const other of [...rolesAssumed(model, role)].sort()) {
       if (other === owner) continue;
       const beyond = [...reached(other)].filter((schema) => !own.has(schema)).sort();
       if (beyond.length > 0) {
-        add("assumed_schema", "DATA-05a", `the role ${role} holds table grants in ${[...own].sort().join(" and ")} and can SET ROLE to ${other}, which reaches ${beyond.join(" and ")}; a role reaches one domain schema, and only a login with no table grant of its own assumes each domain's role`);
+        add("assumed_schema", "DATA-05a", `the role ${role} holds table grants in ${[...own].sort().join(" and ")}, its own or inherited, and can SET ROLE to ${other}, which reaches ${beyond.join(" and ")}; a role reaches one domain schema, and only a login that holds no table grant, its own or inherited, assumes each domain's role`);
       }
     }
   }

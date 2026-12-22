@@ -30,6 +30,7 @@ import { REACH_KINDS, isReachKind } from "./reach-kinds.js";
 import type { ReachKind, RegistryReachFinding } from "./reach-kinds.js";
 import type { RegistryDeltaInput } from "./report.js";
 import { pointerOf, walkSchemas } from "./schema-walk.js";
+import type { SchemaStep } from "./schema-walk.js";
 
 export interface RegistryReachVerdict {
   ok: boolean;
@@ -130,6 +131,7 @@ function compareFileKind(previous: Entry, current: Entry): Move[] {
     const [before, after] = [from[field], to[field]];
     if (field === "max_bytes") return typeof before === "number" && typeof after === "number" && after < before;
     if (field === "content_types") return Array.isArray(before) && Array.isArray(after) && after.every((type) => before.includes(type));
+    if (field === "scan") return isObject(before) && before["none"] === true && isObject(after) && typeof after["scanner"] === "string";
     return field === "data_class" && classFell(after, before);
   };
   return [...new Set([...Object.keys(from), ...Object.keys(to)])]
@@ -137,7 +139,18 @@ function compareFileKind(previous: Entry, current: Entry): Move[] {
     .map((field) => ({ kind: "file_kind_moved_beside", path: `file_kind.${field}`, from: from[field], to: to[field], detail: `the stored-file declaration's ${field} moved beside a loosened field.` }));
 }
 
-/** `CAP-06`: a union with a member no earlier member covers, an `allOf` that lost one, or either gone. */
+/** Whether the schema at `at`, its union gone, accepts nothing one of the union's `members` refused; false where a `$ref` stands on either side, as neither is read outside its document. */
+function keepsAMember(members: readonly unknown[], root: unknown, at: readonly SchemaStep[]): boolean {
+  let schema = root;
+  for (const step of at) {
+    const within = isObject(schema) ? (typeof step === "string" ? schema[step] : schema["properties"]) : undefined;
+    schema = typeof step === "string" ? within : isObject(within) ? within[step.property] : undefined;
+  }
+  const readable = (one: unknown): boolean => isObject(one) && !JSON.stringify(one).includes('"$ref"');
+  return readable(schema) && members.some((member) => readable(member) && covers(member, schema));
+}
+
+/** `CAP-06`: a union with a member no earlier member covers, an `allOf` that lost one, or either gone with nothing as narrow in its place. */
 function compareUnions(previous: Entry, current: Entry): Move[] {
   return ["input", "output"].flatMap((side) =>
     walkSchemas(previous[side], current[side]).flatMap((move): Move[] => {
@@ -146,7 +159,7 @@ function compareUnions(previous: Entry, current: Entry): Move[] {
       const to: unknown[] = Array.isArray(move.to) ? move.to : [];
       const all = move.keyword === "allOf";
       const wider =
-        to.length === 0 ||
+        (to.length === 0 && (all || !keepsAMember(from, current[side], move.at))) ||
         (all ? from.some((member) => !to.some((held) => covers(member, held))) : to.some((member) => !from.some((held) => covers(held, member))));
       if (!wider) return [];
       const path = pointerOf(side, move);

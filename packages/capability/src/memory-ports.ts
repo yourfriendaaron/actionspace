@@ -9,6 +9,7 @@
  */
 
 import type { AuditEmitter, AuditEnvelope, AuditExternalRef } from "./audit.js";
+import { inTurns } from "./in-turns.js";
 import { mergeLogEvents, permittedLogFields } from "./log-events.js";
 import { reportedMicroUnits } from "./invocation-context.js";
 import type { LogEventCatalog } from "./log-events.js";
@@ -682,20 +683,8 @@ export function createMemoryEffects(
       return true;
     },
     dueReconcile: async ({ now, limit, retry_seconds }) => {
-      const turns = new Map<string | undefined, number>();
-      const due = [...kept.values()]
-        .filter((row) => row.next_ask.getTime() <= now.getTime())
-        .sort((a, b) => a.kept_at.getTime() - b.kept_at.getTime())
-        // `ARCH-22k`: in turns by the actor each row was staged for, oldest first within each.
-        .map((row) => {
-          const actor = actors.get(intentKey(row.effect))?.sub;
-          const turn = turns.get(actor) ?? 0;
-          turns.set(actor, turn + 1);
-          return { row, turn };
-        })
-        .sort((a, b) => a.turn - b.turn)
-        .slice(0, limit)
-        .map(({ row }) => row);
+      const asked = [...kept.values()].filter((row) => row.next_ask.getTime() <= now.getTime()).sort((a, b) => a.kept_at.getTime() - b.kept_at.getTime());
+      const due = inTurns(asked, (row) => actors.get(intentKey(row.effect))?.sub).slice(0, limit);
       for (const row of due) row.next_ask = new Date(now.getTime() + retry_seconds * 1000);
       return due.map(({ next_ask: _next, ...intent }) => intent);
     },

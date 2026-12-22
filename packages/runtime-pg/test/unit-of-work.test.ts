@@ -26,7 +26,7 @@ interface Pool {
   connect: () => Promise<RuntimePgConnection>;
 }
 
-function pool(options: { failOn?: string; connectFails?: boolean; slowConnect?: boolean } = {}): Pool {
+function pool(options: { failOn?: string; connectFails?: boolean; slowConnect?: boolean; commitRollsBack?: boolean } = {}): Pool {
   const state: Pool = {
     sent: [],
     taken: 0,
@@ -39,7 +39,7 @@ function pool(options: { failOn?: string; connectFails?: boolean; slowConnect?: 
         query: async (text) => {
           state.sent.push(text);
           if (options.failOn !== undefined && text.startsWith(options.failOn)) throw new Error(`refused: ${text}`);
-          return { rows: [] };
+          return { rows: [], ...(options.commitRollsBack === true && text === "COMMIT" ? { command: "ROLLBACK" } : {}) };
         },
         release: async () => {
           state.released += 1;
@@ -85,6 +85,22 @@ describe("a unit of work", () => {
     await write.rollback();
     expect(other.sent).toEqual(["BEGIN", "INSERT 1", "ROLLBACK"]);
     expect(other).toMatchObject({ taken: 1, released: 1 });
+  });
+
+  it("takes no connection for a savepoint whose work sends nothing, and sends it ahead of the first statement of work that does (DATA-14)", async () => {
+    const held = pool({ failOn: "BAD" });
+    const write = await handlesOf(held, false).begin({ domain: "crm", read_only: false });
+    const handle = pgHandleOf(write);
+    expect(await write.savepoint!(async () => "read elsewhere")).toBe("read elsewhere");
+    await expect(write.savepoint!(() => Promise.reject(new Error("the reader failed")))).rejects.toThrow("the reader failed");
+    expect(held).toMatchObject({ taken: 0, sent: [] });
+    await expect(write.savepoint!(() => handle.query("BAD"))).rejects.toThrow("refused: BAD");
+    await write.savepoint!(() => handle.query("SELECT 1"));
+    await handle.query("INSERT 1");
+    await write.commit();
+    const [take, back, done] = ["SAVEPOINT unit_part", "ROLLBACK TO SAVEPOINT unit_part", "RELEASE SAVEPOINT unit_part"];
+    expect(held.sent).toEqual(["BEGIN", take, "BAD", back, done, take, "SELECT 1", done, "INSERT 1", "COMMIT"]);
+    expect(held).toMatchObject({ taken: 1, released: 1 });
   });
 
   it("opens once for first statements awaited in parallel", async () => {
@@ -252,6 +268,13 @@ describe("a read unit, which releases its connection between statements (DATA-14
     expect(other.sent).toEqual(["BEGIN", "INSERT 1", "COMMIT"]);
     const foreign = { query: async () => ({ rows: [{ one: 1 }] }) };
     expect(await pgOneTransaction(foreign, (session) => session.query("SELECT 1"))).toEqual({ rows: [{ one: 1 }] });
+  });
+
+  it("fails a group PostgreSQL rolled back at its COMMIT, and returns the connection", async () => {
+    const held = pool({ commitRollsBack: true });
+    const read = await handlesOf(held).begin({ domain: "crm", read_only: true });
+    await expect(pgOneTransaction(pgHandleOf(read), (session) => session.query("SELECT 1"))).rejects.toThrow(/rolled the transaction back at COMMIT/);
+    expect(held).toMatchObject({ taken: 1, released: 1 });
   });
 
   it("runs statements awaited in parallel one at a time, on one connection after another, in the order issued", async () => {

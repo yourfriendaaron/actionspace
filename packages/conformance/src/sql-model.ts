@@ -818,7 +818,7 @@ export function readSql(sources: readonly MigrationSource[]): SqlModel {
         const afterColumns = create.rest.startsWith("(") ? (parenGroup(create.rest)?.after ?? "") : create.rest;
         const inherited = /^\s*INHERITS\s*(\(.*)$/is.exec(afterColumns);
         if (inherited !== null) table.inherits = splitTop(parenGroup(inherited[1] ?? "")?.inside ?? "", ",").map((name) => resolve(name));
-        if (/^\s*(?:USING\s+\S+\s+)?(?:WITH\s*\([^)]*\)\s*|WITHOUT\s+OIDS\s+)?(?:TABLESPACE\s+\S+\s+)?AS\b/i.test(afterColumns)) table.copiedFrom = viewSources(afterColumns, (written) => resolve(written));
+        if (/^\s*(?:USING\s+\S+\s+)?(?:WITH\s*\([^)]*\)\s*|WITHOUT\s+OIDS\s+)?(?:TABLESPACE\s+\S+\s+)?AS\b/i.test(afterColumns) && !/\bWITH\s+NO\s+DATA\s*$/i.test(afterColumns)) table.copiedFrom = viewSources(afterColumns, (written) => resolve(written));
         const created = before === undefined || !create.ifNotExists;
         for (const part of splitTop(create.rest.startsWith("(") ? (parenGroup(create.rest)?.inside ?? "") : "", ",")) {
           if (/^LIKE\b/i.test(part)) table.copied = true;
@@ -934,6 +934,7 @@ export function readSql(sources: readonly MigrationSource[]): SqlModel {
           const key = resolve(name);
           holder(key).delete(key);
           model.foreignKeys = model.foreignKeys.filter((fk) => fk.from !== key);
+          for (const granted of model.grantOptions.values()) granted.delete(`TABLE ${key}`);
         }
         continue;
       }

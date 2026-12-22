@@ -1104,6 +1104,8 @@ describe("the loosenings auditRegistryDelta leaves quiet (CAP-14)", () => {
     ["an output union that gained a member", { output: field({ anyOf: [short] }) }, { output: field({ anyOf: [short, { type: "object" }] }) }, ["union_widened output#/properties/note/anyOf"]],
     ["a union member's bound raised", { input: field({ anyOf: [short, none] }) }, { input: field({ anyOf: [{ type: "string", maxLength: 99 }, none] }) }, ["union_widened input#/properties/note/anyOf"]],
     ["a union gone", { input: field({ anyOf: [short, none] }) }, { input: field({ type: ["string", "null"] }) }, ["union_widened input#/properties/note/anyOf"]],
+    ["a union gone for a schema wider than each member", { input: field({ anyOf: [short, none] }) }, { input: field({ type: "string", maxLength: 11 }) }, ["union_widened input#/properties/note/anyOf"]],
+    ["a union gone for a reference no member is compared through", { input: { ...field({ anyOf: [{ type: "object", properties: { a: { $ref: "#/$defs/note" } } }, none] }), $defs: { note: short } } }, { input: { ...field({ type: "object", properties: { a: { $ref: "#/$defs/note" } } }), $defs: { note: { type: "string", maxLength: 11 } } } }, ["union_widened input#/properties/note/anyOf"]],
     ["an allOf that lost a member", { input: field({ allOf: [short, { pattern: "^a" }] }) }, { input: field({ allOf: [short] }) }, ["union_widened input#/properties/note/allOf"]],
     [
       "a union widened beside a loosened constraint",
@@ -1134,6 +1136,8 @@ describe("the loosenings auditRegistryDelta leaves quiet (CAP-14)", () => {
     ["a search class raised", search({ data_class: "internal" }), search({})],
     ["a type removed beside a raised size", fileKind({ content_types: ["application/pdf", "text/plain"] }), fileKind({ max_bytes: 20 })],
     ["a union narrowed, reordered or bounded tighter", { input: field({ anyOf: [short, none, { type: "object" }] }) }, { input: field({ anyOf: [none, { type: "string", maxLength: 5 }] }) }],
+    ["a scanner first named beside a raised size", fileKind({ scan: { none: true, reason: "plain text" } }), fileKind({ max_bytes: 20, scan: { scanner: "a" } })],
+    ["a union gone for one of its members", { input: field({ anyOf: [short, none] }) }, { input: field({ type: "string", maxLength: 5 }) }],
     ["a union first declared", { input: field({}) }, { input: field({ anyOf: [short, none] }) }],
     ["a visibility declaration gone, which is visibility_dropped", { visibility: team }, { visibility: null }],
     ["a relation list gained beside a repoint, whose visibility_widened marker holds both values", { visibility: team }, { visibility: { resource: "crm.org", relation: ["member", "guest"], id: "team_id" } }],

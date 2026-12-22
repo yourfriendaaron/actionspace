@@ -442,6 +442,12 @@ describe("define: CAP-22 and CAP-23, what a write has to declare", () => {
     expect(naming(versioned.partial({ expected_updated_at: true }))).not.toThrow();
     // An upsert's create branch has no prior version to name.
     expect(naming(z.union([versioned, unversioned]))).not.toThrow();
+    // A batch carries one version a row, named bare or by its path.
+    const batch = (item: z.ZodType, expected_version: string) => () =>
+      reg().define(descriptor({ input: z.strictObject({ items: z.array(item) }), max_batch: 25, batch_path: "items", concurrency: { expected_version } }));
+    expect(batch(versioned, "expected_updated_at")).not.toThrow();
+    expect(batch(versioned, "items.expected_updated_at")).not.toThrow();
+    expect(batch(unversioned, "expected_updated_at")).toThrow(/names no field of the input schema.*\(CAP-22\)/);
   });
 
   it("accepts a write with no idempotency, which runs every repeat", () => {

@@ -43,7 +43,7 @@
  *   headers, `Accept` among them) are sent as one request, each caller with
  *   its own copy of the answer and its own abort; the request is cut off once
  *   every caller has let go. A read never joins one sent before a write or a
- *   change read answered, and a read asked once a write answered waits for
+ *   change read answered or the session ended, and a read asked once a write answered waits for
  *   that write's change read, so the change read's re-read joins it. Another
  *   origin's request, a `Request` object and the change read are never
  *   shared.
@@ -915,6 +915,8 @@ export function createLiveClient(options: LiveClientOptions): LiveClient {
     });
     // Here the page is leaving for sign-in, and a read sent now could still be answered under the old session; a page another tab signed out stays and reads again.
     unsubscribeSession = onSessionEnd((readAgain) => {
+      // A read asked from here on never joins one sent under the session that ended.
+      readsInFlight = new Map();
       forgetAnswers();
       if (readAgain) readBlanked();
     });

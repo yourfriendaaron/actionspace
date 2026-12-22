@@ -459,6 +459,9 @@ describe("mandate bounds", () => {
     // Its own officer changes it, and naming another of their grants moves it nowhere.
     await expect(w.person(change)).resolves.toMatchObject({ id: created.id });
     expect(w.funding.store.payeeGrants.get(created.id)).toBe(grantId.funding_grant_id);
+    // One no grant governs is nobody's to change: its next delivery would be paid to what the change named.
+    w.funding.store.payeeGrants.delete(created.id);
+    await expect(w.person({ ...change, input: { ...change.input, expected_version: created.version + 1 } })).rejects.toMatchObject({ status: 404, code: "not_found" });
   });
 
   it("records no delivery on one grant for a payee another grant funds, and takes a payee that records none", async () => {

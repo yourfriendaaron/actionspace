@@ -595,7 +595,7 @@ Carbon lacks follows the same split (`DSN-01`).
   the event leaving `events` close it. A chip is one link or one button and
   holds no actions of its own: they live in the popup. An event nothing
   answers, with no `href`, `onEventSelect`, `eventPanel` or `onEventChange`,
-  is a note that takes focus to show its hint, never a button. An event with no title
+  is never a button, and in the grid a note that takes focus to show its hint. An event with no title
   reads "(No title)"; one with no start or end it can read, or a timed one that
   ends before it starts, is left off and reported once through `reportError`.
   The month grid keeps one tab stop, the focused day: arrows, Home, End, Page
@@ -1386,7 +1386,8 @@ The engine owns the rest, whichever data layer drives it:
   audited once; each caller gets its own copy of the answer and its own
   abort, and the request is cut off once every caller has let go and none
   asks it again in that turn. A read never joins one sent before a write
-  through `client.fetch` or a change read answered. A read asked once a
+  through `client.fetch` or a change read answered, or before the session
+  ended. A read asked once a
   write answered waits until that write's change read answers (whatever
   it answers), so the change read's re-read joins it and each screen reads
   once per write; a hidden or stopped page, which reads no changes then,

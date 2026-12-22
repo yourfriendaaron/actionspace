@@ -59,7 +59,7 @@ export function stripSql(sql: string, bodies?: string[], options: { keepLiterals
       out += " ";
     } else if (ch === "'") {
       const start = i;
-      const escapes = /(?:^|[^\w$"])[eE]$/.test(sql.slice(Math.max(0, i - 2), i));
+      const escapes = /(?:^|[^\w$"\u0080-\uffff])[eE]$/.test(sql.slice(Math.max(0, i - 2), i));
       i += 1;
       while (i < sql.length) {
         if (sql[i] === "'" && sql[i + 1] === "'") i += 2;

@@ -955,9 +955,9 @@ connection):
   inside the transaction `outer` holds, so an operator command's several
   invocations commit together or not at all when its owner ends `outer`. A
   unit's exact `BEGIN`, `COMMIT` and `ROLLBACK` become `SAVEPOINT`,
-  `RELEASE` and `ROLLBACK TO`; any other transaction control is refused, as
-  is a unit ending out of order, and a connection released inside its
-  savepoint rolls back to it.
+  `RELEASE` and `ROLLBACK TO`, and its own `savepoint` passes through; any
+  other transaction control is refused, as is a unit ending out of order,
+  and a connection released inside its savepoint rolls back to it.
 - `connectionsOf(db)` hands such a database to `createPgDomainHandles` or the
   rate limiter. With `enclosedIn`, give the handles `openAt: "begin"`, so the
   savepoints are taken in the order the units began.

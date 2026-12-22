@@ -367,6 +367,24 @@ describe("moving by keyboard", () => {
     expect(vi.mocked(context().announce).mock.calls.slice(1)).toEqual([["Standup, Tuesday 10:00 AM to 10:15 AM"]]);
   });
 
+  // Catches a move cancelled with its arrow still held saying the time it no longer has, once the arrow comes up.
+  it("says the place an event was put back to when a held move is cancelled, and nothing after", () => {
+    start({ onEventChange: vi.fn<Change>() });
+    act(() => {
+      frame().popupActions(STANDUP)[0]?.run(STANDUP);
+    });
+    const grip = container().querySelector('[role="application"]');
+    press("ArrowDown", grip);
+    act(() => {
+      grip?.dispatchEvent(new page.KeyboardEvent("keydown", { key: "ArrowDown", repeat: true, bubbles: true, cancelable: true }));
+    });
+    press("Escape", grip);
+    act(() => {
+      container().dispatchEvent(new page.KeyboardEvent("keyup", { key: "ArrowDown", bubbles: true }));
+    });
+    expect(vi.mocked(context().announce).mock.calls).toEqual([["Standup, Tuesday 9:15 AM to 9:30 AM"], ["Standup, Tuesday 9:00 AM to 9:15 AM"]]);
+  });
+
   // Catches a step that goes back over a clock change, lands on the wrong pass of a repeated hour, or a day's move that loses the clock time.
   it.each([
     // [zone, day, the start, key, the start it sends]

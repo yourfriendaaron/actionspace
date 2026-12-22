@@ -469,7 +469,7 @@ export function reviewRefOf(row: Pick<MandateRow, "id" | "reviewDueAt">): string
  * (`conflict`).
  */
 export async function completeMandateReview(
-  stores: Pick<MandateStores, "mandates" | "agents"> & { inbox: InboxStore },
+  stores: Pick<MandateStores, "mandates">,
   input: { id: string; actorSub: string; now: Date; reviewDays: number },
 ): Promise<MandateRow> {
   const row = await stores.mandates.find(input.id);
