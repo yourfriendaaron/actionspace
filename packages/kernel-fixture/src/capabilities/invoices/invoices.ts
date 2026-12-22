@@ -5,7 +5,7 @@
  * fixture's `billing.invoice_audit`.
  */
 
-import { defineListChanges, listInput, listOutput, pageResult, pageWindow, Registry } from "@yourfriendaaron/capability";
+import { defineListChanges, listInput, listOutput, NotFound, pageResult, pageWindow, Registry } from "@yourfriendaaron/capability";
 import type { ChangeMarkReader } from "@yourfriendaaron/capability";
 import type { Queryable } from "@yourfriendaaron/runtime-pg";
 import { z } from "zod";
@@ -142,6 +142,8 @@ export function createInvoicesRegistry(changes: ChangeMarkReader): Registry {
     required_scope: INVOICES_WRITE_SCOPE,
     audit_action: "billing.create_invoice",
     side_effects: ["write"],
+    // The form's second press, or a retry after no answer, is the same invoice (`CAP-23`).
+    idempotency: "key",
     confirmed_by: "none",
     data_class: "internal",
     resource_type: INVOICE_RESOURCE_TYPE,
@@ -192,12 +194,12 @@ export function createInvoicesRegistry(changes: ChangeMarkReader): Registry {
       const id = `aud_${crypto.randomUUID()}`;
       const result = await db.query(
         `INSERT INTO billing.invoice_audit (id, invoice_id, note)
-         VALUES ($1, $2, $3)
+         SELECT $1, invoices.id, $3 FROM billing.invoices WHERE invoices.id = $2
          RETURNING id, invoice_id, note, created_at`,
         [id, input.invoice_id, input.note],
       );
       const row = result.rows[0];
-      if (row === undefined) throw new Error("the invoice audit insert answered no row");
+      if (row === undefined) throw new NotFound("invoice", input.invoice_id);
       return {
         id: String(row["id"]),
         invoice_id: String(row["invoice_id"]),

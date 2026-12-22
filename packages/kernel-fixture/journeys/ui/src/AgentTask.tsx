@@ -183,7 +183,7 @@ export function AgentTask({ taskId }: { taskId: string }): ReactNode {
     return data === WITHDRAWN_TASK ? (
       <main data-testid="agent-task-page">
         <Heading>Agent task</Heading>
-        <p data-testid="agent-task-error">This task is not one you can watch. Ask the person who requested it.</p>
+        <p role="alert" data-testid="agent-task-error">This task is not one you can watch. Ask the person who requested it.</p>
       </main>
     ) : error !== null ? (
       <main data-testid="agent-task-page">
@@ -194,6 +194,7 @@ export function AgentTask({ taskId }: { taskId: string }): ReactNode {
       </main>
     ) : (
       <main data-testid="agent-task-page">
+        <Heading>Agent task</Heading>
         <p data-testid="agent-task-loading">Loading…</p>
       </main>
     );
@@ -201,11 +202,14 @@ export function AgentTask({ taskId }: { taskId: string }): ReactNode {
   const state = STATE_LABELS[data.state];
   return (
     <main data-testid="agent-task-page">
+      <Heading>Agent task</Heading>
       <Section>
-        <Heading>Agent task</Heading>
-        <Tag type={state.type} data-testid="agent-task-state">
-          {state.label}
-        </Tag>
+        {/* Announced as it changes; the steps and counts, which move at every round, are not. */}
+        <div role="status">
+          <Tag type={state.type} data-testid="agent-task-state">
+            {state.label}
+          </Tag>
+        </div>
         {data.view === "outline" ? (
           <p data-testid="agent-task-outline">You see this task's outline. Its requester also sees what each step said.</p>
         ) : null}

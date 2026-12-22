@@ -3,7 +3,8 @@
  * The agent task view (`journeys/ui`): a poll that fails behind a task view
  * already shown leaves that view on screen; a task the reader may not watch
  * says so, on its first read or a later one, and stays withdrawn; a first
- * read that fails for a passing reason shows that failure with a retry.
+ * read that fails for a passing reason shows that failure with a retry. The
+ * page has its h1 throughout and announces a changed state.
  */
 
 import { dirname, join } from "node:path";
@@ -143,6 +144,25 @@ async function onHeldTime(run: (pass: (ms: number) => Promise<void>) => Promise<
 }
 
 describe("the agent task view", () => {
+  it("has one h1 from its first load, and announces the state where it stands", async () => {
+    let answer: (response: Response) => void = () => undefined;
+    const { fetch } = routes((turn) =>
+      turn === 1 ? () => new Promise<Response>((resolve) => (answer = resolve)) : turn === 2 ? () => json(200, { ...RUNNING, state: "waiting" }) : "hold",
+    );
+    const el = await mounted(fetch);
+    const h1s = (): (string | null)[] => [...el.querySelectorAll("h1")].map((each) => each.textContent);
+    expect(h1s()).toEqual(["Agent task"]);
+    await act(async () => answer(json(200, RUNNING)));
+    await waitForRender(() => expect(el.querySelector('[role="status"]')?.textContent).toBe("Working"));
+    expect(h1s()).toEqual(["Agent task"]);
+    const region = el.querySelector('[role="status"]');
+    await waitForRender(() => {
+      focusManager.setFocused(false);
+      focusManager.setFocused(true);
+      expect(region?.textContent).toBe("Waiting");
+    });
+  });
+
   it.each(["fail", "fault"] as const)("keeps the task on screen when a poll behind it meets %s", async (failure) => {
     const { fetch, reads } = routes((turn) => (turn === 1 ? "answer" : turn === 2 ? failure : "hold"));
     const el = await mounted(fetch);

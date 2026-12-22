@@ -1,8 +1,8 @@
 /**
- * Whether a failed poll read shows the screen as unavailable. A read the
+ * Whether a failed poll read counts as one the app did not answer. A read the
  * poll aborted because the page hid, the poll stopped or a newer read
  * superseded it changes nothing on screen; one aborted by the poll's own
- * deadline (a `TimeoutError`) is a failure the screen shows.
+ * deadline (a `TimeoutError`) is a read nobody answered.
  */
 export function showsReadFailure(signal: AbortSignal): boolean {
   if (!signal.aborted) return true;
