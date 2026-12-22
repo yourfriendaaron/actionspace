@@ -427,6 +427,57 @@ describe("mandate bounds", () => {
     await expect(w.person(change)).resolves.toMatchObject({ id: office.payee_id });
   });
 
+  /** A second grant the officer and the grant manager also hold, with one purchase on it. */
+  function otherGrant(w: Awaited<ReturnType<typeof agentWorld>>): { funding_grant_id: string; purchase_request_id: string } {
+    const { store, seed } = w.funding;
+    store.grants.set("grant_other", { ...seed.grant, id: "grant_other", reference: "GR-OTHER" });
+    for (const [relation, subjectSub] of [
+      [N.relation_finance_officer, OFFICER],
+      [N.relation_grant_manager, MANAGER],
+    ] as const) {
+      store.relations.push({ resource: N.resource_funding_grant, id: "grant_other", relation, subjectSub });
+    }
+    const own = store.purchaseRequests.get(j8PurchaseId("A"))!;
+    store.insertPurchaseRequest({ ...own, id: "prq_other", funding_grant_id: "grant_other", reference: "PR-OTHER" });
+    return { funding_grant_id: "grant_other", purchase_request_id: "prq_other" };
+  }
+
+  it("records the grant a payee is created on, and answers an officer of another grant 404 for it before any delivery pays it (AUTHZ-04)", async () => {
+    const w = await agentWorld({ deliveries: [] });
+    const other = otherGrant(w);
+    const outsider = "usr_other_officer";
+    w.funding.store.relations.push({ resource: N.resource_funding_grant, id: other.funding_grant_id, relation: N.relation_finance_officer, subjectSub: outsider });
+    const details = { display_name: "Bench Supplies", rail: "bank", currency: GBP, instrument_ref: "ba_ref_bench" };
+    const created = (await w.person({ capability: N.record_supplier_payee, input: { ...grantId, ...details } })) as { id: string; version: number };
+    expect(w.funding.store.payeeGrants.get(created.id)).toBe(grantId.funding_grant_id);
+    const change = {
+      capability: N.record_supplier_payee,
+      input: { ...details, funding_grant_id: other.funding_grant_id, payee_id: created.id, expected_version: created.version, instrument_ref: "ba_ref_outsider" },
+    };
+    await expect(w.person(change, outsider)).rejects.toMatchObject({ status: 404, code: "not_found" });
+    expect(w.funding.money.state.payees.get(created.id)).toMatchObject({ version: created.version, instrument_ref: "ba_ref_bench" });
+    // Its own officer changes it, and naming another of their grants moves it nowhere.
+    await expect(w.person(change)).resolves.toMatchObject({ id: created.id });
+    expect(w.funding.store.payeeGrants.get(created.id)).toBe(grantId.funding_grant_id);
+  });
+
+  it("records no delivery on one grant for a payee another grant funds, and takes a payee that records none", async () => {
+    const w = await agentWorld({ deliveries: [] });
+    const deliver = { capability: N.record_purchase_delivery, input: { ...otherGrant(w), payee_id: w.funding.seed.payees.office.payee_id, payable_minor: 10_000 } };
+    await expect(w.person(deliver, MANAGER)).rejects.toMatchObject({ status: 404, code: "not_found" });
+    expect(w.funding.store.deliveries.size).toBe(0);
+    w.funding.store.payeeGrants.delete(w.funding.seed.payees.office.payee_id);
+    await expect(w.person(deliver, MANAGER)).resolves.toMatchObject({ version: 1 });
+  });
+
+  it("pays no delivery whose payee another grant funds", async () => {
+    const w = await agentWorld({ deliveries: ["A"] });
+    w.funding.store.payeeGrants.set(w.funding.seed.payees.office.payee_id, otherGrant(w).funding_grant_id);
+    expect(await errorOf(w.act(call.pay("A")))).toMatchObject({ status: 404, code: "not_found" });
+    expect(pays(w.funding.provider)).toEqual([]);
+    expect(reservationsOf(w.ledger, payoutKey("A")).filter((row) => row.state === "reserved")).toEqual([]);
+  });
+
   it("keeps no hold whose inbox post was refused, so the retry reaches the grant manager (CAP-30c)", async () => {
     const w = await agentWorld();
     const hold = { capability: N.stage_hold, input: { ...grantId, purchase_request_id: j8PurchaseId("A") } };

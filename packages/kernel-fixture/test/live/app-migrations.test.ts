@@ -45,6 +45,25 @@ describe("the fixture app's migrations", () => {
   });
 });
 
+describe("the funding app's payee grants (0005_payee_grant.sql)", () => {
+  it("records one funding grant for a payee, and leaves a payee that records none valid", async () => {
+    const connection = await db.connect();
+    try {
+      await applyMigrations(connection, { app: "runtime-pg-fixture", dir: RUNTIME_PG_MIGRATIONS, roleSplit: false });
+      await applyMigrations(connection, { app: "invoices", dir, roleSplit: false });
+    } finally {
+      await connection.release();
+    }
+    await db.raw(`INSERT INTO funding.payee_grant (payee_id, funding_grant_id) VALUES ('pye_x', 'grant_x'), ('pye_old', NULL)`);
+    await expect(db.raw(`INSERT INTO funding.payee_grant (payee_id, funding_grant_id) VALUES ('pye_x', 'grant_y')`)).rejects.toMatchObject({ code: "23505" });
+    const { rows } = await db.raw("SELECT payee_id, funding_grant_id FROM funding.payee_grant ORDER BY 1");
+    expect(rows).toEqual([
+      { payee_id: "pye_old", funding_grant_id: null },
+      { payee_id: "pye_x", funding_grant_id: "grant_x" },
+    ]);
+  });
+});
+
 describe("the lab app's migration (0004_lab.sql)", () => {
   it("is written with the app's files and lays out the lab schema's tables", async () => {
     const connection = await db.connect();
