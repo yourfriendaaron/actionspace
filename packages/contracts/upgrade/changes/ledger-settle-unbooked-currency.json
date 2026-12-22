@@ -1,0 +1,8 @@
+{
+  "fixtures": [
+    {
+      "what": "settle_agent_model_spend answers 409 conflict (kernel.currency_mismatch) for a non-zero entry of `amounts` in a currency the reservation never booked, and keeps the hold. It was answered `settled`, with the hold freed and that amount counted in no bucket. Reserve every currency an act may move.",
+      "grep": "settle_agent_model_spend|/settle\\b|ledger\\.settle\\("
+    }
+  ]
+}

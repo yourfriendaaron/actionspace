@@ -166,19 +166,29 @@ export function agentTaskBucketSubject(app: string, task_id: string): string {
  * Opens an orchestrator task's bucket: the allowance its workers' reservations
  * book (`CAP-18b`), under the calling app. The worker-task route calls it; a
  * reservation naming a parent task with no bucket in a dimension it needs is
- * refused. An open bucket keeps its limits: a second open never widens it.
+ * refused. An open bucket keeps its limits, whatever day it opened: a
+ * reservation books every one the task holds, so a second open of its window
+ * kind and currency opens and widens nothing. The lock makes concurrent first
+ * opens on two days one, which the key, naming the day, does not.
  */
 export async function openAgentTaskBucket(
   client: SqlClient,
   input: { app: string; task_id: string; window_kind: AgentLedgerWindow; window_start: string; currency: string; limit_micro: number; limit_count: number | null; now: Date },
 ): Promise<void> {
+  const subject = agentTaskBucketSubject(input.app, input.task_id);
+  // Held to the end of the caller's transaction: a concurrent open reads the committed bucket.
+  await client.query(`SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`, [`agent_task_bucket:${subject}:${input.currency}`]);
   await client.query(
     `INSERT INTO kernel.agent_ledger_bucket (id, kind, subject, window_kind, window_start, currency, limit_micro, limit_count, direction)
-     VALUES ($1, 'task', $2, $3, $4::date, $5, $6, $7, 'out')
+     SELECT $1, 'task', $2::text, $3::text, $4::date, $5::text, $6::bigint, $7::bigint, 'out'
+      WHERE NOT EXISTS (
+              SELECT 1 FROM kernel.agent_ledger_bucket
+               WHERE kind = 'task' AND subject = $2::text AND window_kind = $3::text AND currency = $5::text AND direction = 'out'
+            )
      ON CONFLICT (kind, subject, window_kind, window_start, currency, direction) DO NOTHING`,
     [
       `${BUCKET_PREFIX}${ulid(input.now.getTime())}`,
-      agentTaskBucketSubject(input.app, input.task_id),
+      subject,
       input.window_kind,
       input.window_start,
       input.currency,
@@ -383,7 +393,8 @@ function reservationColumns(input: ReserveInput): {
 /**
  * Books the reservation against every bucket it touches, or refuses. A repeat
  * of an `operation_id` answers the reservation it booked: concurrent repeats
- * wait on one advisory lock, so only one books. A repeat with another payload
+ * wait on one advisory lock, so only one books. A repeat holds until an hour
+ * past its own deadline, since its call runs after it. A repeat with another payload
  * (an act's payload hash; another kind's agent, app, currency, amount or
  * count; another task) is `409 conflict`, never a second reservation
  * (`CAP-31a`). A repeat of one that settled is `409 conflict` too: the
@@ -396,9 +407,10 @@ export async function reserveAgentModelSpend(client: SqlClient, input: ReserveIn
   // Held to the end of the caller's transaction: a concurrent repeat reads the committed row.
   await client.query(`SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`, [`agent_ledger:${input.operation_id}`]);
   const columns = reservationColumns(input);
+  const releaseAfter = new Date(columns.deadline.getTime() + AGENT_LEDGER_RECOVERY.window_seconds * 1000);
   const prior = await client.query(
     `SELECT id, kind, agent_sub, app, task_id, currency, amount_micro::text AS amount_micro, count::text AS count, payload_hash, state
-       FROM kernel.agent_ledger_reservation WHERE operation_id = $1`,
+       FROM kernel.agent_ledger_reservation WHERE operation_id = $1 FOR UPDATE`,
     [input.operation_id],
   );
   const found = prior.rows[0];
@@ -417,7 +429,13 @@ export async function reserveAgentModelSpend(client: SqlClient, input: ReserveIn
       throw new Conflict("operation_reused", "this operation id was reserved with another payload");
     }
     if (found["state"] === "settled") throw new Conflict("operation_settled", "this business operation already took effect");
-    if (found["state"] === "reserved") return { ok: true, reservation_id: String(found["id"]) };
+    if (found["state"] === "reserved") {
+      await client.query(
+        `UPDATE kernel.agent_ledger_reservation SET round_deadline = $2, release_after = $3 WHERE id = $1 AND round_deadline < $2`,
+        [found["id"], columns.deadline, releaseAfter],
+      );
+      return { ok: true, reservation_id: String(found["id"]) };
+    }
   }
   const rebooked = found === undefined ? undefined : String(found["id"]);
 
@@ -500,7 +518,7 @@ export async function reserveAgentModelSpend(client: SqlClient, input: ReserveIn
       columns.currency,
       String(columns.amount_micro),
       columns.deadline,
-      new Date(columns.deadline.getTime() + AGENT_LEDGER_RECOVERY.window_seconds * 1000),
+      releaseAfter,
       input.correlation_id,
       input.now,
       columns.kind,
@@ -630,7 +648,9 @@ export interface SettleInput {
  * with no amount given, what was reserved. Idempotent: a settled reservation
  * answers `unchanged`. A settle that arrives after recovery released the hold
  * still counts its spend, since the model was paid; one for an indeterminate
- * reservation is its reconcile outcome.
+ * reservation is its reconcile outcome. An amount in a currency the
+ * reservation never booked is `409 conflict` and moves nothing: no bucket
+ * would count it.
  *
  * A money act settles to the vendor's total in minor units times
  * `MICRO_PER_MINOR`; a total in another currency than the reservation's is
@@ -647,6 +667,9 @@ export async function settleAgentModelSpend(client: SqlClient, input: SettleInpu
     throw new Conflict("currency_mismatch", "the vendor's total is in another currency than the reservation");
   }
   const reserved = await reservedAmounts(client, held.id);
+  if (input.amounts?.some((a) => a.amount_micro > 0 && a.currency !== held.currency && !reserved.has(a.currency)) === true) {
+    throw new Conflict("currency_mismatch", "a settled amount is in a currency the reservation never booked");
+  }
   const settled =
     total !== undefined
       ? new Map([[total.currency, BigInt(total.amount_minor) * BigInt(MICRO_PER_MINOR)]])

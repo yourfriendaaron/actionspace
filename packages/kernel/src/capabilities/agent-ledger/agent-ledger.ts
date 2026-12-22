@@ -468,7 +468,7 @@ export function declareAgentLedgerCapabilities(deps: { now?: () => Date; logger?
     failure_states: [
       { ...SERVICE_ONLY, when: "The caller is not a nondelegated service principal, or the reservation is not its app's." },
       { code: "forbidden", status: 403, when: "The calling service is not bound to an app." },
-      { code: "conflict", status: 409, when: "A money act's vendor total is in another currency than its reservation (CAP-18c)." },
+      { code: "conflict", status: 409, when: "A money act's vendor total is in another currency than its reservation (CAP-18c), or an amount is in a currency the reservation never booked." },
     ],
     input: z
       .strictObject({

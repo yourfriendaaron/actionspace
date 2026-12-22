@@ -9,11 +9,14 @@
  * `agent-store-contract.ts` (`live/agent-store.test.ts`).
  */
 
+import { randomBytes } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createIsolatedDatabase, createRoleOnce } from "@yourfriendaaron/runtime-pg/test-support";
 import type { IsolatedDatabase } from "@yourfriendaaron/runtime-pg/test-support";
 import { migrateKernel } from "../../src/commands/migrate.js";
 import type { KernelDatabaseRoles } from "../../src/commands/role-split.js";
+import { inTransaction } from "../../src/db-client.js";
+import { pauseAllCloudAgents, pauseCloudAgentsOfDefinition } from "../../src/domain/cloud-agents.js";
 import type { SqlClient } from "../../src/db-client.js";
 import { createAgentStore } from "../../src/db/agents/store.js";
 import type { AgentStore } from "../../src/db/agents/store.js";
@@ -25,12 +28,15 @@ import { prefixedId } from "../../src/id/ulid.js";
 import { DEFINITION } from "../agent-fixture.js";
 import { configureFixtureIdentity } from "../identity-fixture.js";
 import { liveDbConfig } from "../../../runtime-pg/test/live/env.js";
+import { runtimeDatabase } from "./runtime-database.js";
 
+const RUN = randomBytes(4).toString("hex");
+/** Cluster-global, so named for this run too: two runs on one server share none, and `close` drops them. */
 const ROLES: KernelDatabaseRoles = {
-  owner: "kernel_agents_live_owner",
-  runtime: "kernel_agents_live_runtime",
-  operator: "kernel_agents_live_operator",
-  readOnly: "kernel_agents_live_readonly",
+  owner: `kernel_agents_live_owner_${RUN}`,
+  runtime: `kernel_agents_live_runtime_${RUN}`,
+  operator: `kernel_agents_live_operator_${RUN}`,
+  readOnly: `kernel_agents_live_readonly_${RUN}`,
 };
 
 const NOW = new Date("2026-05-08T18:54:00.000Z");
@@ -356,8 +362,26 @@ describe("mitigation envelopes (as-8wp.8, 0015_mitigation_envelope.sql, CAP-31c)
     expect(introspected).toMatchObject({ active: true, mitigation: { reservation_id: reservationId, capabilities: ["notes.release_note"] } });
     expect(introspected.entries?.map((entry) => [entry.capability, entry.bounds])).toEqual([["notes.release_note", { max_notes: 50 }]]);
 
+    // Two racing opens found one authority: revoked, neither answer stands.
+    await db.raw(`DELETE FROM kernel.agent_envelope WHERE id = $1`, [opened.id]);
+    const pool = runtimeDatabase(db, ROLES.runtime);
+    const openOn = (tx: SqlClient) =>
+      openMitigationEnvelope({ agents: createAgentStore(tx), mandates: createMandateStore(tx) }, { reservationId, callerApp: "notes", now: at });
+    let settled = false;
+    const [first, second] = await inTransaction(pool, async (tx) => {
+      const mine = await openOn(tx);
+      const other = inTransaction(pool, openOn).finally(() => {
+        settled = true;
+      });
+      await expect
+        .poll(async () => settled || (await db.raw(`SELECT 1 FROM pg_locks WHERE NOT granted AND locktype IN ('transactionid', 'tuple')`)).rows.length > 0)
+        .toBe(true);
+      return [mine, other] as const;
+    }).then(async ([mine, other]) => [mine, await other] as const);
+    await store.revokeEnvelope(first.id, "revoked", at);
+    expect((await readEnvelope(stateStores, second.id, at))?.active).toBe(false);
+
     // Revoked, the mitigation is closed: reported open no more, and never opened again.
-    await store.revokeEnvelope(opened.id, "revoked", at);
     expect(await store.openMitigations!([mandateId])).toEqual([]);
     await expect(openMitigationEnvelope(stores, { reservationId, callerApp: "notes", now: at })).rejects.toMatchObject({ status: 409 });
 
@@ -577,5 +601,64 @@ describe("a worker envelope's record and its orchestrator's lock (as-8wp.6, 0016
       await second.rollback();
     }
     expect(await store.childEnvelopes(envelopeId)).toHaveLength(10);
+  });
+});
+
+describe("two emergency stops at once (IDN-13)", () => {
+  it("pauses a fleet while every agent is being paused, without a deadlock", async () => {
+    const hash = "9".repeat(64);
+    await store.insertDefinition({
+      hash,
+      app: "notes",
+      name: "stop_racer",
+      version: "1.0.0",
+      definition: { ...DEFINITION, name: "stop_racer", version: "1.0.0" },
+      grantScopes: ["notes:read"],
+      capabilityMappings: [],
+      registeredBy: "svc_live",
+      registeredAt: NOW,
+    });
+    const ids = [prefixedId("agt", NOW.getTime() + 900), prefixedId("agt", NOW.getTime() + 901)];
+    // Written highest id first, so the table's own order is not the id order.
+    for (const id of [...ids].reverse()) {
+      await store.insertAgent({
+        id,
+        definitionHash: hash,
+        app: "notes",
+        name: id.toLowerCase(),
+        sponsorSub: "usr_sponsor",
+        maintainerSub: undefined,
+        nomineeSub: undefined,
+        lifecycle: "active",
+        pausedAt: undefined,
+        pauseReason: undefined,
+        createdBy: "usr_admin",
+        createdAt: NOW,
+        activatedAt: NOW,
+        retiredAt: undefined,
+      });
+      await store.activate(id, NOW);
+    }
+    const pool = runtimeDatabase(db, ROLES.runtime);
+    let everyAgent: Promise<unknown> | undefined;
+    let settled = false;
+    const outcomes = await inTransaction(pool, (tx) => {
+      const agents = createAgentStore(tx);
+      const pause = async (id: string, at: Date) => {
+        if (id === ids[1]) {
+          everyAgent = inTransaction(pool, (other) => pauseAllCloudAgents(createAgentStore(other), { now: NOW })).finally(() => {
+            settled = true;
+          });
+          everyAgent.catch(() => undefined);
+          await expect
+            .poll(async () => settled || (await db.raw(`SELECT 1 FROM pg_locks WHERE NOT granted AND locktype IN ('transactionid', 'tuple')`)).rows.length > 0)
+            .toBe(true);
+        }
+        return agents.pause(id, at);
+      };
+      return pauseCloudAgentsOfDefinition({ ...agents, pause }, { app: "notes", definitionName: "stop_racer", actor: { sub: "usr_admin", admin: true }, now: NOW });
+    });
+    await everyAgent;
+    expect(outcomes.map((row) => row.outcome)).toEqual(["paused", "paused"]);
   });
 });
