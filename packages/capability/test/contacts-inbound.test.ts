@@ -372,6 +372,19 @@ describe("opt-out keywords (CNT-05)", () => {
   });
 });
 
+describe("an email sender in another letter case (CNT-05, CNT-08)", () => {
+  it("is the contact the address was recorded for, and an opt-out reaches every such contact", async () => {
+    const w = inboundWorld();
+    const first = await w.world.tenant({ addresses: { email: "Tenant@Example.test" } });
+    const second = await w.world.tenant({ addresses: { email: "tenant@example.test" } });
+    await w.post(await w.provider.optOut({ from: "TENANT@example.test", channel: "email" }));
+    for (const contact_id of [first, second]) {
+      expect(w.world.memory.state.consent.filter((row) => row.contact_id === contact_id && row.channel === "email").at(-1)?.state).toBe("opted_out");
+    }
+    expect(w.world.memory.state.unmatched.size).toBe(0);
+  });
+});
+
 describe("inbound messages (CNT-08)", () => {
   it("turns an unknown sender into an unmatched_inbound row and an inbox item for contacts.coordinator_sub, and sends no reply", async () => {
     const w = inboundWorld();

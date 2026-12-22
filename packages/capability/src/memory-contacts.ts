@@ -200,7 +200,8 @@ export function createMemoryContacts(options: { readonly newId?: () => string } 
       return [...inbound.values()].some((row) => row.provider === provider && row.delivery_id === delivery_id);
     },
     async matchSender(_tx, { channel, address }) {
-      return [...addresses.entries()].filter(([, held]) => held.get(channel) === address).map(([contact_id]) => contact_id).sort();
+      const same = (held: string | undefined): boolean => held === address || (channel === "email" && held?.toLowerCase() === address.toLowerCase());
+      return [...addresses.entries()].filter(([, held]) => same(held.get(channel))).map(([contact_id]) => contact_id).sort();
     },
     async recordOptOut(tx, { contact_id, channel, purposes, evidence }) {
       const recordedPurposes = consent.filter((row) => row.contact_id === contact_id && row.channel === channel).map((row) => row.purpose);

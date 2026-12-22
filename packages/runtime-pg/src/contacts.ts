@@ -342,7 +342,7 @@ export function createPgContacts(config: PgContactsConfig): ContactsStore {
       // erasure and, once it commits, matches no one instead of recording a body against the erased contact.
       const found = await config.handleOf(tx).query(
         `SELECT a.contact_id FROM ${addresses} a JOIN ${contacts} c ON c.contact_id = a.contact_id
-          WHERE a.channel = $1 AND a.address = $2 ORDER BY a.contact_id
+          WHERE a.channel = $1 AND (a.address = $2 OR ($1 = 'email' AND lower(a.address) = lower($2))) ORDER BY a.contact_id
           FOR KEY SHARE OF c`,
         [channelOf(channel), address],
       );

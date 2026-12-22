@@ -281,7 +281,7 @@ export interface ContactsStore {
    * delivery waits and then sees it.
    */
   inboundRecorded(tx: UnitHandle, args: { provider: string; delivery_id: string }): Promise<boolean>;
-  /** `CNT-08`. The contacts holding `address` on `channel`, under the contacts runtime role; never logged. */
+  /** `CNT-08`. The contacts holding `address` on `channel`, an email address in any letter case, under the contacts runtime role; never logged. */
   matchSender(tx: UnitHandle, args: { channel: ContactChannel; address: string }): Promise<readonly string[]>;
   /**
    * `CNT-05`. Records `opted_out` on the channel for every purpose in

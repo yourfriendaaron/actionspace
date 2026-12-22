@@ -322,6 +322,16 @@ describe("verified inbound (CNT-05, CNT-08, CONN-20b)", () => {
     expect(await inUnit((unit) => store.matchSender(unit, { channel: "sms", address: "+15550000099" }))).toEqual([]);
   });
 
+  it("matches an email sender in any letter case, and every other channel exactly (CNT-05)", async (ctx) => {
+    needsRoles(ctx);
+    await recorded("ct_01");
+    await inUnit((unit) => store.create(unit, { contact_id: "ct_02", write: { ...WRITE, addresses: { email: EMAIL.toUpperCase(), sms: "SENDER-NAME" } }, relation: { relation: "contact_manager", subject_sub: "usr_alice" } }));
+    const match = (channel: "email" | "sms", address: string) => inUnit((unit) => store.matchSender(unit, { channel, address }));
+    expect(await match("email", EMAIL.toUpperCase())).toEqual(["ct_01", "ct_02"]);
+    expect(await match("email", EMAIL.toLowerCase())).toEqual(["ct_01", "ct_02"]);
+    expect(await match("sms", "sender-name")).toEqual([]);
+  });
+
   it("makes a sender match racing an erasure wait for it, then answer no contact (CNT-01a)", async (ctx) => {
     needsRoles(ctx);
     await recorded("ct_01");
