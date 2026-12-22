@@ -26,7 +26,7 @@
 import { Button, Link, Stack, Tile } from "@carbon/react";
 import { createContext, useCallback, useContext, useEffect, useEffectEvent, useMemo, useRef, useState, type DependencyList, type ReactNode } from "react";
 import { errorCodes, stateForCode, type ErrorCode } from "../error-codes.js";
-import { invalidateResources, onReadAgain, onSessionEnd, peekResource, prefetchKey, readResource, resourceHash, watchResource } from "../live/resources.js";
+import { invalidateResources, onReadAgain, onSessionEnd, peekResource, prefetchKey, readResource, resourceHash, sessionEnds, watchResource } from "../live/resources.js";
 import { pollWhenVisible } from "../poll.js";
 import { ScreenState } from "../states.js";
 import { ApiError, SignInRedirect, failureOf } from "./api.js";
@@ -413,14 +413,18 @@ export function useResource<T>(
   const reading = useRef<AbortController>(undefined);
   // An answer read under a session that ended is taken off the screen, and one still being read is let go. The page another
   // tab signed out reads again at once; the one leaving for sign-in waits, since its read could still be answered under the old session.
+  // The ends heard of are counted from the first render, which may have taken a kept answer before this listens.
+  const [endsAtMount] = useState(sessionEnds);
+  const endsHeard = useRef(endsAtMount);
   useEffect(
     () =>
       onSessionEnd((readAgain) => {
+        endsHeard.current = sessionEnds();
         // Now, not at the next render: an answer landing before it would be shown. A keyed read's load went with the cache.
         reading.current?.abort();
         setSettled(undefined);
         setSeen((current) => ({ ...current, run: current.run + 1, answered: false, stopped: !readAgain }));
-      }),
+      }, endsHeard.current),
     [],
   );
   useEffect(() => onReadAgain(() => setSeen((current) => (current.stopped ? { ...current, run: current.run + 1, stopped: false } : current))), []);

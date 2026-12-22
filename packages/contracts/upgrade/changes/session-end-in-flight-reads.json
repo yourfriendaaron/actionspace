@@ -2,7 +2,7 @@
   "steps": [
     {
       "when": "an app whose screens read through the live client or useResource",
-      "do": "Nothing required. A read asked after the session ended sends its own request and never joins one sent before, and an unkeyed useResource aborts its read when the session ends. A test that counts requests across a session's end sees one more."
+      "do": "Nothing required. A read asked after the session ended sends its own request and never joins one sent before, and an unkeyed useResource aborts its read when the session ends. An answer of the page's boot data nothing has read yet goes with the session, and so does the kept answer a keyed useResource took as it mounted. A test that counts requests across a session's end sees one more."
     },
     {
       "when": "an app whose migrations name an identifier outside ASCII directly before a quoted string",

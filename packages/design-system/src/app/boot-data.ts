@@ -25,9 +25,11 @@
  * A session refresh makes no answer stale: the document load is the request
  * that refreshes a due session, so the answers were computed under the
  * session the page holds, and a refresh inside the age bound keeps the same
- * person. A sign-out or another person is a new document with its own block.
+ * person. A session that ends (a sign-out in this tab or another, a 401) drops
+ * every answer still held, so a tab that stays open asks the server.
  */
 
+import { onSessionEnd } from "../live/resources.js";
 import { pageWindow, type PageWindow } from "./page.js";
 
 /** The id of the page's boot data block, as `renderShellHtml` writes it. */
@@ -50,6 +52,7 @@ interface BootDocument {
 const held = new Map<string, object>();
 /** The answers the store handed out, so `useResource` can tell what to refetch after a restore. */
 let served = new WeakSet<object>();
+let leaveSessionEnd: (() => void) | undefined;
 let restoreListener: { window: PageWindow; listener: (event: unknown) => void } | undefined;
 
 function pagePerformance(): PagePerformance | undefined {
@@ -85,10 +88,13 @@ export function loadBootData(document: BootDocument): void {
   const window = pageWindow();
   if (restoreListener !== undefined) restoreListener.window.removeEventListener("pageshow", restoreListener.listener);
   restoreListener = undefined;
+  leaveSessionEnd?.();
+  leaveSessionEnd = undefined;
   const navigation = pagePerformance()?.getEntriesByType?.("navigation")[0];
   if (navigation?.type === "back_forward") return;
   for (const [url, answer] of parseBlock(document.getElementById(BOOT_DATA_ELEMENT_ID)?.textContent ?? null)) held.set(url, answer);
   if (window === undefined || held.size === 0) return;
+  leaveSessionEnd = onSessionEnd(() => held.clear());
   const listener = (event: unknown): void => {
     if (isRestore(event)) held.clear();
   };

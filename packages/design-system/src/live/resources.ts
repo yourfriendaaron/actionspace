@@ -168,19 +168,31 @@ function watchPage(): void {
   };
 }
 
+/** How many times this page was told its session ended. */
+let ends = 0;
+
+/** How many times the session has ended: what `onSessionEnd` takes as `since`. */
+export function sessionEnds(): number {
+  return ends;
+}
+
 function tellSessionEnded(readAgain: boolean): void {
+  ends += 1;
   stopped = !readAgain;
   for (const listener of [...sessionEndListeners]) listener(readAgain);
 }
 
 /**
  * Tells `listener` each time the session ends, in this tab or another of the
- * origin (`endSession`, the other tab's notice); answers the unsubscribe.
+ * origin (`endSession`, the other tab's notice); answers the unsubscribe. A
+ * listener that read something before it listened passes `sessionEnds()` from
+ * then as `since`, and is told at once of an end it missed.
  */
-export function onSessionEnd(listener: SessionEndListener): () => void {
+export function onSessionEnd(listener: SessionEndListener, since = ends): () => void {
   watchPage();
   const own: SessionEndListener = (readAgain) => listener(readAgain);
   sessionEndListeners.add(own);
+  if (since !== ends) own(!stopped);
   return () => {
     sessionEndListeners.delete(own);
   };

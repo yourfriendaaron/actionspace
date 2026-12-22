@@ -1386,7 +1386,8 @@ The engine owns the rest, whichever data layer drives it:
   audited once; each caller gets its own copy of the answer and its own
   abort, and the request is cut off once every caller has let go and none
   asks it again in that turn. A read never joins one sent before a write
-  through `client.fetch` or a change read answered. A read asked once a
+  through `client.fetch` or a change read answered, or before the session
+  ended. A read asked once a
   write answered waits until that write's change read answers (whatever
   it answers), so the change read's re-read joins it and each screen reads
   once per write; a hidden or stopped page, which reads no changes then,
