@@ -520,6 +520,41 @@ describe("the kernel agent-ledger client (CAP-18b)", () => {
   });
 });
 
+describe("a refused operation whose body is over the bound", () => {
+  const CHUNK = 8 * 1024;
+  it.each([["streamed", {}], ["declared", { "content-length": String(6 * 1024 * 1024) }]])(
+    "reads as operation_reused, and its %s body is read no further than the bound",
+    async (_how, headers) => {
+      let pulled = 0;
+      let cancelled = false;
+      // Whole JSON in the first chunk, then spaces: only the size makes it unreadable.
+      const head = `{"detail":"operation_settled: x"}`.padEnd(CHUNK);
+      const body = () => new ReadableStream<Uint8Array>({
+        pull(controller) {
+          controller.enqueue(new TextEncoder().encode(pulled === 0 ? head : " ".repeat(CHUNK)));
+          pulled += CHUNK;
+          if (pulled >= 6 * 1024 * 1024) controller.close();
+        },
+        cancel() {
+          cancelled = true;
+        },
+      }, { highWaterMark: 0 });
+      const ledger = createKernelAgentLedger({
+        endpoint: "https://kernel.test/v1/agent-ledger",
+        serviceToken: async () => "svc-token",
+        logger: { internal: () => undefined },
+        timeoutMs: 1_000,
+        fetch: (async () => new Response(body(), { status: 409, headers })) as typeof fetch,
+      });
+      const err: unknown = await ledger.release({ reservation_id: "rsv_01", correlation_id: "c" }).catch((thrown: unknown) => thrown);
+      expect(err).toBeInstanceOf(Conflict);
+      expect((err as Conflict).detail).toMatch(/^operation_reused: /);
+      expect(pulled).toBeLessThanOrEqual(5 * CHUNK);
+      expect(cancelled).toBe(true);
+    },
+  );
+});
+
 describe("the in-memory agent ledger's mandated acts (CAP-18b, CAP-31a)", () => {
   const MANDATE = "mdt_01JD0000000000000000000001";
   const ledgerWith = () => {
@@ -576,6 +611,47 @@ describe("the in-memory agent ledger's mandated acts (CAP-18b, CAP-31a)", () => 
     const settled = ledger.reservations().find((r) => r.operation_id === "bop:tsk_01:2:0");
     await expect(ledger.reserve(act("bop:tsk_01:2:0", "crm.place_order"))).rejects.toBeInstanceOf(Conflict);
     expect(settled?.state).toBe("settled");
+  });
+
+  it("refuses a settle in a currency the act never booked, and keeps its hold", async () => {
+    const ledger = ledgerWith();
+    const held = await ledger.reserve(act("bop:tsk_03:1:0", "crm.place_order"));
+    if (!held.ok) throw new Error("refused");
+    const settle = (amounts: { currency: string; amount_micro: number }[]) =>
+      ledger.settle({ reservation_id: held.reservation_id, amounts, correlation_id: "c" });
+    await expect(settle([{ currency: "USD", amount_micro: 400 }, { currency: "EUR", amount_micro: 1 }])).rejects.toMatchObject({ code: "conflict", detail: expect.stringMatching(/^currency_mismatch: /) });
+    expect(ledger.reservations()).toMatchObject([{ state: "reserved" }]);
+    expect(ledger.buckets("mandate", `${MANDATE}/crm.place_order`)).toMatchObject([{ currency: "USD", reserved_micro: 1_000, settled_micro: 0 }]);
+    // Zero moves nothing, so a currency nothing was spent in is no mismatch.
+    await settle([{ currency: "USD", amount_micro: 400 }, { currency: "EUR", amount_micro: 0 }]);
+    expect(ledger.buckets("mandate", `${MANDATE}/crm.place_order`)).toMatchObject([{ currency: "USD", reserved_micro: 0, settled_micro: 400 }]);
+  });
+
+  it("holds a repeated reserve until an hour past its latest deadline, never an earlier one", async () => {
+    const ledger = ledgerWith();
+    const first = act("bop:tsk_04:1:0", "crm.place_order");
+    const at = (seconds: number) => new Date(NOW.getTime() + seconds * 1000);
+    const held = await ledger.reserve(first);
+    await expect(ledger.reserve({ ...first, effect_deadline: at(300) })).resolves.toEqual(held);
+    await expect(ledger.reserve({ ...first, effect_deadline: at(30) })).resolves.toEqual(held);
+    expect(ledger.recover(at(300 + 3_600 - 1))).toBe(0);
+    expect(ledger.recover(at(300 + 3_600))).toBe(1);
+  });
+
+  it("keeps an orchestrator task to the one bucket its first worker opened, across a day (IDN-14e)", async () => {
+    const ledger = ledgerWith();
+    ledger.setBudget(AGENT, "USD", 1_000_000);
+    const open = (window_start: string, limit_micro: number) =>
+      ledger.openTaskBucket("tsk_orchestrator", { window_kind: "utc_day", window_start, currency: "USD", limit_micro, limit_count: null });
+    open("2026-05-08", 1_000);
+    open("2026-05-08", 9_000);
+    open("2026-05-09", 500);
+    const verdict = await ledger.reserve({
+      operation_id: "op_worker", agent_sub: AGENT, envelope_id: ENVELOPE, app: "crm", parent_task_id: "tsk_orchestrator",
+      amount_micro: 800, currency: "USD", round_deadline: NOW, correlation_id: "c",
+    });
+    expect(verdict.ok).toBe(true);
+    expect(ledger.buckets("task", "tsk_orchestrator")).toMatchObject([{ window_start: "2026-05-08", limit_micro: 1_000, reserved_micro: 800 }]);
   });
 
   it("refuses an act past its entry's per-act cap or on no entry, and counts its frequency at one an act though it counts nothing", async () => {

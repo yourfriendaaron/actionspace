@@ -25,6 +25,7 @@ import type { AnswerValue, SurfaceComponent, SurfaceOption } from "./catalog.js"
 import { ANSWER_KEY_PATTERN } from "./catalog.js";
 import type { InteractionResult } from "./interaction.js";
 import { INTERACTION_NAME_PATTERN } from "./interaction.js";
+import { surfaceText } from "./surface-text.js";
 
 /** A record as the app shows it on a surface: its own label, and any plain values its components read. */
 export type RecordView = { readonly label: string } & Readonly<Record<string, string | number | boolean | null>>;
@@ -104,13 +105,10 @@ export function composeKit(records: RecordLabels): { kit: ComposeKit; options: R
     const held = records.get(id);
     if (held === undefined) throw new InternalError("An interaction names a record its refs did not.");
     const record = typeof held === "string" ? { label: held } : held;
-    if (record.label.trim() === "") throw new InternalError("An interaction names a record the app holds no label for.");
+    if (surfaceText(record.label, LABEL_LIMIT).trim() === "") throw new InternalError("An interaction names a record the app holds no label for.");
     return record;
   };
-  const label = (id: string): string => {
-    const text = view(id).label;
-    return text.length > LABEL_LIMIT ? `${text.slice(0, LABEL_LIMIT - 1)}…` : text;
-  };
+  const label = (id: string): string => surfaceText(view(id).label, LABEL_LIMIT);
   const kit: ComposeKit = {
     record: view,
     label,
