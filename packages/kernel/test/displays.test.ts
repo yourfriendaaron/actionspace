@@ -900,12 +900,17 @@ describe("the two device windows", () => {
 });
 
 describe("the issuer's display lifetime", () => {
-  it("defaults to 300 seconds and refuses a longer one", () => {
+  it("defaults to 300 seconds and refuses a longer one or one that is no positive whole number", () => {
     configureFixtureIdentity({ apps: [DISPLAY_APP] });
     expect(kernelIdentity().displayAccessTokenLifetimeSeconds).toBe(300);
     expect(() =>
       configureFixtureIdentity({ apps: [DISPLAY_APP], displayAccessTokenLifetimeSeconds: 301 }),
     ).toThrow(/displayAccessTokenLifetimeSeconds/);
+    for (const wrong of [0, -60, 59.5, Number.NaN]) {
+      expect(() => configureFixtureIdentity({ apps: [DISPLAY_APP], displayAccessTokenLifetimeSeconds: wrong }), String(wrong)).toThrow(
+        /displayAccessTokenLifetimeSeconds/,
+      );
+    }
     configureFixtureIdentity({ apps: [DISPLAY_APP], displayAccessTokenLifetimeSeconds: 30 });
     expect(kernelIdentity().displayAccessTokenLifetimeSeconds).toBe(30);
   });
@@ -934,6 +939,62 @@ describe("a display's read scopes against the registry", () => {
         capabilitySnapshots: { notes: NOTES_SNAPSHOT },
       }),
     ).toThrow(/side_effects/);
+  });
+
+  it("refuses a capability declared with another scope than the registry's", () => {
+    // The registry's shared write, declared under the scope an ordinary write carries.
+    const capabilities = (DISPLAY_APP.capabilities ?? []).map((capability) =>
+      capability.name === "write_shared_note" ? { ...capability, requiredScope: "notes:write" } : capability,
+    );
+    expect(() =>
+      configureFixtureIdentity({ apps: [{ ...DISPLAY_APP, capabilities }], capabilitySnapshots: { notes: NOTES_SNAPSHOT } }),
+    ).toThrow(/"write_shared_note" has required_scope "notes:write", and the registry lists "notes:shared"/);
+  });
+
+  it("refuses a listed capability the registry does not name", () => {
+    expect(() =>
+      configureFixtureIdentity({
+        apps: [DISPLAY_APP],
+        capabilitySnapshots: { notes: NOTES_SNAPSHOT.filter((row) => row.name !== "read_shared_note") },
+      }),
+    ).toThrow(/does not name "read_shared_note", which the app lists/);
+  });
+
+  it("refuses a capability that leaves out the side effects the registry lists", () => {
+    const capabilities = (DISPLAY_APP.capabilities ?? []).map((capability) => {
+      if (capability.name !== "list_notes") return capability;
+      const { sideEffects: _undeclared, ...rest } = capability;
+      return rest;
+    });
+    expect(() =>
+      configureFixtureIdentity({ apps: [{ ...DISPLAY_APP, capabilities }], capabilitySnapshots: { notes: NOTES_SNAPSHOT } }),
+    ).toThrow(/"list_notes" has side_effects \[\], and the registry lists \["read"\]/);
+  });
+
+  it.each([["an object", {}], ["a row with no name", [...NOTES_SNAPSHOT, { required_scope: "notes:read" }]], ["text that is not JSON", "{"]])(
+    "refuses a snapshot that is %s",
+    (_what, snapshot) => {
+      expect(() => configureFixtureIdentity({ apps: [DISPLAY_APP], capabilitySnapshots: { notes: snapshot } })).toThrow(
+        /is not a serialized registry/,
+      );
+    },
+  );
+
+  it("keeps a scope only a person may hold off a display, though its one capability reads", () => {
+    configureFixtureIdentity({
+      apps: [
+        {
+          ...DISPLAY_APP,
+          capabilities: [
+            ...(DISPLAY_APP.capabilities ?? []),
+            { name: "read_owner_note", title: "Read an owner's note", action: "notes.read_owner_note", requiredScope: "notes:owner", sideEffects: ["read"] },
+          ],
+        },
+      ],
+      capabilitySnapshots: { notes: [...NOTES_SNAPSHOT, { name: "read_owner_note", required_scope: "notes:owner", side_effects: ["read"] }] },
+    });
+    expect(kernelIdentity().displayScopes("notes")).toEqual(["notes:read"]);
+    expect(kernelIdentity().displayScopes("notes", [ROLE_GRANT])).toEqual(["notes:read"]);
   });
 
   it("refuses an empty snapshot, and the display keeps no scope", () => {
