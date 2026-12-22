@@ -217,7 +217,8 @@ export interface InviteOutcome {
 
 /**
  * Invites an address to one app role. A person the kernel already holds at the
- * address is granted the role at once (`granted`), beside any role they hold;
+ * address is given the role at once (`granted`), in place of any other they
+ * hold on the app;
  * anyone else gets an invite, made or renewed, redeemed at their next sign-in.
  * A person who already holds the role is a `409`; with no invite domain
  * configured the kernel cannot tell a sign-in address, so every invite is a
