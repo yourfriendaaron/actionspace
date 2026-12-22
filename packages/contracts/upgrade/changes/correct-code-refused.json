@@ -1,4 +1,10 @@
 {
+  "steps": [
+    {
+      "when": "scripts/ holds a copy of templates/probe-default-routes.mjs",
+      "do": "copy the template again and pass the sign-in page's URL prefix as its third argument in place of PROBE_SIGNIN_PREFIX, which it no longer reads. Drop any no-raw-env exemption written for the copy."
+    }
+  ],
   "traps": [
     {
       "what": "no-foreign-framework-idiom no longer refuses a res bound to an awaited or built web Response, or the body of a parameter typed with the global Request. An Express handler's req and res, typed or not, stay refused. Remove any disable you wrote for the web forms."

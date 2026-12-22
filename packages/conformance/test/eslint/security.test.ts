@@ -1,5 +1,6 @@
 /** The security rules: `SEC-02` to `SEC-07`, `SEC-16`, `SEC-22`, `SEC-27`, `ERR-11`, `JWT-01`. The verifier-only clauses are in `verifier-only.test.ts`. */
 
+import { readFileSync } from "node:fs";
 import cookieCarriesFlags from "../../src/eslint/rules/cookie-carries-flags.js";
 import noAuthMockInTest from "../../src/eslint/rules/no-auth-mock-in-test.js";
 import noIdentitySdk from "../../src/eslint/rules/no-identity-sdk-outside-kernel.js";
@@ -149,8 +150,15 @@ tester.run("no-raw-env", noRawEnv, {
     // A test reads a named, non-secret variable to find what it runs against.
     { code: 'const pipeline = process.env.PIPELINE ?? "local"; const ci = process.env["CI"] === "true";', filename: "/repo/apps/crm/test/pipeline.test.ts" },
     { code: "const mode = import.meta.env.MODE;", filename: "/repo/packages/scopes/test/scopes.test.ts" },
+    // The probe an adopter copies to scripts/ passes the rule where it lands.
+    { code: readFileSync(new URL("../../../../templates/probe-default-routes.mjs", import.meta.url), "utf8"), filename: "/repo/scripts/probe-default-routes.mjs" },
   ],
   invalid: [
+    {
+      code: 'const signin = process.env.SIGNIN_PREFIX ?? "";',
+      filename: "/repo/scripts/probe-default-routes.mjs",
+      errors: [{ messageId: "rawEnv" }],
+    },
     {
       code: "const url = process.env.DATABASE_URL;",
       filename: capabilityFile,

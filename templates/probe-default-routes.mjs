@@ -2,7 +2,7 @@
 // Probe the routes a framework and host serve by default, unauthenticated,
 // against a deployed base URL. Copy to scripts/ in the adopting repository.
 //
-//   node probe-default-routes.mjs <base-url> <paths-file>
+//   node probe-default-routes.mjs <base-url> <paths-file> [<sign-in-prefix>]
 //
 // Doctrine: contracts/guides/security.md "Routes the framework and host serve
 // by default". The paths file lists one path per line (blank lines and `#`
@@ -12,8 +12,8 @@
 // Every path must answer 401, 403 or 404. Anything else fails, including a
 // connection error: a probe that could not reach the host proved nothing.
 // Redirects are not followed. When an identity-aware proxy fronts the host and
-// answers with a redirect to its sign-in page, set PROBE_SIGNIN_PREFIX to that
-// page's URL prefix and a 3xx whose Location starts with it passes too. The
+// answers with a redirect to its sign-in page, pass that page's URL prefix as
+// the third argument and a 3xx whose Location starts with it passes too. The
 // prefix is an http(s) origin plus a path ending in `/`, so
 // `https://login.acme.test` cannot also pass `https://login.acme.test.evil.example`.
 //
@@ -23,18 +23,17 @@
 
 import { readFileSync } from "node:fs";
 
-const usage = "usage: node probe-default-routes.mjs <base-url> <paths-file>";
+const usage = "usage: node probe-default-routes.mjs <base-url> <paths-file> [<sign-in-prefix>]";
 const die = (message) => {
   process.stderr.write(`${message}\n`);
   process.exit(2);
 };
 
-const [baseArg, pathsFile] = process.argv.slice(2);
+const [baseArg, pathsFile, signin = ""] = process.argv.slice(2);
 if (baseArg === undefined || pathsFile === undefined) die(usage);
 const base = baseArg.replace(/\/$/, "");
-const signin = process.env.PROBE_SIGNIN_PREFIX ?? "";
 if (signin !== "" && !/^https?:\/\/[^/?#]+\/(?:[^?#]*\/)?$/.test(signin)) {
-  die(`probe: PROBE_SIGNIN_PREFIX must be an http(s) origin and a path ending in /; got ${signin}`);
+  die(`probe: the sign-in prefix must be an http(s) origin and a path ending in /; got ${signin}`);
 }
 let text;
 try {
