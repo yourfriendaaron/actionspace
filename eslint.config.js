@@ -163,9 +163,9 @@ export default [
     },
   },
   {
-    files: ["packages/conformance/repo/**", "templates/probe-default-routes.mjs"],
+    files: ["packages/conformance/repo/**"],
     rules: {
-      // The repo's test tooling and the default-routes probe are no app's configuration: like a test, each reads one named, non-secret variable (`SEC-04`); a secret-shaped name or the whole bag is still refused.
+      // The repo's test tooling is no app's configuration: like a test, it reads one named, non-secret variable (`SEC-04`); a secret-shaped name or the whole bag is still refused.
       "actionspace/no-raw-env": ["error", { accessor: [], tests: ["**"] }],
     },
   },
