@@ -60,6 +60,12 @@ const FAILING: Record<string, () => string[] | Promise<string[]>> = {
       current: [{ name: "create_firm", required_scope: "crm:write" }],
     }).report,
   ],
+  auditRegistryDeltaReach: () => [
+    pack.auditRegistryDeltaReach({
+      previous: [{ name: "create_firm", required_scope: "crm:firm.create" }],
+      current: [{ name: "create_firm", required_scope: null }],
+    }).report,
+  ],
   checkAttestations: () =>
     pack
       .checkAttestations([{ name: "list_rooms", rate_limit: { none: true, reason: "bounded", reattest_by: "2026-01-01" } }], {

@@ -39,6 +39,7 @@ import { pageSpecAxeCheck, viewportMetaCheck } from "./page-checks.js";
 import { pipelineOrderCheck } from "./pipeline-order.js";
 import { cacheBreakpointFindingsCheck, prefixDeterminismFindingsCheck } from "./prompt-prefix.js";
 import { compatibilityLevelCheck } from "./registry-delta/breaking.js";
+import { auditRegistryDeltaReachCheck } from "./registry-delta/reach.js";
 import { auditRegistryDeltaCheck } from "./registry-delta/report.js";
 import { repositoryCheck } from "./repository-shape.js";
 import { roleSplitCheck } from "./role-split.js";
@@ -159,6 +160,8 @@ export interface RepositoryOptions extends RepositoryBaseOptions {
   appNames?: AppNamesOptions;
   /** Extra directories of scripts, and their `notOwed`, `guardedIn` and `signals`; none when absent. */
   scripts?: RepositoryScriptsOptions;
+  /** Read by `readRepository` alone: the base `auditRegistryDeltaReach` compares each app's snapshot with. */
+  snapshotBase?: string | undefined;
 }
 
 /** The tools of the repository that hold a rule, each with the test file that proves it. */
@@ -189,6 +192,7 @@ export const CHECKS: readonly Check<RepositoryAppOptions, RepositoryOptions>[] =
   compatibilityLevelCheck,
   buildHeadersCheck,
   auditRegistryDeltaCheck,
+  auditRegistryDeltaReachCheck,
   attestationsCheck,
   visibilityOptionCheck,
   metricVisibilityCheck,
