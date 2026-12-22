@@ -241,6 +241,8 @@ function unbounded(
   }
 }
 
+const NO_INPUT_FIELD = "names no field of the input schema";
+
 /**
  * The input's JSON Schema at a dotted path: `{ schema }`, or `{ refused }`
  * saying why the path names no field. A union (`anyOf`, `oneOf`) defines a
@@ -291,6 +293,7 @@ function inputSchemaAtPath(
       const refused = branches.find((branch) => branch !== undefined && "refused" in branch);
       if (refused !== undefined) return refused;
       const found = branches.filter((branch): branch is { schema: Record<string, unknown> } => branch !== undefined);
+      if (found.length === 0) return undefined;
       if (found.length < branches.length) {
         return { refused: `is defined by ${String(found.length)} of the ${String(branches.length)} branches of the input's union, and a call through another carries no id` };
       }
@@ -307,7 +310,7 @@ function inputSchemaAtPath(
     }
     return undefined;
   };
-  return at(root, path.split("."), new Set()) ?? { refused: "names no field of the input schema" };
+  return at(root, path.split("."), new Set()) ?? { refused: NO_INPUT_FIELD };
 }
 
 /** Never `localeCompare`, which moves with locale and ICU; conformance's `snapshot.ts` has a copy. */
@@ -817,6 +820,13 @@ export function assertDescriptorComplete(cap: Capability): void {
       }
     } else if (!filled(cap.concurrency.expected_version)) {
       fail("concurrency names the input field carrying the version the caller last saw (CAP-22).");
+    } else if (cap.input instanceof z.ZodType) {
+      // Nothing reads the name at run time, so one no caller can send claims a check that never runs.
+      // A union may define it in some branches only: an upsert's create has no prior version.
+      const version = inputSchemaAtPath(cap.input, cap.concurrency.expected_version);
+      if ("refused" in version && version.refused === NO_INPUT_FIELD) {
+        fail(`concurrency.expected_version "${cap.concurrency.expected_version}" ${NO_INPUT_FIELD}, so no caller can send the version they last saw (CAP-22).`);
+      }
     }
   }
 
@@ -2298,7 +2308,7 @@ export class Registry {
     return out;
   }
 
-  /** `SEC-34`. Capabilities writing the record an out's amount is read from that a cloud agent can reach. */
+  /** `SEC-34`. Capabilities writing the record an out's amount is read from, as their own or one they `touch`, that a cloud agent can reach. */
   agentReachableDeliveryWriters(): { capability: string; resource_type: string }[] {
     const deliveries = new Set(
       [...this.#caps.values()].flatMap((cap) => (cap.money_movement?.direction === "out" ? [cap.money_movement.payable.resource_type] : [])),
@@ -2307,7 +2317,9 @@ export class Registry {
     for (const cap of this.#caps.values()) {
       // A money capability's own payable record is written under its money guards (`CAP-34`).
       if (cap.money_movement !== undefined || cap.agent_reachable === false || !cap.side_effects.includes("write")) continue;
-      if (deliveries.has(cap.resource_type)) out.push({ capability: cap.name, resource_type: cap.resource_type });
+      for (const resource_type of [cap.resource_type, ...(cap.touches ?? [])]) {
+        if (deliveries.has(resource_type)) out.push({ capability: cap.name, resource_type });
+      }
     }
     return out;
   }

@@ -23,7 +23,6 @@
 1 packages/capability/test/auth-failure-logging.test.ts
 1 packages/capability/test/cross-surface.test.ts
 3 packages/capability/test/invoice-files.test.ts
-1 packages/capability/test/jwt-strictness.test.ts
 2 packages/capability/test/live/cross-domain-briefing.test.ts
 4 packages/capability/test/live/invoice-approval.test.ts
 2 packages/capability/test/live/metric-evaluation-job.test.ts

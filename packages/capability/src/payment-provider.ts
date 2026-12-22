@@ -205,7 +205,12 @@ export interface PaymentStatus {
   readonly amount_minor: number;
   /** Every refund the vendor holds against it. */
   readonly refunded_minor: number;
-  /** The amount under dispute. */
+  /**
+   * The amount under dispute or lost to one: 0 only while nothing is disputed,
+   * or once the dispute was won or withdrawn. A lost dispute keeps its amount
+   * here whatever state it is reported beside, since the drain frees what a
+   * `succeeded` or `partially_refunded` payment no longer reports.
+   */
   readonly disputed_minor: number;
   /** The vendor's fee; a payout's final total is `amount_minor + fee_minor`. */
   readonly fee_minor: number;

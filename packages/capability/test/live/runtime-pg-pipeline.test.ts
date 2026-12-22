@@ -42,6 +42,7 @@ import type {
 import { buildAuthzContext, createMemoryFreezeStore } from "../../src/testing.js";
 import {
   applyMigrations,
+  connectionsOf,
   controlTableGrants,
   createLogger,
   createPgAuditOutbox,
@@ -51,6 +52,7 @@ import {
   createPgIdempotencyStore,
   createPgRateLimiter,
   createPgVisibilitySession,
+  enclosedIn,
   pgHandleOf,
   pruneBudgetSpend,
   pruneIdempotencyKeys,
@@ -250,6 +252,85 @@ describe("AUD-10, the write and its audit row commit together", () => {
     // The key was released, so a retry runs rather than being told it is in flight.
     const key = await db.raw("SELECT count(*)::int AS n FROM runtime.idempotency_key WHERE key = 'k-2'");
     expect(key.rows[0]?.["n"]).toBe(0);
+  });
+
+  /** `createFirm` declaring `audit_state`, one side of which runs `read` on the unit. */
+  const withState = (side: "before" | "after", read: (handle: Queryable) => Promise<unknown>) =>
+    createFirm(undefined, {
+      audit_state: {
+        fields: ["name"],
+        before: async () => undefined,
+        after: async () => undefined,
+        [side]: ({ ctx }: { ctx: unknown }) => read((ctx as { db: Queryable }).db),
+      },
+    } as never);
+
+  it.each(["before", "after"] as const)("commits the write when the %s digest's own read fails in the database (AUD-16)", async (side) => {
+    const { ports: bag } = ports();
+    const cap = withState(side, async (handle) => {
+      await handle.query("SELECT 1 / 0");
+      return undefined;
+    });
+    await expect(createInvoker(bag)(cap, { name: "acme" }, context(), meta())).resolves.toEqual({ firm: { id: "frm_acme", name: "acme" } });
+    expect(await firms()).toEqual(["acme"]);
+    expect(await outboxRows()).toEqual([expect.objectContaining({ result: "success", action: "crm.create_firm" })]);
+  });
+
+  it("commits the write when a digest's read caught its own failed statement (AUD-16)", async () => {
+    const { ports: bag } = ports();
+    const cap = withState("after", async (handle) => {
+      await handle.query("SELECT 1 / 0").catch(() => undefined);
+      return undefined;
+    });
+    await expect(createInvoker(bag)(cap, { name: "acme" }, context(), meta())).resolves.toEqual({ firm: { id: "frm_acme", name: "acme" } });
+    expect(await firms()).toEqual(["acme"]);
+  });
+
+  it("commits the write on an enclosing transaction when a digest's read fails (AUD-16)", async () => {
+    const outer = await db.connect();
+    try {
+      await outer.query("BEGIN");
+      const enclosing = enclosedIn(outer);
+      const { ports: bag } = ports({
+        handles: createPgDomainHandles({ connect: connectionsOf(enclosing), openAt: "begin", readOnly: "ignored" }),
+      });
+      const cap = withState("after", (handle) => handle.query("SELECT 1 / 0"));
+      await createInvoker(bag)(cap, { name: "acme" }, context(), meta());
+      await outer.query("COMMIT");
+    } finally {
+      await outer.release();
+    }
+    expect(await firms()).toEqual(["acme"]);
+  });
+
+  it("takes a savepoint around each declared digest read, and none for a capability that declares no audit_state", async () => {
+    const statements: string[] = [];
+    const { ports: bag } = ports({
+      handles: createPgDomainHandles({
+        connect: async () => {
+          const connection = await db.connect();
+          return {
+            query: (text, values) => {
+              statements.push(text.split(" ").slice(0, 2).join(" "));
+              return connection.query(text, values);
+            },
+            release: () => connection.release(),
+          };
+        },
+      }),
+    });
+    await createInvoker(bag)(createFirm(), { name: "acme" }, context(), meta());
+    expect(statements).toEqual(["BEGIN", "INSERT INTO", "INSERT INTO", "COMMIT"]);
+    statements.length = 0;
+    await createInvoker(bag)(withState("after", (handle) => handle.query("SELECT 1")), { name: "brio" }, context(), meta());
+    expect(statements).toEqual([
+      "BEGIN",
+      ...["SAVEPOINT unit_part", "RELEASE SAVEPOINT"],
+      "INSERT INTO",
+      ...["SAVEPOINT unit_part", "SELECT 1", "RELEASE SAVEPOINT"],
+      "INSERT INTO",
+      "COMMIT",
+    ]);
   });
 
   it("rolls back the write when its audit row cannot be staged", async () => {

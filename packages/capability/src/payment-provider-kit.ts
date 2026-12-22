@@ -31,6 +31,18 @@
  * | `integer_minor_units` | every amount the port returned is a non-negative safe integer |
  * | `no_leak` | no account number a vendor answer carried reaches a log line, a thrown message or a returned result |
  *
+ * Given `on_warning` and `exchanges`, the kit then runs the cases its checks
+ * leave out and reports each the adapter fails to it. A warning changes no
+ * check and never `ok`; without `on_warning` none of these cases runs.
+ *
+ * | Warning | Holds |
+ * | --- | --- |
+ * | `refund_status_mapping` | a refund's `400`, `422` refused; `429`, `5xx`, a network failure and no answer retryable, never a throw |
+ * | `cancel_status_mapping` | a cancel's `429`, `5xx`, network failure and no answer retryable, never a throw |
+ * | `read_status_mapping` | an unanswered `status` is retryable, an unanswered `reconcile` retryable or `unknown`, never `sent` or `failed`, never a throw |
+ * | `one_key_every_move` | every attempt of a refund, a cancel and a payout carries its key |
+ * | `amount_every_move` | a refund's and a payout's request carry the recording's amount |
+ *
  * Each check builds a fresh adapter. Never throws for an adapter's failure: a
  * call that throws or hangs fails its check.
  */
@@ -67,6 +79,8 @@ export interface PaymentKitOptions {
   readonly exchanges?: readonly PaymentKitExchange[];
   /** How long the kit waits on one call before it counts as hung; default 5,000 ms. */
   readonly call_limit_ms?: number;
+  /** Told each `PAYMENT_KIT_WARNINGS` case the adapter fails; without it, or without `exchanges`, none of them runs. */
+  readonly on_warning?: (warning: PaymentKitWarning) => void;
   /** The clock the adapter runs on; default `PAYMENT_KIT_NOW`, the clock the requests are recorded at. */
   readonly now?: Date;
 }
@@ -77,6 +91,12 @@ export interface PaymentKitCheck {
   /** A wire check run without exchanges, or a check the adapter's rails leave nothing to prove. */
   readonly skipped?: true;
   readonly detail?: string;
+}
+
+/** A promise of the port the adapter breaks that no check covers. */
+export interface PaymentKitWarning {
+  readonly name: PaymentKitWarningName;
+  readonly detail: string;
 }
 
 export interface PaymentKitReport {
@@ -106,6 +126,11 @@ export type PaymentKitCheckName = (typeof PAYMENT_KIT_CHECKS)[number];
 
 /** The checks that read the wire, skipped without exchanges. */
 export const PAYMENT_KIT_WIRE_CHECKS: readonly PaymentKitCheckName[] = ["status_mapping", "record_ref_carried", "vendor_states_mapped"];
+
+/** The cases reported to `on_warning`, in the order the kit runs them. */
+export const PAYMENT_KIT_WARNINGS = ["refund_status_mapping", "cancel_status_mapping", "read_status_mapping", "one_key_every_move", "amount_every_move"] as const;
+
+export type PaymentKitWarningName = (typeof PAYMENT_KIT_WARNINGS)[number];
 
 /**
  * The cases a recording answers, besides `status:<rail>:<money state>[:<label>]`.
@@ -714,6 +739,110 @@ export async function runPaymentProviderKit(options: PaymentKitOptions): Promise
     }
     return undefined;
   });
+
+  const onWarning = options.on_warning;
+  if (onWarning !== undefined && wire) {
+    const warn = async (name: PaymentKitWarningName, run: () => Promise<string[]>): Promise<void> => {
+      let problems: string[];
+      try {
+        problems = await run();
+      } catch (err) {
+        problems = [`the case threw: ${err instanceof Error ? err.name : "a non-error"}`];
+      }
+      if (problems.length > 0) onWarning({ name, detail: problems.join("; ") });
+    };
+    const unanswered: [string, Answer][] = [
+      ["429", respond(429, { "retry-after": String(PAYMENT_KIT_RETRY_AFTER_SECONDS) })],
+      ["500", respond(500)],
+      ["503", respond(503)],
+      ["a network failure", { kind: "network" }],
+      ["no answer", { kind: "silent" }],
+    ];
+    const isRetryable = (called: Called<PaymentResult<object>>): boolean => "value" in called && called.value?.outcome === "retryable";
+    /** `run`'s answer to each unanswered attempt, `safe` where the port allows it. */
+    const attempts = async <T extends object>(what: string, run: () => Promise<PaymentResult<T>>, safe: (called: Called<PaymentResult<T>>) => boolean, allowed = "retryable"): Promise<string[]> => {
+      const problems: string[] = [];
+      for (const [label, withAnswer] of unanswered) {
+        const called = await call(withAnswer, run, "warning");
+        if (!safe(called)) problems.push(`${what} answered ${label} gave ${describe(called)}, not ${allowed}`);
+      }
+      return problems;
+    };
+    /** The link the refund and cancel cases act on, where the adapter declares `card_link`. */
+    const linked = async (adapter: PaymentProvider): Promise<string | undefined> =>
+      link ? accepted(await call(recorded("link_base"), () => adapter.createPaymentLink(inputs.link_base), "link_base"))?.payment_id : undefined;
+    const cancelOf = (payment_id: string) => ({ idempotency_key: "bop:kit:kit_purchase:pur_kit_base:cancel", record_ref: inputs.link_base.record_ref, payment_id });
+
+    await warn("refund_status_mapping", async () => {
+      const adapter = await fresh();
+      const payment_id = await linked(adapter);
+      if (payment_id === undefined) return [];
+      const refund = () => adapter.refund(inputs.refund("refund_first", payment_id));
+      const problems: string[] = [];
+      for (const status of [400, 422]) {
+        const called = await call(respond(status), refund, "warning");
+        if (!refusedAnswer(called)) problems.push(`a refund answered ${String(status)} gave ${describe(called)}, not refused`);
+      }
+      return [...problems, ...(await attempts("a refund", refund, isRetryable))];
+    });
+
+    await warn("cancel_status_mapping", async () => {
+      const adapter = await fresh();
+      const payment_id = await linked(adapter);
+      return payment_id === undefined ? [] : attempts("a cancel", () => adapter.cancelCollection(cancelOf(payment_id)), isRetryable);
+    });
+
+    await warn("read_status_mapping", async () => {
+      const adapter = await fresh();
+      const movement = move(adapter, "base");
+      const payment_id = accepted(await call(recorded(caseOf("base")), movement.run, caseOf("base")))?.payment_id;
+      return [
+        ...(payment_id === undefined ? [] : await attempts("a status", () => adapter.status({ payment_id, rail: movement.rail }), isRetryable)),
+        // `failed` here releases the reservation of a move the vendor may have made (`CONN-19`).
+        ...(await attempts("reconcile", () => adapter.reconcile(movement.key), (called) => isRetryable(called) || accepted(called)?.answer === "unknown", "retryable or unknown")),
+      ];
+    });
+
+    await warn("one_key_every_move", async () => {
+      const adapter = await fresh();
+      const payment_id = await linked(adapter);
+      const problems: string[] = [];
+      const keyed = async (what: string, key: string, name: string, run: () => Promise<PaymentResult<object>>): Promise<void> => {
+        const start = requests.length;
+        for (const withAnswer of [respond(503), { kind: "network" } as Answer, recorded(name)]) await call(withAnswer, run, "warning");
+        // A read the adapter makes first moves nothing, so it names no key.
+        const without = requests.slice(start).filter((request) => request.method !== "GET" && !carriers(request).has(key));
+        if (without.length > 0) problems.push(`${String(without.length)} attempts of ${what} did not carry its business operation id as the key (CAP-31a, DATA-14)`);
+      };
+      if (payment_id !== undefined) {
+        const refund = inputs.refund("refund_first", payment_id);
+        await keyed("a refund", refund.idempotency_key, "refund_first", () => adapter.refund(refund));
+        const cancel = cancelOf(payment_id);
+        await keyed("a cancel", cancel.idempotency_key, "cancel", () => adapter.cancelCollection(cancel));
+      }
+      if (bank) await keyed("a payout", inputs.pay.idempotency_key, "pay", () => adapter.pay(inputs.pay));
+      return problems;
+    });
+
+    await warn("amount_every_move", async () => {
+      const adapter = await fresh();
+      const payment_id = await linked(adapter);
+      const problems: string[] = [];
+      const exact = async (what: string, name: string, run: () => Promise<PaymentResult<object>>): Promise<void> => {
+        const recordedRequest = exchanges.find((exchange) => exchange.case === name)?.request;
+        const expected = [...leaves(recordedRequest?.body).entries()].filter(([, text]) => NUMERIC.test(text));
+        const start = requests.length;
+        await call(recorded(name), run, "warning");
+        for (const request of requests.slice(start).filter((one) => one.method !== "GET")) {
+          const actual = leaves(request.body);
+          for (const [path, text] of expected) if (actual.get(path) !== text) problems.push(`${what} sent ${path} as ${String(actual.get(path))}, not the recorded ${text}`);
+        }
+      };
+      if (payment_id !== undefined) await exact("a refund", "refund_first", () => adapter.refund(inputs.refund("refund_first", payment_id)));
+      if (bank) await exact("a payout", "pay", () => adapter.pay(inputs.pay));
+      return problems;
+    });
+  }
 
   return { ok: checks.every((one) => one.ok), wire, checks };
 }

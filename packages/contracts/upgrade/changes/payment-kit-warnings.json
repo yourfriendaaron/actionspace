@@ -1,0 +1,8 @@
+{
+  "steps": [
+    {
+      "when": "an app runs runPaymentProviderKit over a payment adapter of its own",
+      "do": "Pass on_warning and look at what it reports: it names promises of the payment port the kit's checks do not cover, such as a refund the vendor never answered reported refused, a refund or payout retried under a new key, or an unanswered reconcile reported failed. Each can move money twice or lose track of it, so fix the adapter. Nothing goes red: warnings change no check and never ok, and without on_warning the kit runs as before. To hold the adapter to them, assert in your test that no warning arrived."
+    }
+  ]
+}

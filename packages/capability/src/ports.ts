@@ -162,6 +162,14 @@ export interface UnitOfWork {
    * a primitive or is the object another open unit carries.
    */
   readonly handle: unknown;
+  /**
+   * Runs `work` so that its failure undoes only what `work` did: on a throw
+   * the unit is as it was before, and stays usable. The pipeline reads each
+   * `audit_state` side inside one (`AUD-16`), since on PostgreSQL a failed
+   * statement otherwise aborts the write's transaction. Absent, a reader's
+   * failed statement fails the call.
+   */
+  savepoint?<T>(work: () => Promise<T>): Promise<T>;
   commit(): Promise<void>;
   rollback(): Promise<void>;
 }

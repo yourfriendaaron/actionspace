@@ -90,6 +90,27 @@ describe("enclosedIn", () => {
     ]);
   });
 
+  it("passes a unit's own savepoint through inside the unit, and refuses it outside one", async () => {
+    const { client, statements } = recorder();
+    const db = enclosedIn(client);
+    const connection = await db.connect();
+    await expect(connection.client.query("SAVEPOINT unit_part")).rejects.toThrow(/refuses/);
+    await connection.client.query("BEGIN");
+    await connection.client.query("SAVEPOINT unit_part");
+    await connection.client.query("ROLLBACK TO SAVEPOINT unit_part");
+    await connection.client.query("RELEASE SAVEPOINT unit_part");
+    await expect(connection.client.query("SAVEPOINT another")).rejects.toThrow(/refuses/);
+    await connection.client.query("COMMIT");
+    await connection.release();
+    expect(statements).toEqual([
+      "SAVEPOINT enclosed_unit",
+      "SAVEPOINT unit_part",
+      "ROLLBACK TO SAVEPOINT unit_part",
+      "RELEASE SAVEPOINT unit_part",
+      "RELEASE SAVEPOINT enclosed_unit",
+    ]);
+  });
+
   it("refuses transaction control it does not translate, on the pool and on a connection", async () => {
     const { client, statements } = recorder();
     const db = enclosedIn(client);

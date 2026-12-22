@@ -393,7 +393,10 @@ describe("define: CAP-22 and CAP-23, what a write has to declare", () => {
   });
 
   it("keeps a declared stance over the create default", () => {
-    const cap = descriptor({ concurrency: { expected_version: "expected_updated_at" } });
+    const cap = descriptor({
+      input: z.strictObject({ name: z.string().max(200), expected_updated_at: z.string().max(40) }),
+      concurrency: { expected_version: "expected_updated_at" },
+    });
     expect(reg().define(cap).concurrency).toEqual({ expected_version: "expected_updated_at" });
   });
 
@@ -406,7 +409,12 @@ describe("define: CAP-22 and CAP-23, what a write has to declare", () => {
 
   it("accepts the expected-version form and the reasoned opt-out", () => {
     expect(() =>
-      reg().define(descriptor({ concurrency: { expected_version: "expected_updated_at" } })),
+      reg().define(
+        descriptor({
+          input: z.strictObject({ name: z.string().max(200), expected_updated_at: z.string().max(40) }),
+          concurrency: { expected_version: "expected_updated_at" },
+        }),
+      ),
     ).not.toThrow();
     expect(() =>
       reg().define(
@@ -422,6 +430,18 @@ describe("define: CAP-22 and CAP-23, what a write has to declare", () => {
     expect(() =>
       reg().define(descriptor({ concurrency: { expected_version: " " } })),
     ).toThrow(/names the input field carrying the version/);
+  });
+
+  it("refuses an expected_version the input schema has no field for, which no caller could send (CAP-22)", () => {
+    const naming = (input: z.ZodType) => () =>
+      reg().define(descriptor({ input, concurrency: { expected_version: "expected_updated_at" } }));
+    const versioned = z.strictObject({ name: z.string().max(200), expected_updated_at: z.string().max(40) });
+    const unversioned = z.strictObject({ name: z.string().max(200) });
+    expect(naming(unversioned)).toThrow(/expected_version "expected_updated_at" names no field of the input schema.*\(CAP-22\)/);
+    expect(naming(z.union([unversioned, z.strictObject({ id: z.string().max(200) })]))).toThrow(/CAP-22/);
+    expect(naming(versioned.partial({ expected_updated_at: true }))).not.toThrow();
+    // An upsert's create branch has no prior version to name.
+    expect(naming(z.union([versioned, unversioned]))).not.toThrow();
   });
 
   it("accepts a write with no idempotency, which runs every repeat", () => {
@@ -501,6 +521,28 @@ describe("define: CAP-24, lifecycle and replacement", () => {
       /record_purchase_delivery writes funding\.purchase_delivery, the record a payout's amount is read from.*\(SEC-34\)/,
     );
     expect(() => payouts({}).assertReferencesResolve()).not.toThrow();
+  });
+
+  it("refuses a write a cloud agent reaches that touches a delivery beside its own record (SEC-34)", () => {
+    const booked = (overrides: Record<string, unknown>): Registry => {
+      const r = reg();
+      const booking = personWrite("book_shipment", "funding.shipment", { touches: ["funding.purchase_delivery"], ...overrides } as Partial<Capability>);
+      for (const cap of [collectContribution(), refundContribution(), paySupplier(), booking]) r.define(cap);
+      return r;
+    };
+    expect(() => booked({ agent_reachable: undefined }).assertReferencesResolve()).toThrow(
+      /book_shipment writes funding\.purchase_delivery, the record a payout's amount is read from.*\(SEC-34\)/,
+    );
+    expect(() => booked({}).assertReferencesResolve()).not.toThrow();
+    expect(() => booked({ agent_reachable: undefined, touches: ["funding.pallet"] }).assertReferencesResolve()).not.toThrow();
+  });
+
+  it("refuses at definition a write a cloud agent reaches that touches a payee beside its own record (SEC-34)", () => {
+    const onboard = (overrides: Record<string, unknown>) => () =>
+      reg().define(personWrite("onboard_supplier", "funding.supplier", { touches: ["funding.payee"], ...overrides } as Partial<Capability>));
+    expect(onboard({ agent_reachable: undefined })).toThrow(/declares agent_reachable: false \(SEC-34\)/);
+    expect(onboard({})).not.toThrow();
+    expect(onboard({ agent_reachable: undefined, touches: ["funding.contact"] })).not.toThrow();
   });
 });
 
@@ -1487,7 +1529,7 @@ describe("registry: the snapshot", () => {
         resource_id_path: "firm_id",
         max_batch: 50,
         batch_path: "firm_ids",
-        input: z.strictObject({ firm_id: z.string().max(200), firm_ids: z.array(z.string().max(200)) }),
+        input: z.strictObject({ firm_id: z.string().max(200), firm_ids: z.array(z.string().max(200)), expected_updated_at: z.string().max(40) }),
         concurrency: { expected_version: "expected_updated_at" },
         reversal: { capability: "delete_firm" },
         // Out of order on purpose: the serializer sorts.
