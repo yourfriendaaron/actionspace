@@ -1044,6 +1044,32 @@ describe("a lapsed staged act becomes a handoff", () => {
     expect((await runInboxDrain(drainDeps(h), later)).delivered).toBe(1);
   });
 
+  it.each(["markDelivered", "markDeliveryFailed"] as const)("delivers the rest of a run when one act's %s fails, and owes that act to the next", async (marker) => {
+    const h = await harness();
+    const postedAt = new Date("2026-11-02T09:00:00.000Z");
+    const first = await post(h, stagedAct(), postedAt);
+    const second = await post(h, stagedAct({ ref_id: "hold_13" }), postedAt);
+    const at = new Date(postedAt.getTime() + INBOX_TIMING.challenge_seconds * 1000);
+    const working = h.inbox.store[marker];
+    h.inbox.store[marker] = async (id, when) => {
+      if (id === first) throw new TypeError("the store is down");
+      return working(id, when);
+    };
+    const refusing = {
+      ...drainDeps(h),
+      delivery: {
+        deliver: async (args: Parameters<OutcomeDelivery["deliver"]>[0]) => {
+          if (marker === "markDeliveryFailed" && args.outcome.staged_act_id === "hold_12") throw new Error("app down");
+        },
+      },
+    };
+    expect(await runInboxDrain(refusing, at)).toMatchObject({ lapsed: 2, delivered: 1, delivery_failed: 1 });
+    expect(h.inbox.items.get(second)?.outcomeDeliveredAt).toEqual(at);
+    expect(h.inbox.items.get(first)?.outcomeDeliveredAt).toBeUndefined();
+    h.inbox.store[marker] = working;
+    expect((await runInboxDrain(drainDeps(h), at)).delivered).toBe(1);
+  });
+
   it("holds its timing relations (ARCH-22a, ARCH-22d)", () => {
     expect(Object.values(inboxTimingRelations()).every(Boolean)).toBe(true);
   });
