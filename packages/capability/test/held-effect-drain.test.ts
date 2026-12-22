@@ -304,6 +304,42 @@ describe("the held-effect drain", () => {
       expect(calls).toEqual([]);
     });
 
+    it("posts reconcile_unresolved past the window to a requester already told the effect was held, once though the first resolve fails", async () => {
+      const { store, effects, envelope, inbox, logger, runAt } = setup({ send: timedOut });
+      await store.hold(reserved());
+      envelope.demote();
+      await runAt(61);
+      envelope.restore();
+      expect(await runAt(70)).toMatchObject({ indeterminate: 1 });
+      let resolves = 0;
+      const crashing: HeldEffectStore = {
+        ...store,
+        resolve: async (args) => {
+          resolves += 1;
+          if (resolves === 1) throw new Error("store down");
+          return store.resolve(args);
+        },
+      };
+      let clock = minutes(70 + RECONCILE_WINDOW_SECONDS / 60 + 1);
+      const reconcile = createReconciliationDrain({
+        store: crashing,
+        effects: { ...effects, reconcile: async () => "unknown" },
+        ledger: ledgerCalls().ledger,
+        inbox,
+        logger,
+        now: () => clock,
+      });
+      await reconcile({ correlation_id: "cor_reconcile" });
+      expect(store.rows[0]?.resolved).toBeUndefined();
+      clock = new Date(clock.getTime() + 2 * 3_600_000);
+      await reconcile({ correlation_id: "cor_reconcile_again" });
+      expect(store.rows[0]?.resolved?.outcome).toBe("indeterminate");
+      expect(inbox.items.map((item) => [item.kind, item.recipient_sub])).toEqual([
+        ["held_effect", REQUESTER_SUB],
+        ["reconcile_unresolved", REQUESTER_SUB],
+      ]);
+    });
+
     it("resolves an unobserved send indeterminate when the row cannot be marked, and never sends it again", async () => {
       const { store, runAt } = setup({ send: timedOut });
       await store.hold(reserved());

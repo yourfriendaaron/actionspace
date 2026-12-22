@@ -236,31 +236,29 @@ export function createReconciliationDrain(
     };
 
     const giveUp = async (held: HeldEffect, now: Date): Promise<void> => {
-      if (held.inbox_posted_at === undefined) {
-        try {
-          await deps.inbox!.post({
-            kind: "reconcile_unresolved",
-            app: held.app,
-            ref_id: held.held_id,
-            rendered: renderUnresolved(held),
-            recipient_sub: held.requester_sub,
-            // The kernel falls back to this agent's sponsor when the grantor is gone (`CAP-30f`).
-            agent_sub: held.agent_sub,
-            deadline: new Date(now.getTime() + settings.inbox_deadline_seconds * 1000),
-            correlation_id: held.correlation_id,
-          });
-        } catch {
-          // Posted on the next ask: the effect stays unresolved, owed an hour on.
-          logger.internal("held_effect_inbox_failed", { correlation_id, held_id: held.held_id, reason: "reconcile_unresolved" });
-          counts.unknown += 1;
-          return;
-        }
-        try {
-          await deps.store!.markInboxPosted({ held_id: held.held_id, at: now });
-        } catch {
-          // The post is idempotent on (app, kind, ref_id): a repeat posts nothing new.
-          storeFailed(held, "mark_inbox_posted");
-        }
+      // Posted whatever `inbox_posted_at` says: that mark may be the earlier `held_effect` notice's. The post is idempotent on (app, kind, ref_id), so a repeat after a failed resolve posts nothing new.
+      try {
+        await deps.inbox!.post({
+          kind: "reconcile_unresolved",
+          app: held.app,
+          ref_id: held.held_id,
+          rendered: renderUnresolved(held),
+          recipient_sub: held.requester_sub,
+          // The kernel falls back to this agent's sponsor when the grantor is gone (`CAP-30f`).
+          agent_sub: held.agent_sub,
+          deadline: new Date(now.getTime() + settings.inbox_deadline_seconds * 1000),
+          correlation_id: held.correlation_id,
+        });
+      } catch {
+        // Posted on the next ask: the effect stays unresolved, owed an hour on.
+        logger.internal("held_effect_inbox_failed", { correlation_id, held_id: held.held_id, reason: "reconcile_unresolved" });
+        counts.unknown += 1;
+        return;
+      }
+      try {
+        await deps.store!.markInboxPosted({ held_id: held.held_id, at: now });
+      } catch {
+        storeFailed(held, "mark_inbox_posted");
       }
       logger.internal("agent_reconcile_unresolved", {
         correlation_id,
