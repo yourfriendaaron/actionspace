@@ -24,6 +24,7 @@ import {
 // By relative path: this pack must not depend on `@yourfriendaaron/capability`,
 // and test code is never published (`files: ["dist"]`).
 import { STATUS_BY_CODE } from "../../capability/src/index.js";
+import type { AuthzFields } from "../../capability/src/index.js";
 import { JWT_LIFETIME_CEILINGS, KERNEL_ALGORITHMS as RUNTIME_KERNEL_ALGORITHMS } from "../../capability/src/jwt.js";
 
 const REPO = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
@@ -123,6 +124,28 @@ describe("contracts/authz.md", () => {
     const [example] = jsonExamples("authz.md");
     expect(AuthzContextSchema.safeParse({ ...(example as object), claims: "unknown" }).success)
       .toBe(false);
+  });
+
+  /** Every field of the runtime's context, optional ones included: a field added to the type fails the typecheck here until it is set. */
+  type Whole<T> = T extends readonly unknown[] ? T : T extends object ? { [K in keyof T]-?: Whole<NonNullable<T[K]>> } : T;
+  const WHOLE: Whole<AuthzFields> = {
+    principal: { sub: "usr_1", type: "user", email: "alice@acme.example" },
+    acting_for: { sub: "usr_1", type: "user", email: "alice@acme.example" },
+    roles: ["crm.user"],
+    scopes: ["crm:read"],
+    claims: "fresh",
+    envelope_id: "env_01HZZZZZZZZZZZZZZZZZZZZZZZ",
+    token: { jti: "tok_1", iss: "https://os.acme.example", aud: "https://crm.acme.example", exp: 1_746_632_400, iat: 1_746_632_100 },
+  };
+
+  it("accepts a context carrying every field the runtime's AuthzContext has, and returns it whole", () => {
+    expect(AuthzContextSchema.parse(WHOLE)).toEqual(WHOLE);
+  });
+
+  it("refuses a field the runtime's context does not have, at every level", () => {
+    for (const more of [{ tenant: "x" }, { token: { ...WHOLE.token, raw: "x" } }, { principal: { ...WHOLE.principal, name: "x" } }, { acting_for: { ...WHOLE.acting_for, name: "x" } }]) {
+      expect(AuthzContextSchema.safeParse({ ...WHOLE, ...more }).success, JSON.stringify(more)).toBe(false);
+    }
   });
 });
 

@@ -99,6 +99,7 @@ export const DeniedReasonSchema = z.enum([
   "other",
 ]);
 
+/** `AUTHZ-01`: every field of the runtime's `AuthzContext`, and no other. */
 export const AuthzContextSchema = z
   .object({
     principal: z
@@ -109,17 +110,24 @@ export const AuthzContextSchema = z
       })
       .strict(),
     acting_for: z
-      .object({ sub: z.string().min(1), type: PrincipalTypeSchema })
+      .object({
+        sub: z.string().min(1),
+        type: PrincipalTypeSchema,
+        email: z.string().email().optional(),
+      })
       .strict(),
     roles: z.array(z.string()),
     scopes: z.array(z.string()),
     claims: z.enum(["fresh", "degraded"]),
+    // `IDN-14`: a cloud agent's authority envelope.
+    envelope_id: z.string().min(1).optional(),
     token: z
       .object({
         jti: z.string().min(1),
         iss: z.string().min(1),
         aud: z.string().min(1),
         exp: z.number().int(),
+        iat: z.number().int().optional(),
       })
       .strict(),
   })
