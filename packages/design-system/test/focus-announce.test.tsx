@@ -766,6 +766,52 @@ describe("Toast", () => {
     expect(toast(), "closed once they have run, with no exit to play in a test DOM").toBeNull();
   });
 
+  // Catches a toast closed under the pointer, which hears no pointerleave once inert, held for good when it opens again.
+  it("counts its timeout again after it went under the pointer and opens anew", () => {
+    vi.useFakeTimers();
+    const tree = (open: boolean): ReactNode => (
+      <AnnouncerProvider>
+        <Toast kind="success" title="Event moved." timeout={5000} open={open} />
+      </AnnouncerProvider>
+    );
+    const toast = () => container.querySelector(".as-ds-toast");
+    render(tree(true));
+    act(() => {
+      toast()?.dispatchEvent(new page.PointerEvent("pointerover", { bubbles: true }));
+    });
+    render(tree(false));
+    expect(toast()).toBeNull();
+    render(tree(true));
+    act(() => {
+      vi.advanceTimersByTime(4999);
+    });
+    expect(toast()).not.toBeNull();
+    act(() => {
+      vi.advanceTimersByTime(1);
+    });
+    expect(toast(), "closed once its five seconds ran").toBeNull();
+  });
+
+  // Catches a hold dropped while the toast stays: the pointer is still on the button it pressed, and enters nothing again.
+  it("stays held under the pointer that pressed an action it keeps open for", async () => {
+    vi.useFakeTimers();
+    render(
+      <AnnouncerProvider>
+        <Toast kind="success" title="Event moved." timeout={5000} action={{ label: "Undo", onClick: () => Promise.resolve(), keepOpen: true }} />
+      </AnnouncerProvider>,
+    );
+    const toast = () => container.querySelector(".as-ds-toast");
+    await act(async () => {
+      toast()?.dispatchEvent(new page.PointerEvent("pointerover", { bubbles: true }));
+      (actionButton() as unknown as { click(): void }).click();
+      await Promise.resolve();
+    });
+    act(() => {
+      vi.advanceTimersByTime(60_000);
+    });
+    expect(toast()).not.toBeNull();
+  });
+
   it("pauses its timeout while focus is inside it, and resumes once focus leaves", () => {
     vi.useFakeTimers();
     const outside = document.createElement("button");

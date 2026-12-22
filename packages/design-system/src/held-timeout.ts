@@ -35,8 +35,12 @@ const IDLE: TimeLeft = { run: null, ms: undefined, left: 0, spent: false };
  * `run` names one count: a new value, or a new `ms`, starts from the full
  * `ms`, and `null` or an `ms` that is not above zero counts nothing and ends
  * the run, so the same value given again later counts afresh.
+ *
+ * `gone` says the element is on its way out. One made inert, or removed, under
+ * the pointer hears no `pointerleave`, so its holds end with it: opened again,
+ * it is held by what comes to it then.
  */
-export function useHeldTimeout(ms: number | undefined, run: unknown, onTimeout: () => void): HoldHandlers {
+export function useHeldTimeout(ms: number | undefined, run: unknown, onTimeout: () => void, gone = false): HoldHandlers {
   const [held, setHeld] = useState(false);
   // Read in the handlers, so a pointer leaving straight after focus came in sees it.
   const holds = useRef({ pointed: false, focused: false });
@@ -66,6 +70,11 @@ export function useHeldTimeout(ms: number | undefined, run: unknown, onTimeout: 
       if (!fired) left.current = { run, ms, left: Math.max(0, left.current.left - (Date.now() - started)), spent: false };
     };
   }, [ms, run, held]);
+
+  if (gone && held) setHeld(false);
+  useEffect(() => {
+    if (gone) holds.current = { pointed: false, focused: false };
+  }, [gone]);
 
   // One identity for the handlers, so a memoised node that spreads them is not drawn again for them.
   return useMemo(() => {

@@ -280,9 +280,14 @@ export function Toast(props: ToastProps): ReactNode {
   // never pauses. It stops while the pointer is over the toast or focus is in
   // it, so its action can be reached (WCAG 2.2.1), and runs on from the time
   // it had left. A running or refused action holds it until the person acts or closes it.
-  const holdHandlers = useHeldTimeout(timeout, closing || busy || refusal !== null ? null : "open", () => {
-    setSelfClosed(true);
-  });
+  const holdHandlers = useHeldTimeout(
+    timeout,
+    closing || busy || refusal !== null ? null : "open",
+    () => {
+      setSelfClosed(true);
+    },
+    closing,
+  );
 
   // The app hears the close once the exit has played and the toast is gone.
   useEffect(() => {
