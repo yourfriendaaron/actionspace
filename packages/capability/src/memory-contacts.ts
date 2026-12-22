@@ -25,6 +25,7 @@ import type { ContactDrainStore } from "./contact-drain.js";
 import type { VisibilityPredicate } from "./invocation-context.js";
 import { onMemoryHandleCommit } from "./memory-ports.js";
 import type { UnitHandle } from "./ports.js";
+import { storedText } from "./stored-text.js";
 
 interface ContactRow {
   contact_id: string;
@@ -266,7 +267,7 @@ export function createMemoryContacts(options: { readonly newId?: () => string } 
         kind: message.kind.name,
         contact_id: message.contact_id,
         purpose: message.kind.purpose,
-        parameters: structuredClone(parsed.data),
+        parameters: storedText(parsed.data),
         payload_hash: message.payload_hash,
         staging_capability: origin.capability,
         origin_sub: origin.origin_sub,
@@ -288,7 +289,7 @@ export function createMemoryContacts(options: { readonly newId?: () => string } 
         delivery_outcome: null,
         delivery_at: null,
         confirmed_by_sub: null,
-        preview: message.preview ?? null,
+        preview: storedText(message.preview ?? null),
       };
       undoable(tx, () => messages.set(row.id, row), () => messages.delete(row.id));
       return { outcome: "staged", row };

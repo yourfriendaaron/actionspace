@@ -6,6 +6,7 @@
  * on a PostgreSQL transaction; on any other handle it stands at once.
  */
 import { onMemoryHandleCommit } from "../memory-ports.js";
+import { storedText } from "../stored-text.js";
 import type { UnitHandle } from "../ports.js";
 import type { InteractionRecord, InteractionStore } from "./interaction.js";
 
@@ -50,7 +51,7 @@ export function createMemoryInteractionStore(): MemoryInteractionStore {
     records,
     async insert(unit, record) {
       if (records.has(record.id)) throw new Error("memory interaction store: a record with that id exists.");
-      put(unit, record.id, copy(record));
+      put(unit, record.id, { ...copy(record), spec: storedText(record.spec), answer: storedText(record.answer) });
     },
     async get(_unit, id) {
       const record = records.get(id);
@@ -64,7 +65,7 @@ export function createMemoryInteractionStore(): MemoryInteractionStore {
     async answer(unit, { id, subject, now, answer }) {
       const record = records.get(id);
       if (record === undefined || record.subject !== subject || record.status !== "issued" || record.expires_at <= now) return false;
-      put(unit, id, { ...record, status: "answered", answered_at: now, answer: structuredClone(answer) });
+      put(unit, id, { ...record, status: "answered", answered_at: now, answer: storedText(answer) });
       return true;
     },
     async supersede(unit, { subject, context_id, except }) {

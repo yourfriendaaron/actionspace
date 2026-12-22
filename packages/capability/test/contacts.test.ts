@@ -235,6 +235,12 @@ describe("rate limits wait, never drop (CNT-09)", () => {
   });
 });
 
+it("keeps a staged message's parameters as PostgreSQL's jsonb does, U+0000 and half a surrogate pair replaced", async () => {
+  const world = contactsWorld();
+  const staged = await world.stage(await world.tenant(), { parameters: { visit_time: "14:00\u0000 \ud83d" } });
+  expect(world.memory.state.messages.get(staged.contact_message_id)?.parameters).toEqual({ visit_time: "14:00\ufffd \ufffd" });
+});
+
 describe("erasure (CNT-01a)", () => {
   it("hard-deletes the contact's addresses, consent and messages on one unit, and audit keeps ids only", async () => {
     const world = contactsWorld();

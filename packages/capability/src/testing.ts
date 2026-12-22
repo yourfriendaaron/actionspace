@@ -5,6 +5,7 @@
  * memory (`memoryRuntimePorts`). Never imported by shipping code.
  */
 
+import { storedText } from "./stored-text.js";
 import { ADDRESS_LOOKUP_BATCH_LIMIT, AddressBatchTooLarge } from "./address-lookup.js";
 import type { AddressLookup } from "./address-lookup.js";
 import type { RoleLookup } from "./role-lookup.js";
@@ -581,7 +582,7 @@ export function createMemoryNotificationDrainStore(): MemoryNotificationDrainSto
         kind: staging.kind.name,
         recipient_sub: staging.recipient_sub,
         record_id: staging.record_id,
-        parameters: structuredClone(staging.parameters),
+        parameters: storedText(staging.parameters),
         idempotency_key: staging.idempotency_key,
         correlation_id: staging.correlation_id ?? `cor_staging_${id}`,
         staged_at: staging.staged_at,

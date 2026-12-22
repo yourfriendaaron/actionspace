@@ -1,0 +1,7 @@
+{
+  "fixtures": [
+    {
+      "what": "The in-memory stores for idempotency, effect intents, interactions, notifications and contact messages keep text holding U+0000 or half a surrogate pair with each such code point replaced by U+FFFD, in keys and values, as the PostgreSQL stores do. A test that expected the raw code point back expects U+FFFD."
+    }
+  ]
+}
