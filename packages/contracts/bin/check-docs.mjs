@@ -178,6 +178,17 @@ const WORK_FILE = new RegExp(
 );
 
 const FENCE = /^\s*(```+|~~~+)/;
+/**
+ * What a line does to the open fence: the fence after it (null once closed), or
+ * undefined where it is no fence line. A fence closes on a run of its own
+ * character at least as long, so a longer one can hold a shorter.
+ */
+const fenceAfter = (open, raw) => {
+  const run = raw.match(FENCE)?.[1];
+  if (run === undefined) return undefined;
+  if (open === null) return run;
+  return run[0] === open[0] && run.length >= open.length ? null : undefined;
+};
 const EXCERPT = /^\s*<!--\s*excerpt:\s*(\S+)\s*-->\s*$/;
 const LINK = /\[[^\]]*\]\(([^()\s]*?)(?:\s+"[^"]*")?\)/g;
 const STATUS = /^\s*(?:#{1,6}\s+|\*{2})status\b|^\s*status\s*:/i;
@@ -274,6 +285,9 @@ const SECTION_CITES = [
 const NUMBER = /^(?:\d+(?:\.\d+)*[a-z]?\.|\d+(?:\.\d+)+)(?:\s+|$)/;
 const STEP_LEAD = /^\d+(?:\.\d+)+(?:\s|$)/;
 const SAME_FILE = /§\s*"([^"]+)"/g;
+/** The two halves of a citation broken between its path and its heading. */
+const TRAILING_PATH = /`([^`\s]+\.md)`\s*$/;
+const WRAPPED_HEADING = /^\s*(?:>\s*)?§\s*"([^"]+)"/;
 const LEAD = /^\*\*([^*]+?)\*\*/;
 
 function normHeading(text) {
@@ -289,11 +303,9 @@ function headingsOf(text) {
   const out = [];
   let fence = null;
   for (const raw of text.split("\n")) {
-    const fm = raw.match(FENCE);
-    if (fm) {
-      const marker = fm[1][0];
-      if (fence === null) fence = marker;
-      else if (fence === marker) fence = null;
+    const next = fenceAfter(fence, raw);
+    if (next !== undefined) {
+      fence = next;
       continue;
     }
     if (fence !== null) continue;
@@ -317,11 +329,9 @@ function ruleDefsOf(rel, text, defs, findings) {
   const lines = text.split("\n");
   for (let i = 0; i < lines.length; i += 1) {
     const raw = lines[i];
-    const fm = raw.match(FENCE);
-    if (fm) {
-      const marker = fm[1][0];
-      if (fence === null) fence = marker;
-      else if (fence === marker) fence = null;
+    const next = fenceAfter(fence, raw);
+    if (next !== undefined) {
+      fence = next;
       continue;
     }
     if (fence !== null) continue;
@@ -401,8 +411,18 @@ function movedTo(cited, quoted) {
 }
 const rewrites = [];
 
-function checkCitations(rel, line, lineNo, findings, isAdr) {
+// A citation that wraps after its path is read on its heading's line.
+function checkCitations(rel, line, previous, lineNo, findings, isAdr) {
   let rest = line;
+  const wrapped = isAdr ? null : line.match(WRAPPED_HEADING);
+  const wrappedPath = wrapped === null ? undefined : previous.match(TRAILING_PATH)?.[1];
+  if (wrappedPath !== undefined) {
+    rest = rest.replace(wrapped[0], "");
+    const target = resolveCited(rel, wrappedPath);
+    if (target === null ? wrappedPath.startsWith("contracts/") : !headingFound(target, wrapped[1])) {
+      findings.push(`${rel}:${lineNo}: ${target === null ? `cites ${wrappedPath}, which is not in the tree` : `${wrappedPath} has no heading "${wrapped[1]}"`}`);
+    }
+  }
   for (const m of isAdr ? [] : line.matchAll(CITATION)) {
     rest = rest.replace(m[0], "");
     const [, path, sq, q] = m;
@@ -514,13 +534,11 @@ function ruleBlocksOf(text) {
   let open = [];
   for (let i = 0; i < lines.length; i += 1) {
     const raw = lines[i];
-    const fm = raw.match(FENCE);
-    if (fm) {
-      const marker = fm[1][0];
-      if (fence === null) fence = marker;
-      else if (fence === marker) fence = null;
+    const next = fenceAfter(fence, raw);
+    if (next !== undefined) {
+      fence = next;
     }
-    if (fence !== null || fm) continue;
+    if (fence !== null || next !== undefined) continue;
     const flush = (subOnly) => {
       open = open.filter((b) => {
         if (subOnly && !b.sub) return true;
@@ -579,13 +597,11 @@ function checkRestatements(rel, text, findings) {
       if (STEP.test(raw) || [...raw.matchAll(RULE_DEF)].length > 0) body = true;
       else if (HEADING_LINE.test(raw) || (raw.trim() !== "" && !/^\s/.test(raw) && lines[i - 1]?.trim() === "")) body = false;
     }
-    const fm = raw.match(FENCE);
-    if (fm) {
-      const marker = fm[1][0];
-      if (fence === null) fence = marker;
-      else if (fence === marker) fence = null;
+    const next = fenceAfter(fence, raw);
+    if (next !== undefined) {
+      fence = next;
     }
-    if (fence !== null || fm || raw.trim() === "" || HEADING_LINE.test(raw) || /^\s*\|/.test(raw)) {
+    if (fence !== null || next !== undefined || raw.trim() === "" || HEADING_LINE.test(raw) || /^\s*\|/.test(raw)) {
       close();
       continue;
     }
@@ -663,11 +679,9 @@ function exemptPathsOf(text, checked, findings, named = EXEMPT_HEADING) {
       raw = raw.slice(end + 3);
       comment = false;
     }
-    const fm = raw.match(FENCE);
-    if (fm) {
-      const marker = fm[1][0];
-      if (fence === null) fence = marker;
-      else if (fence === marker) fence = null;
+    const next = fenceAfter(fence, raw);
+    if (next !== undefined) {
+      fence = next;
       continue;
     }
     if (fence !== null) continue;
@@ -779,18 +793,16 @@ function analyseMarkdown(rel, abs, text, isAdr, positions) {
         rest = rest.slice(close + 3);
       }
     }
-    const fenceMatch = raw.match(FENCE);
-    if (excerpt !== null && excerpt.body === null && !(fenceMatch && fence === null)) {
+    const next = fenceAfter(fence, raw);
+    if (excerpt !== null && excerpt.body === null && !(next !== undefined && fence === null)) {
       findings.push(`${rel}:${excerpt.line}: excerpt marker has no fenced block on its next line`);
       excerpt = null;
     }
-    if (fenceMatch) {
-      const marker = fenceMatch[1][0];
-      if (fence === null) {
-        fence = marker;
+    if (next !== undefined) {
+      fence = next;
+      if (fence !== null) {
         if (excerpt !== null) excerpt.body = [];
-      } else if (fence === marker) {
-        fence = null;
+      } else {
         if (excerpt !== null) checkExcerpt(rel, abs, excerpt, findings);
         excerpt = null;
       }
@@ -805,7 +817,7 @@ function analyseMarkdown(rel, abs, text, isAdr, positions) {
     if (excerptMatch) excerpt = { target: excerptMatch[1], line: i + 1, body: null };
 
     const line = raw.replace(/`[^`]*`/g, "");
-    checkCitations(rel, raw, i + 1, findings, isAdr);
+    checkCitations(rel, raw, lines[i - 1] ?? "", i + 1, findings, isAdr);
     if (positions) checkPositions(rel, raw, lines[i + 1] ?? "", i + 1, findings);
     if (HEADING.test(line)) hasHeading = true;
     if (STATUS.test(raw)) hasStatus = true;

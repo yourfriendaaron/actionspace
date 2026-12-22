@@ -8,6 +8,9 @@
     },
     {
       "what": "require-noindex accepts a root layout whose <meta name=\"robots\" content=\"...\"> says noindex, and a robots object written with a cast."
+    },
+    {
+      "what": "check-docs reads a citation whose path ends one line and whose quoted heading starts the next against the file it names, and closes a fence only on a run at least as long as the one that opened it. Text after a longer fence that held a shorter one is now checked, so a broken link or citation there can surface."
     }
   ]
 }
