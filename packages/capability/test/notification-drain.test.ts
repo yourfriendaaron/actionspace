@@ -610,6 +610,18 @@ describe("an agent-staged notification passes the live check before it is sent (
     }
   });
 
+  it("tells nobody that a notification ran out of time when nobody was told it was held", async () => {
+    const envelope = memoryEnvelope();
+    const inbox = memoryInbox();
+    const h = harness({}, undefined, { envelope, inbox, app: "billing" });
+    h.stage({ agent: AGENT, kind: { name: awaits.name, ttl_seconds: 60 } });
+    envelope.pause();
+    expect(await h.run()).toMatchObject({ held: 1 });
+    h.advance(61_000);
+    expect(await h.run()).toMatchObject({ expired: 1 });
+    expect(inbox.items).toEqual([]);
+  });
+
   it("holds an agent-staged row when no envelope port is wired or the kernel cannot be reached", async () => {
     const unwired = harness();
     const id = unwired.stage({ agent: AGENT });
