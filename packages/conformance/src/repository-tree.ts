@@ -21,6 +21,8 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, lstatSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { dirname, isAbsolute, join, posix, resolve } from "node:path";
+import { readBaseSnapshot } from "./base-snapshot-read.js";
+import type { BaseSnapshot } from "./base-snapshot-read.js";
 import { APP_DECLARATION_FILE, declaredAppKinds } from "./discover-apps.js";
 
 export interface RepositoryTree {
@@ -37,6 +39,13 @@ export interface RepositoryTree {
    * them in `files`.
    */
   readonly shared?: ReadonlyMap<string, string>;
+  /**
+   * Each app's `capability-snapshot.json` and `capability-approvals.json` at
+   * the merge base, by `apps/<app>`: `readRepository` reads them from git, the
+   * base being the `snapshotBase` option. An app is absent where git gives
+   * none, which `auditBaseRegistryDelta` reports.
+   */
+  readonly bases?: ReadonlyMap<string, Pick<BaseSnapshot, "entries" | "markers">>;
 }
 
 const PLAYWRIGHT_CONFIG = /^playwright(\.[A-Za-z0-9_-]+)?\.config\.[cm]?[jt]s$/;
@@ -46,13 +55,15 @@ const SCREENSHOT_CALL = /\btoHaveScreenshot\b/;
 /** What `readRepository` reads beyond `apps/` and `packages/<name>/migrations/`: the paths of `checkRepository`'s options. */
 export interface RepositoryReadOptions {
   scripts?: { directories?: readonly string[]; guardedIn?: readonly { module: string }[] };
+  /** The branch or commit sha each app's base snapshot is read from (`RepositoryTree.bases`), as the snapshot test reads it from `SNAPSHOT_BASE`; `main` when absent or empty. */
+  snapshotBase?: string | undefined;
   apps?: Readonly<Record<string, { scripts?: { guardedIn?: readonly { module: string }[] } }>>;
 }
 
 /** A tree from files keyed by repository-relative path; each file's directories are in it, and `directories` adds empty ones. */
 export function repositoryTree(
   files: Readonly<Record<string, string>> | ReadonlyMap<string, string>,
-  options: { root?: string; directories?: readonly string[]; shared?: ReadonlyMap<string, string> } = {},
+  options: { root?: string; directories?: readonly string[]; shared?: ReadonlyMap<string, string>; bases?: RepositoryTree["bases"] } = {},
 ): RepositoryTree {
   const entries = new Map<string, string>(isMap(files) ? files : Object.entries(files));
   const directories = new Set<string>();
@@ -65,7 +76,7 @@ export function repositoryTree(
     directories.add(directory);
     within(directory);
   }
-  return { root: options.root ?? "/repository", files: entries, directories, ...(options.shared === undefined ? {} : { shared: options.shared }) };
+  return { root: options.root ?? "/repository", files: entries, directories, ...(options.shared === undefined ? {} : { shared: options.shared }), ...(options.bases === undefined ? {} : { bases: options.bases }) };
 }
 
 function isMap(files: Readonly<Record<string, string>> | ReadonlyMap<string, string>): files is ReadonlyMap<string, string> {
@@ -158,7 +169,22 @@ export function readRepository(root: string, options: RepositoryReadOptions = {}
   const kinds = declaredAppKinds({ root, directories: named("apps"), file: (path) => files.get(path) });
   const declared = named("apps").some((app) => files.has(`apps/${app}/${APP_DECLARATION_FILE}`));
   const kernels = kinds.filter((app) => app.kernel).map((app) => app.name);
-  return repositoryTree(files, { root, directories: [...directories], ...(declared ? { shared: readSharedFiles(root, kernels) } : {}) });
+  const bases = readBases(root, named("apps").map((app) => `apps/${app}`).filter((app) => files.has(`${app}/capability-snapshot.json`)), options.snapshotBase);
+  return repositoryTree(files, { root, directories: [...directories], bases, ...(declared ? { shared: readSharedFiles(root, kernels) } : {}) });
+}
+
+/** A base that cannot be read leaves its app out rather than throw: the snapshot gate throws on the same read and names the cause. */
+function readBases(root: string, apps: readonly string[], snapshotBase: string | undefined): NonNullable<RepositoryTree["bases"]> {
+  const bases = new Map<string, BaseSnapshot>();
+  for (const app of apps) {
+    try {
+      const base = readBaseSnapshot({ root, path: `${app}/capability-snapshot.json`, markers: `${app}/capability-approvals.json`, base: snapshotBase });
+      if (base !== undefined) bases.set(app, base);
+    } catch {
+      continue;
+    }
+  }
+  return bases;
 }
 
 /** The lockfiles, by file name at any depth. */

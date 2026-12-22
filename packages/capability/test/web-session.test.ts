@@ -10,7 +10,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { Hono } from "hono";
 import { describe, expect, it } from "vitest";
 import { problemDetails, statusFor, InvalidToken } from "../src/index.js";
-import { captureLogger, createTestTokens, fakeKernelOAuth } from "../src/testing.js";
+import { captureLogger, createTestTokens, fakeKernelOAuth, type FakeKernelOAuth } from "../src/testing.js";
 import type { FakeKernelFault } from "../src/testing.js";
 import { openEnvelope, sealEnvelope } from "../src/surfaces/web-session/envelope.js";
 import { createWebSession } from "../src/surfaces/web-session/index.js";
@@ -35,7 +35,7 @@ interface Seen {
 function world(overrides: { fetch?: typeof globalThis.fetch; renews?: { retryAfterMs?: number } } = {}) {
   let clock = Date.parse("2026-11-06T09:00:00Z");
   const now = (): number => clock;
-  const fake = fakeKernelOAuth({ now });
+  const fake = fakeKernelOAuth({ now, redirectUris: [`${ORIGIN}/auth/callback`] });
   const log = captureLogger();
   const key = randomBytes(32);
 
@@ -809,7 +809,7 @@ describe("web sign-in kit", () => {
   });
 
   it("refuses a tampered session cookie naming the envelope, not a missing cookie", async () => {
-    const fake = fakeKernelOAuth({ now: () => Date.parse("2026-11-06T09:00:00Z") });
+    const fake = fakeKernelOAuth({ now: () => Date.parse("2026-11-06T09:00:00Z"), redirectUris: [`${ORIGIN}/auth/callback`] });
     const kit = createWebSession({
       app: "demo",
       origin: ORIGIN,
@@ -1835,10 +1835,7 @@ describe("the fake kernel refuses what the kernel refuses", () => {
   const REDIRECT = `${ORIGIN}/auth/callback`;
   const VERIFIER = "v".repeat(43);
 
-  /** A code for `VERIFIER`, and its exchange with the fields or content type a test changes. */
-  function granted() {
-    let clock = Date.parse("2026-11-06T09:00:00Z");
-    const fake = fakeKernelOAuth({ now: () => clock });
+  function authorizeUrl(fake: FakeKernelOAuth, redirectUri = REDIRECT): string {
     const authorize = new URL(`${fake.dialUrl}/authorize`);
     authorize.search = new URLSearchParams({
       response_type: "code",
@@ -1846,10 +1843,17 @@ describe("the fake kernel refuses what the kernel refuses", () => {
       code_challenge_method: "S256",
       code_challenge: createHash("sha256").update(VERIFIER, "utf8").digest("base64url"),
       resource: fake.resource,
-      redirect_uri: REDIRECT,
+      redirect_uri: redirectUri,
       state: "state-of-the-test",
     }).toString();
-    const code = new URL(fake.approve(authorize.toString())).searchParams.get("code") ?? "";
+    return authorize.toString();
+  }
+
+  /** A code for `VERIFIER`, and its exchange with the fields or content type a test changes. */
+  function granted() {
+    let clock = Date.parse("2026-11-06T09:00:00Z");
+    const fake = fakeKernelOAuth({ now: () => clock, redirectUris: [REDIRECT] });
+    const code = new URL(fake.approve(authorizeUrl(fake))).searchParams.get("code") ?? "";
     const post = async (path: string, fields: Record<string, string>, contentType = "application/x-www-form-urlencoded") => {
       const body = new URLSearchParams({ client_id: fake.clientId, client_secret: fake.clientSecret, resource: fake.resource, ...fields }).toString();
       const answer = await fake.fetch(`${fake.dialUrl}${path}`, { method: "POST", headers: { "content-type": contentType }, body });
@@ -1868,6 +1872,23 @@ describe("the fake kernel refuses what the kernel refuses", () => {
       },
     };
   }
+
+  it.each([
+    ["on another host", "https://elsewhere.test/auth/callback"],
+    ["under another path", `${REDIRECT}/more`],
+    ["with a query", `${REDIRECT}?next=1`],
+  ])("approves no redirect URI %s when the registered ones are named", (_name, redirectUri) => {
+    const fake = fakeKernelOAuth({ redirectUris: [REDIRECT] });
+    expect(() => fake.approve(authorizeUrl(fake, redirectUri))).toThrow("redirect_uri is not registered");
+    expect(new URL(fake.approve(authorizeUrl(fake))).pathname).toBe("/auth/callback");
+  });
+
+  it("approves any redirect URI when none is named, and no one's for an empty list", () => {
+    const open = fakeKernelOAuth();
+    expect(new URL(open.approve(authorizeUrl(open, "https://elsewhere.test/cb"))).host).toBe("elsewhere.test");
+    const closed = fakeKernelOAuth({ redirectUris: [] });
+    expect(() => closed.approve(authorizeUrl(closed))).toThrow("redirect_uri is not registered");
+  });
 
   it("reads no field of a body sent under another content type", async () => {
     const { fake, post, exchange } = granted();

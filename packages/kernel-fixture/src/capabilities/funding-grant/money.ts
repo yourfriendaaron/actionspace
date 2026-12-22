@@ -429,6 +429,12 @@ export function defineFundingMoney(registry: Registry, deps: FundingMoneyDeps): 
     if (delivery === undefined || !store.grants.has(delivery.funding_grant_id)) throw new NotFound(N.resource_purchase_delivery, id);
     return delivery;
   };
+  /** The payee a grant pays: one recorded on another grant answers as one that is not recorded (`AUTHZ-04`). */
+  const payeeOn = async (ctx: MoneyCtx, id: string, fundingGrantId: string) => {
+    const payee = await deps.money.payee(tx(ctx), id);
+    if (payee === undefined || (store.payeeGrants.get(id) ?? fundingGrantId) !== fundingGrantId) throw new NotFound(N.resource_payee, id);
+    return payee;
+  };
   /** `CAP-22`: the payable record as the caller read it, or `409`. */
   const atVersion = (record: { version: number }, expected: number): void => {
     if (record.version !== expected) throw new Conflict("version_mismatch", "The record changed since it was read.");
@@ -561,8 +567,7 @@ export function defineFundingMoney(registry: Registry, deps: FundingMoneyDeps): 
     handler: async (input, ctx) => {
       const delivery = deliveryOf(input.delivery_id);
       atVersion(delivery, input.expected_version);
-      const payee = await deps.money.payee(tx(ctx), delivery.payee_id);
-      if (payee === undefined) throw new NotFound(N.resource_payee, delivery.payee_id);
+      const payee = await payeeOn(ctx, delivery.payee_id, delivery.funding_grant_id);
       const operation_id = operationOf(ctx);
       const request = store.purchaseRequests.get(delivery.purchase_request_id);
       if (stagesFor(ctx)) {
@@ -738,7 +743,7 @@ export function defineFundingMoney(registry: Registry, deps: FundingMoneyDeps): 
     reversal: { none: true, reason: "a payee is changed by recording it again; a mandate that named it keeps its snapshot" },
     failure_states: [
       { code: "conflict", status: 409, when: "the payee changed since it was read" },
-      { code: "not_found", status: 404, when: "the payee is not recorded, or a delivery on a grant the caller is no officer of is paid to it" },
+      { code: "not_found", status: 404, when: "the payee is not recorded, or a grant the caller is no officer of funds it: the one it was created on, or a delivery's it is paid for" },
     ],
     input: z.strictObject({
       funding_grant_id: MONEY_ID,
@@ -751,18 +756,21 @@ export function defineFundingMoney(registry: Registry, deps: FundingMoneyDeps): 
     }),
     output: recordView,
     handler: async (input, ctx) => {
-      grantOf(input.funding_grant_id);
+      const grant = grantOf(input.funding_grant_id);
       if (!isPaymentRail(input.rail)) throw new Conflict("rail", "Not a payment rail.");
       const details = { display_name: input.display_name, rail: input.rail, currency: input.currency, instrument_ref: input.instrument_ref };
       const write = { ...details, details_hash: await payeeDetailsHash(details) };
       if (input.payee_id === undefined) {
         const recorded = await deps.money.recordPayee(tx(ctx), { payee_id: deps.newId("pye"), write });
         if (recorded === "duplicate") throw new Conflict("payee_exists", "A payee with that id exists.");
+        store.payeeGrants.set(recorded.payee_id, grant.id);
         return { id: recorded.payee_id, version: recorded.version };
       }
-      // A payee names no grant: the grants whose deliveries it is paid for govern it, never the one the caller names.
-      const outside = [...store.deliveries.values()].some(
-        (delivery) => delivery.payee_id === input.payee_id && !officer.some((relation) => store.related(delivery.funding_grant_id, relation).includes(ctx.acting_for.sub)),
+      // The grant the payee was created on and those whose deliveries it is paid for govern it, never the one the caller names.
+      const created = store.payeeGrants.get(input.payee_id);
+      const paid = [...store.deliveries.values()].filter((delivery) => delivery.payee_id === input.payee_id).map((delivery) => delivery.funding_grant_id);
+      const outside = [...(created === undefined ? [] : [created]), ...paid].some(
+        (id) => !officer.some((relation) => store.related(id, relation).includes(ctx.acting_for.sub)),
       );
       if (outside) throw new NotFound(N.resource_payee, input.payee_id);
       const changed = await deps.money.updatePayee(tx(ctx), { payee_id: input.payee_id, expected_version: input.expected_version ?? 0, write });
@@ -790,7 +798,7 @@ export function defineFundingMoney(registry: Registry, deps: FundingMoneyDeps): 
     reversal: { none: true, reason: "a recorded delivery is corrected by a person outside this fixture" },
     failure_states: [
       { code: "conflict", status: 409, when: "the purchase request has a delivery" },
-      { code: "not_found", status: 404, when: "the purchase request or the payee is not recorded" },
+      { code: "not_found", status: 404, when: "the purchase request or the payee is not recorded, or another grant funds the payee" },
     ],
     input: z.strictObject({
       funding_grant_id: MONEY_ID,
@@ -804,8 +812,7 @@ export function defineFundingMoney(registry: Registry, deps: FundingMoneyDeps): 
       const grant = grantOf(input.funding_grant_id);
       const { request } = requestOf(input.purchase_request_id);
       if (request.funding_grant_id !== grant.id) throw new NotFound(N.resource_purchase_request, input.purchase_request_id);
-      const payee = await deps.money.payee(tx(ctx), input.payee_id);
-      if (payee === undefined) throw new NotFound(N.resource_payee, input.payee_id);
+      const payee = await payeeOn(ctx, input.payee_id, grant.id);
       // A payout leaves on the bank rail alone: the payment port's `pay` takes no other (`CONN-22c`).
       if (payee.rail !== "bank") {
         throw new InvalidInput([{ path: "payee_id", code: "payee_rail", message: "A purchase's supplier is paid by bank transfer; this payee is on another rail." }]);

@@ -1,0 +1,7 @@
+{
+  "traps": [
+    {
+      "what": "While the live client's change reads are answered 401, a GET through its fetch answered 2xx with a watched query mounted now reads changes at once, one extra read per watched query until a change read is answered: a page that gains its session without loading again (a wall screen just enrolled) no longer waits out the backoff, up to five minutes. A pollNow() the app called at that moment can go. A test that answers a list 200 and /v1/changes 401 and counts change reads sees that one more."
+    }
+  ]
+}

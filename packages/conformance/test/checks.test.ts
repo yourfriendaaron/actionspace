@@ -17,11 +17,11 @@ import { cite } from "../src/cite.js";
 import plugin, { rules } from "../src/eslint/index.js";
 import type { RuleName } from "../src/eslint/index.js";
 import * as pack from "../src/index.js";
-import { checkLocalOnlyScripts } from "../src/local-only-scripts.js";
+import { checkLocalOnlyGuardCalled, checkLocalOnlyScripts } from "../src/local-only-scripts.js";
 import { checkScreenshotRenderer } from "../src/screenshot-renderer.js";
 import { checkSearchProjection } from "../src/search-projection.js";
 import { checkFaultInjectionCoverage } from "../src/fault-injection-coverage.js";
-import { checkDispatchReach, checkSourceReach, readSourceTree } from "../src/source-reach.js";
+import { checkDispatchReach, checkSourceReach, checkSourceReachExportsAndBuilders, readSourceTree } from "../src/source-reach.js";
 import type { SourceReachRow } from "../src/source-reach.js";
 import { RULE_CITES } from "../src/rule-cites.generated.js";
 import { expectCites } from "./corpus.js";
@@ -58,6 +58,12 @@ const FAILING: Record<string, () => string[] | Promise<string[]>> = {
     pack.auditRegistryDelta({
       previous: [{ name: "create_firm", required_scope: "crm:firm.create" }],
       current: [{ name: "create_firm", required_scope: "crm:write" }],
+    }).report,
+  ],
+  auditRegistryDeltaReach: () => [
+    pack.auditRegistryDeltaReach({
+      previous: [{ name: "create_firm", required_scope: "crm:firm.create" }],
+      current: [{ name: "create_firm", required_scope: null }],
     }).report,
   ],
   checkAttestations: () =>
@@ -125,6 +131,14 @@ const FAILING: Record<string, () => string[] | Promise<string[]>> = {
     const snapshot = JSON.parse(readFileSync(`${root}snapshot.json`, "utf8")) as SourceReachRow[];
     return checkSourceReach({ files: readSourceTree(`${root}src`), snapshot }).findings.map((finding) => finding.message);
   },
+  checkSourceReachExportsAndBuilders: () =>
+    checkSourceReachExportsAndBuilders({
+      files: new Map([
+        ["domain/firm.ts", 'async function remove(tx, id) { await tx.query("DELETE FROM crm.firm WHERE id = $1", [id]); }\nexport { remove as removeFirm };'],
+        ["capabilities/firm/close.ts", 'import { removeFirm } from "../../domain/firm.js";\nexport const closeFirm = define({ name: "close_firm", handler: async (ctx, input) => { await removeFirm(ctx.tx, input.id); } });'],
+      ]),
+      snapshot: [{ name: "close_firm", side_effects: ["write"], surfaces: ["mcp"], output: {} }] as unknown as SourceReachRow[],
+    }).findings.map((finding) => finding.message),
   checkDispatchReach: () =>
     checkDispatchReach({
       files: new Map([
@@ -269,6 +283,14 @@ const FAILING: Record<string, () => string[] | Promise<string[]>> = {
         domains: ["a", "b"],
       })
       .findings.map((finding) => finding.message),
+  checkRoleSplitReach: () =>
+    pack
+      .checkRoleSplitReach({
+        roleSplit: { file: "role-split.sql", sql: "CREATE ROLE a_runtime REPLICATION; GRANT UPDATE ON a.trail TO a_runtime;" },
+        migrations: [{ file: "0000.sql", sql: "CREATE TABLE a.audit_log (id int PRIMARY KEY); ALTER TABLE a.audit_log RENAME TO trail;" }],
+        domains: ["a"],
+      })
+      .findings.map((finding) => finding.message),
   checkGrantSufficiency: () =>
     pack
       .checkGrantSufficiency({
@@ -286,6 +308,20 @@ const FAILING: Record<string, () => string[] | Promise<string[]>> = {
         migrations: [{ file: "0000.sql", sql: "CREATE TABLE b.notes (id int PRIMARY KEY);" }],
       })
       .findings.map((finding) => finding.message),
+  checkRowLevelSecurityReach: () =>
+    pack
+      .checkRowLevelSecurityReach({
+        roleSplit: { file: "role-split.sql", sql: "CREATE ROLE job BYPASSRLS; GRANT SELECT ON b.notes TO job; GRANT SELECT ON b.recent TO app_runtime; GRANT job TO app_runtime WITH INHERIT FALSE;" },
+        migrations: [{ file: "0000.sql", sql: "CREATE TABLE b.notes (id int PRIMARY KEY); ALTER TABLE b.notes ENABLE ROW LEVEL SECURITY; CREATE VIEW b.recent AS SELECT id FROM b.notes;" }],
+      })
+      .findings.map((finding) => finding.message),
+  checkLocalOnlyGuardCalled: () =>
+    checkLocalOnlyGuardCalled({
+      files: new Map([
+        ["scripts/seed.cjs", 'const { assertLocalOnly } = require("@yourfriendaaron/dev-stack");\nseed();'],
+        ["scripts/mint.mjs", 'import { assertLocalOnly } from "@yourfriendaaron/dev-stack";\nassertLocalOnly({ manifest: {}, databases: [] });\nmint();'],
+      ]),
+    }).findings.map((finding) => finding.message),
   checkLocalOnlyScripts: () =>
     checkLocalOnlyScripts({ files: new Map([["scripts/seed.mjs", "await sql`INSERT INTO identities (sub) VALUES (${sub})`;"]]) }).findings.map((finding) => finding.message),
   checkScreenshotRenderer: () =>

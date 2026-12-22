@@ -11,7 +11,8 @@
  * The modules: `schema-walk.ts`, the one walk over two JSON Schemas, each
  * keyword move with its direction; `permissive.ts`, the loosening classifier;
  * `markers.ts`, the approval marker; `report.ts`, the gate holding each
- * loosening to its marker; `breaking.ts`, the breaking classifier and the
+ * loosening to its marker; `reach.ts`, the loosenings the classifier leaves
+ * quiet and the check over them; `breaking.ts`, the breaking classifier and the
  * compatibility level it gates.
  *
  * Marker shape: `{ capability, kind, path, from, to, digest, approved_on, note }`.
@@ -53,8 +54,9 @@
  *   none stood only withholds surfaces (`CAP-15`), as does a `surfaces_reason`
  *   removed with the surface it excused.
  * - Composition inside a schema: `schema-walk.ts` reports a change to it
- *   unranked; this loosening classifier stays quiet on it, and the breaking
- *   classifier ranks it as `validation_tightened`.
+ *   unranked; this loosening classifier stays quiet on it, `reach.ts` names a
+ *   union that admits more, and the breaking classifier ranks it as
+ *   `validation_tightened`.
  * - A metric's `owner` (`CAP-06`): a label or owner change is not a change of
  *   meaning. A metric's `definition`, `unit` and `dimensions` moving at the
  *   same `version` is `metric_meaning_moved`, which no marker approves:
@@ -71,6 +73,10 @@ export { ApprovalMarkerSchema, markerFor, markerMatches } from "./markers.js";
 export type { ApprovalMarker } from "./markers.js";
 export { DELTA_KINDS, classifyRegistryDelta, deltaDigest } from "./permissive.js";
 export type { DeltaFinding, DeltaIdentity, DeltaKind } from "./permissive.js";
+export { auditRegistryDeltaReach, classifyRegistryReach } from "./reach.js";
+export type { RegistryReachVerdict } from "./reach.js";
+export { REACH_KINDS } from "./reach-kinds.js";
+export type { ReachKind, RegistryReachFinding } from "./reach-kinds.js";
 export { auditRegistryDelta } from "./report.js";
 export type { RegistryDeltaInput, RegistryDeltaVerdict } from "./report.js";
 export { UNCOMPARED_KEYWORDS, diffSchemas, walkSchemas } from "./schema-walk.js";

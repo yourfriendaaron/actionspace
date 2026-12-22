@@ -95,14 +95,22 @@ export function compareVersions(a: string, b: string): number {
 }
 
 /**
+ * Ids that held at error before a released `goes_red` entry named them for a
+ * widening. An exemption is by id, so honouring the entry would lower every
+ * older case under the id to a warning, and `WF-19a` keeps an old id at error.
+ */
+const HELD_BEFORE_ENTRY: ReadonlySet<string> = new Set(["checkMigrations", "checkRoleSplit", "checkFaultInjectionCoverage", "actionspace/capability-descriptor-complete"]);
+
+/**
  * The exempt list a caller passes, from the installed contracts' upgrade
  * manifests: the `goes_red` entries of kind `lint-rule` or `conformance`, each
- * with its own `error`, else the next major after its release (`WF-19a`).
+ * with its own `error`, else the next major after its release (`WF-19a`). An
+ * id that held at error before its entry (`HELD_BEFORE_ENTRY`) is left out.
  */
 export function warnFirstExempt(manifests: readonly WarnFirstManifest[]): WarnFirstExempt[] {
   return manifests.flatMap((manifest) =>
     (manifest.goes_red ?? [])
-      .filter((entry) => entry.kind === "lint-rule" || entry.kind === "conformance")
+      .filter((entry) => (entry.kind === "lint-rule" || entry.kind === "conformance") && !HELD_BEFORE_ENTRY.has(entry.id) && !HELD_BEFORE_ENTRY.has(`actionspace/${entry.id}`))
       .map((entry) => ({ id: entry.id, error: entry.error ?? `${(parts(manifest.release)[0] ?? 0) + 1}.0.0` })),
   );
 }

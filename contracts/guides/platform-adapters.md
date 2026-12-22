@@ -422,6 +422,9 @@ payload; `record_ref` carried; integer minor units, code and exponent; an
 unsupported currency or rail, or a refund above the remainder, refused;
 partial refunds summing exactly; every vendor state mapped; no account
 number logged, thrown or returned.
+Pass the optional `on_warning` as well to hear the cases no check fails
+(`PAYMENT_KIT_WARNINGS`), such as an unanswered refund reported refused or a
+payout retried under a new key; a warning never changes the kit's `ok`.
 
 | Requirement | Your provider |
 | --- | --- |

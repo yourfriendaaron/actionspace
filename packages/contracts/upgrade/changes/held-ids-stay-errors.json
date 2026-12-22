@@ -1,0 +1,17 @@
+{
+  "traps": [
+    {
+      "what": "checkMigrations, checkRoleSplit, checkFaultInjectionCoverage and the lint rule capability-descriptor-complete fail again. Release manifests listed these ids as warn-first for a widening, and an exemption is by id, so every case under them, the old ones included (a runtime role that is SUPERUSER, a table granted to PUBLIC), was reported as a warning while the test passed. warnFirstExempt leaves the four out, so verdict.findings and ok hold them at every installed version."
+    }
+  ],
+  "steps": [
+    {
+      "when": "every app",
+      "do": "Run the conformance test and lint before you merge the bump, and fix what the four ids now fail. These newer cases under them were announced as warnings until 12.0.0 and fail from this release: checkMigrations, a foreign key or a jobs table that only another schema's same-named table satisfied, a .sql file in a subdirectory of a migrations directory (DATA-03), and a dollar-quoted body that sets the search path; checkRoleSplit, an unqualified REFERENCES that resolves to another schema through the file's search path (DATA-01a), and UPDATE on the whole of a control table, of kernel.notifications or of kernel.preferences, or INSERT on the whole of kernel.notifications (DATA-05a); checkFaultInjectionCoverage, a mode driven only by a call with a rows filter of its own, or split by heldRows and restRows with a part missing, repeated or also driven whole (WF-26); capability-descriptor-complete, a define({ ... }) literal with no handler (CAP-05). Each entry's silencer in the earlier manifests is the fix."
+    },
+    {
+      "when": "an app whose eslint.config.js or a guard sets actionspace/capability-descriptor-complete to warn",
+      "do": "Remove that line or set it to error: checkSeverityFloor and the lint-config guard no longer accept warn for it."
+    }
+  ]
+}

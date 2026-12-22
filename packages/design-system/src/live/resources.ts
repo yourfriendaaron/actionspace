@@ -17,8 +17,10 @@
  *   last leaves (so a StrictMode effect's replay joins it again), unless a
  *   prefetch started it, which runs to its end under the read's deadline.
  * - **Answers.** Only a load that settled with data, unaborted and still the
- *   key's own, is kept. A failed load drops the key's answer, so a failure is
- *   never shown later as ready data; an aborted one keeps the answer it had.
+ *   key's own, is kept. A failed load drops the key's answer, so an answer
+ *   its reader may no longer see is never shown later as ready data, unless
+ *   the reader says the failure passes (a server briefly down): then the
+ *   answer it had stays, as an aborted load's does.
  *   A prefetched answer is fresh for `FRESH_MS`; any other is stale once it
  *   settles, so each mount shows it and reads again behind it. A prefetch
  *   that failed is not run again for the key for `FRESH_MS`.
@@ -70,12 +72,16 @@ interface Load {
 
 type Listener = () => void;
 
+/** Whether a load failed for a reason that says nothing about its answer: the one kept stays. */
+type Passes = (thrown: unknown) => boolean;
+
 /** Told the session ended; `readAgain` when it ended in another tab, so this page stays and its screens read again. */
 type SessionEndListener = (readAgain: boolean) => void;
 
 /** The page's `BroadcastChannel`, as the cache uses it. */
 interface SessionChannel {
   postMessage(message: unknown): void;
+  close(): void;
   onmessage: ((event: unknown) => void) | null;
 }
 
@@ -149,6 +155,9 @@ function watchPage(): void {
   });
   // Back to a page the sign-out left: its stopped reads answer for whoever is signed in now.
   window.addEventListener("pageshow", readStopped);
+  // One left open by a window this one replaced would hear this page's own notice as another tab's.
+  channel?.close();
+  channel = undefined;
   const Channel = (globalThis as { BroadcastChannel?: new (name: string) => SessionChannel }).BroadcastChannel;
   if (Channel === undefined) return;
   channel = new Channel(SESSION_CHANNEL);
@@ -225,7 +234,7 @@ function keep(hash: string, key: ResourceKey, value: unknown, fresh: boolean): v
   }
 }
 
-function start(hash: string, key: ResourceKey, loader: (signal: AbortSignal) => Promise<unknown>, pinned: boolean): Load {
+function start(hash: string, key: ResourceKey, loader: (signal: AbortSignal) => Promise<unknown>, passes: Passes, pinned: boolean): Load {
   const controller = new AbortController();
   const own = (): boolean => loads.get(hash) === load;
   const answer = new Promise<unknown>((resolve) => {
@@ -247,7 +256,7 @@ function start(hash: string, key: ResourceKey, loader: (signal: AbortSignal) => 
       if (own()) {
         loads.delete(hash);
         if (!controller.signal.aborted) {
-          entries.delete(hash);
+          if (!passes(thrown)) entries.delete(hash);
           if (pinned) failedPrefetches.set(hash, Date.now());
         }
       }
@@ -268,9 +277,9 @@ function start(hash: string, key: ResourceKey, loader: (signal: AbortSignal) => 
  * one with `loader`. `leave` lets go; the load is aborted a turn after its
  * last holder leaves, unless a prefetch started it.
  */
-export function readResource(key: ResourceKey, loader: (signal: AbortSignal) => Promise<unknown>): { answer: Promise<unknown>; leave: () => void } {
+export function readResource(key: ResourceKey, loader: (signal: AbortSignal) => Promise<unknown>, passes: Passes): { answer: Promise<unknown>; leave: () => void } {
   const hash = resourceHash(key);
-  const load = loads.get(hash) ?? start(hash, key, loader, false);
+  const load = loads.get(hash) ?? start(hash, key, loader, passes, false);
   load.holders += 1;
   let left = false;
   return {
@@ -301,13 +310,13 @@ export function readResource(key: ResourceKey, loader: (signal: AbortSignal) => 
  * a prefetch for it failed within `FRESH_MS`; its answer is fresh for
  * `FRESH_MS`.
  */
-export function prefetchKey(key: ResourceKey, loader: (signal: AbortSignal) => Promise<unknown>): void {
+export function prefetchKey(key: ResourceKey, loader: (signal: AbortSignal) => Promise<unknown>, passes: Passes): void {
   const hash = resourceHash(key);
   if (loads.has(hash) || peekResource(hash)?.fresh === true) return;
   const now = Date.now();
   for (const [failed, at] of failedPrefetches) if (now - at >= FRESH_MS) failedPrefetches.delete(failed);
   if (failedPrefetches.has(hash)) return;
-  start(hash, key, loader, true);
+  start(hash, key, loader, passes, true);
 }
 
 /** Tells `listener` when the key is marked stale, while a screen reads it; answers the unsubscribe. */

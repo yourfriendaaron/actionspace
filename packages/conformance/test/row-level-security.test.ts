@@ -12,6 +12,7 @@ import { renderOwnerPolicy } from "../../runtime-pg/src/visibility-session.js";
 import type { MigrationSource } from "../src/migrations.js";
 import { checkRowLevelSecurity, visibilityResources } from "../src/row-level-security.js";
 import type { RowLevelSecurityInput } from "../src/row-level-security.js";
+import { checkRowLevelSecurityReach } from "../src/row-level-security-reach.js";
 import { expectCites } from "./corpus.js";
 
 const root = new URL("../../../", import.meta.url);
@@ -54,6 +55,17 @@ describe("checkRowLevelSecurity", () => {
     const verdict = checkRowLevelSecurity({ snapshot, roleSplit, migrations });
     expect(visibilityResources(snapshot)).toEqual(["billing.file", "billing.invoice"]);
     expect(verdict.findings).toEqual([]);
+  });
+
+  it.each([
+    ["an escape string", String.raw`COMMENT ON TABLE billing.invoices IS E'the firm\'s`, "';"],
+    ["a nested comment", "/* outer /* inner */", "*/"],
+  ])("reads row-level security after %s, and none inside it", (_label, open, close) => {
+    const disable = "ALTER TABLE billing.invoices DISABLE ROW LEVEL SECURITY;";
+    expect(check(`${open} ${close}\n${ENABLE}\n${POLICY}`).findings).toEqual([]);
+    expect(kinds(check(`${open} ${ENABLE}\n${close}`))).not.toEqual([]);
+    expect(kinds(check(`${ENABLE}\n${POLICY}\n${open} ${close}\n${disable}`))).not.toEqual([]);
+    expect(check(`${ENABLE}\n${POLICY}\n${open} ${disable} ${close}`).findings).toEqual([]);
   });
 
   it("reports nothing owed where no capability declares visibility", () => {
@@ -341,5 +353,60 @@ describe("checkRowLevelSecurity over a domain's files table (DATA-23)", () => {
       expect(finding.resource).toBe("billing.file");
       expect(finding.message).toContain("billing.files");
     }
+  });
+});
+
+describe("checkRowLevelSecurityReach, the ways round a policy checkRowLevelSecurity passes", () => {
+  const SECURED = `${ENABLE}\n${POLICY}\n`;
+  const VIEW = "CREATE VIEW billing.recent AS SELECT id FROM billing.invoices;";
+  const COPY = "CREATE TABLE billing.recent AS SELECT id FROM billing.invoices;";
+  const READ = "GRANT SELECT ON billing.recent TO example_billing_reader;";
+  const BYPASS = "CREATE ROLE example_job NOLOGIN BYPASSRLS;\nGRANT SELECT ON billing.notes TO example_job;\n";
+  const NOTES = "CREATE TABLE billing.notes (id uuid);\nALTER TABLE billing.notes ENABLE ROW LEVEL SECURITY;";
+  const reach = (migration: string, split = "") =>
+    checkRowLevelSecurityReach({
+      roleSplit: { file: "role-split.sql", sql: `${ROLE_SPLIT}\n${split}` },
+      migrations: [...MIGRATIONS, { file: "0002_visibility.sql", sql: SECURED + migration }],
+    });
+
+  it.each([
+    ["a granted view with its owner's rights", VIEW, READ, "owner_view", "DATA-21"],
+    ["one granted to PUBLIC", VIEW, "GRANT SELECT ON billing.recent TO PUBLIC;", "owner_view", "DATA-21"],
+    ["one that turns security_invoker off", "CREATE VIEW billing.recent WITH (security_invoker = 'false') AS SELECT id FROM billing.invoices;", READ, "owner_view", "DATA-21"],
+    ["one over a view no role is granted", `CREATE VIEW billing.inner_view AS SELECT id FROM billing.invoices;\nCREATE VIEW billing.recent AS SELECT id FROM billing.inner_view;`, READ, "owner_view", "DATA-21"],
+    ["a granted table filled from one under row-level security", COPY, READ, "table_copy", "DATA-21"],
+    ["one filled through a list of columns and a storage option", "CREATE TABLE billing.recent (id) WITH (fillfactor = 70) AS SELECT id FROM billing.invoices;", READ, "table_copy", "DATA-21"],
+    ["one filled from a forced table", `ALTER TABLE billing.invoices FORCE ROW LEVEL SECURITY;\n${COPY}`, READ, "table_copy", "DATA-21"],
+    ["a role that can assume one with BYPASSRLS", NOTES, `${BYPASS}GRANT example_job TO example_billing_runtime WITH INHERIT FALSE;`, "assumed_bypass", "DATA-21a"],
+  ])("fails %s, which checkRowLevelSecurity passes", (_label, migration, split, kind, rule) => {
+    expect(check(SECURED + migration, split).findings).toEqual([]);
+    const verdict = reach(migration, split);
+    expect(kinds(verdict)).toEqual([kind]);
+    expectCites(verdict.findings[0]?.message ?? "", rule);
+  });
+
+  it("passes runtime-pg's ranked-read view for the role that reads the whole table beneath, and no other role", () => {
+    const tables = "CREATE SCHEMA search;\nCREATE TABLE search.search_entries (id uuid);\nALTER TABLE search.search_entries ENABLE ROW LEVEL SECURITY;\nCREATE VIEW search.search_entries_read AS SELECT * FROM search.search_entries;";
+    const granted = "CREATE ROLE example_search_runtime NOLOGIN;\nGRANT SELECT ON search.search_entries, search.search_entries_read TO example_search_runtime;\n";
+    expect(reach(tables, granted).findings).toEqual([]);
+    const other = reach(tables, `${granted}GRANT SELECT (id) ON search.search_entries TO example_billing_runtime;\nGRANT SELECT ON search.search_entries_read TO example_billing_runtime;`);
+    expect(kinds(other)).toEqual(["owner_view"]);
+    expect(other.findings[0]?.message).toContain("and example_billing_runtime can select from it");
+  });
+
+  it.each([
+    ["nothing planted", "", ""],
+    ["a view no role is granted", VIEW, ""],
+    ["a view that reads as its caller", "CREATE VIEW billing.recent WITH (security_barrier, security_invoker = true) AS SELECT id FROM billing.invoices;", READ],
+    ["a view altered to read as its caller", `${VIEW}\nALTER VIEW billing.recent SET (security_invoker = 'on');`, READ],
+    ["a view over a table that forces row-level security", `ALTER TABLE billing.invoices FORCE ROW LEVEL SECURITY;\n${VIEW}`, READ],
+    ["a view over a table under none", "CREATE VIEW billing.recent AS SELECT id FROM purchasing.purchase_orders;", READ],
+    ["a copy no role is granted", COPY, ""],
+    ["a copy under row-level security of its own", `${COPY}\nALTER TABLE billing.recent ENABLE ROW LEVEL SECURITY;`, READ],
+    ["a table with a generated column", "CREATE TABLE billing.recent (id uuid, twice int GENERATED ALWAYS AS (1 + 1) STORED);", READ],
+    ["a login with no grant of its own that assumes the bypassing role", NOTES, `${BYPASS}CREATE ROLE example_job_login LOGIN;\nGRANT example_job TO example_job_login WITH INHERIT FALSE;`],
+    ["a membership no SET ROLE crosses", NOTES, `${BYPASS}GRANT example_job TO example_billing_runtime WITH INHERIT FALSE, SET FALSE;`],
+  ])("passes %s", (_label, migration, split) => {
+    expect(reach(migration, split).findings).toEqual([]);
   });
 });

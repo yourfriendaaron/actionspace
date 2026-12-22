@@ -28,6 +28,14 @@ describe("stripSql", () => {
     ["SELECT $$ x; y $$", "SELECT ''"],
     ["SELECT $fn$ x $$ y $fn$", "SELECT ''"],
     ["SELECT $1", "SELECT $1"],
+    // PostgreSQL nests block comments, and reads a backslash only in an escape string.
+    ["SELECT /* a /* b */ c; */ 1", "SELECT   1"],
+    ["SELECT 1 /* a /* b */ never closed; x", "SELECT 1  "],
+    [String.raw`SELECT E'it\'s; --'; x`, "SELECT ''; x"],
+    [String.raw`SELECT e'a\\'; x`, "SELECT ''; x"],
+    [String.raw`SELECT E'it''s \'; x'; y`, "SELECT ''; y"],
+    [String.raw`SELECT 'a\'; x`, "SELECT ''; x"],
+    [String.raw`SELECT note'a\'; x`, "SELECT note''; x"],
   ])("blanks %j to %j", (sql, stripped) => {
     expect(stripSql(sql)).toBe(stripped);
   });

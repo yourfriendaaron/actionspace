@@ -259,6 +259,7 @@ describe("mountApp", () => {
       </form>
     );
   }
+  const neverPasses = () => false;
   const signOutForms = [
     { form: "the header's Sign out", render: () => <AppHeader brand={{ name: "Invoices", href: "/" }} signOutAction="/auth/logout" />, selector: "form.as-ds-app-header__sign-out" },
     { form: "an app's own Sign out form calling endSession from ./live", render: () => <OwnSignOut />, selector: "#own-sign-out" },
@@ -270,13 +271,13 @@ describe("mountApp", () => {
     act(() => {
       mountApp({ productName: "Invoices", timeZone: "UTC", render });
     });
-    thisTab.prefetchKey(["billing.payees", "pay_7"], async () => "payee 7");
+    thisTab.prefetchKey(["billing.payees", "pay_7"], async () => "payee 7", neverPasses);
     await vi.waitFor(() => {
       expect(thisTab.peekResource(thisTab.resourceHash(["billing.payees", "pay_7"]))).toBeDefined();
     });
     const other = await anotherTab();
     const kept = async (): Promise<void> => {
-      other.prefetchKey(["billing.invoices", "inv_1"], async () => "invoice 1");
+      other.prefetchKey(["billing.invoices", "inv_1"], async () => "invoice 1", neverPasses);
       await vi.waitFor(() => {
         expect(other.peekResource(other.resourceHash(["billing.invoices", "inv_1"]))).toBeDefined();
       });
@@ -294,8 +295,8 @@ describe("mountApp", () => {
     // before the notice, which a channel delivers a task later, reaches it.
     page.dispatchEvent(new page.Event("pagehide"));
     const loader = async (): Promise<string> => "invoice 1";
-    other.prefetchKey(["billing.invoices", "inv_1"], loader);
-    await other.readResource(["billing.invoices", "inv_1"], loader).answer;
+    other.prefetchKey(["billing.invoices", "inv_1"], loader, neverPasses);
+    await other.readResource(["billing.invoices", "inv_1"], loader, neverPasses).answer;
     expect(other.peekResource(other.resourceHash(["billing.invoices", "inv_1"]))).toBeDefined();
     await vi.waitFor(() => {
       expect(other.peekResource(other.resourceHash(["billing.invoices", "inv_1"]))).toBeUndefined();
