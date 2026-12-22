@@ -635,14 +635,30 @@ describe("what review found a way around", () => {
     ["a tag with a digit", "DO $x1$ BEGIN GRANT UPDATE ON audit.audit_log TO example_billing_runtime; END $x1$;"],
     ["a single-quoted DO body", "DO 'BEGIN GRANT UPDATE ON audit.audit_log TO example_billing_runtime; END';"],
     ["a single-quoted DO body with a language", "DO LANGUAGE plpgsql 'BEGIN GRANT UPDATE ON audit.audit_log TO example_billing_runtime; END';"],
-    ["a backslash-escaped quote", "COMMENT ON TABLE billing.invoices IS E'the firm\\'s; GRANT UPDATE ON audit.audit_log TO example_billing_runtime; --';"],
-    ["a doubled quote before an escaped one", "COMMENT ON TABLE billing.invoices IS E'the firm''s draft\\'s; GRANT UPDATE ON audit.audit_log TO example_billing_runtime; --';"],
-    ["an E'' literal with no escape at all", "COMMENT ON TABLE billing.invoices IS E'nothing to see'; GRANT UPDATE ON audit.audit_log TO example_billing_runtime;"],
     ["a grant a body assembles and runs", "DO $$ DECLARE q text := 'GRANT UPDATE ON audit.audit_log TO example_billing_runtime'; BEGIN EXECUTE q; END $$;"],
   ])("refuses %s", (_label, planted) => {
     const verdict = withSplit(planted);
     expect(kinds(verdict)).toContain("unreadable");
     expect(verdict.findings[0]?.message).toMatch(/^role-split\.sql: .*DATA-05a/);
+  });
+
+  it.each([
+    ["a backslash-escaped quote", "COMMENT ON TABLE billing.invoices IS E'the firm\\'s; --';"],
+    ["a doubled quote before an escaped one", "COMMENT ON TABLE billing.invoices IS E'the firm''s draft\\'s; --';"],
+    ["an E'' literal with no escape at all", "COMMENT ON TABLE billing.invoices IS E'nothing to see';"],
+    ["a nested comment", "/* outer /* inner */ still a comment */"],
+  ])("reads the statement after %s, and nothing out of it", (_label, before) => {
+    expect(withSplit(before).findings).toEqual([]);
+    expect(kinds(withSplit(`${before}\nGRANT UPDATE ON audit.audit_log TO example_billing_runtime;`))).toEqual(["audit_mutable"]);
+    const inside = before.replace("inner", "GRANT UPDATE ON audit.audit_log TO example_billing_runtime;").replace("--'", "GRANT UPDATE ON audit.audit_log TO example_billing_runtime; --'");
+    expect(withSplit(inside).findings).toEqual([]);
+  });
+
+  it("reads a schema a search path names in an escape string", () => {
+    const create = "CREATE TABLE audit_note (id uuid PRIMARY KEY);\nGRANT UPDATE ON audit_note TO example_billing_runtime;";
+    const plain = withSplit(`SET search_path TO 'purchasing';\n${create}`);
+    expect(kinds(plain)).not.toEqual([]);
+    expect(withSplit(`SET search_path TO E'purchasing';\n${create}`).findings).toEqual(plain.findings);
   });
 
   it("holds a foreign key a DO block adds, as a generator writes it", () => {

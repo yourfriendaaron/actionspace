@@ -637,7 +637,6 @@ export function readSql(sources: readonly MigrationSource[]): SqlModel {
     const bodyPaths: (readonly string[])[] = [];
     path = DEFAULT_PATH;
     if (/(?<![\w$])DO\s+(?:LANGUAGE\s+\w+\s+)?E?'/i.test(raw)) model.undecided.push({ file, what: "a DO block has a single-quoted body; dollar-quote it" });
-    if (/(?<![\w$])E'/i.test(raw)) model.undecided.push({ file, what: "an E'...' literal escapes its quotes with backslashes, so where it ends is not read; double the quote and drop the E" });
     for (const body of bodies) {
       // Comments and literals are prose; a literal is a statement only where the body runs one.
       const plain = stripSql(body);
