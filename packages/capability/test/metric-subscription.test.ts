@@ -266,6 +266,23 @@ describe("fire times and periods", () => {
     expect(nextScheduledFire({ every: "month", hour: 0 }, "Asia/Dubai", after).toISOString()).toBe("2026-10-31T20:00:00.000Z");
   });
 
+  it("fires after the gap where the clocks skip its hour, on its own local date, either side of UTC", () => {
+    // Berlin skips 02:00 to 03:00 on 29 March 2026 at 01:00 UTC; New York skips the same hour on 8 March at 07:00 UTC.
+    expect(nextScheduledFire({ every: "day", hour: 2 }, "Europe/Berlin", new Date("2026-03-28T12:00:00Z")).toISOString()).toBe("2026-03-29T01:00:00.000Z");
+    expect(nextScheduledFire({ every: "day", hour: 2 }, "America/New_York", new Date("2026-03-07T12:00:00Z")).toISOString()).toBe("2026-03-08T07:00:00.000Z");
+    // Santiago skips midnight itself on 6 September 2026 at 04:00 UTC, and Beirut on 29 March at 22:00 UTC the day before.
+    expect(nextScheduledFire({ every: "day", hour: 0 }, "America/Santiago", new Date("2026-09-05T12:00:00Z")).toISOString()).toBe("2026-09-06T04:00:00.000Z");
+    expect(nextScheduledFire({ every: "day", hour: 0 }, "Asia/Beirut", new Date("2026-03-28T12:00:00Z")).toISOString()).toBe("2026-03-28T22:00:00.000Z");
+  });
+
+  it("fires once on the day the clocks repeat its hour, either side of UTC", () => {
+    for (const [zone, hour, day] of [["America/New_York", 1, "2026-11-01"], ["Europe/Berlin", 2, "2026-10-25"]] as const) {
+      const fire = nextScheduledFire({ every: "day", hour }, zone, new Date(`${day}T00:00:00Z`));
+      expect(new Intl.DateTimeFormat("en-CA", { timeZone: zone, dateStyle: "short", timeStyle: "short", hourCycle: "h23" }).format(fire)).toContain(`${day}, 0${String(hour)}:00`);
+      expect(nextScheduledFire({ every: "day", hour }, zone, fire).getTime() - fire.getTime()).toBeGreaterThan(20 * 3_600_000);
+    }
+  });
+
   it("follows a daylight-saving change", () => {
     // Europe/Berlin leaves summer time on 25 October 2026: 09:00 is 07:00 UTC before and 08:00 UTC after.
     const before = new Date("2026-10-24T08:00:00Z");
