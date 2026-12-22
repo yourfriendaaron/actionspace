@@ -32,7 +32,7 @@ import type { IsolatedDatabase } from "../../../runtime-pg/src/test-support/inde
 import { liveDbConfig } from "../../../runtime-pg/test/live/env.js";
 import { canManageRoles, NEEDS_SUPERUSER } from "../../../runtime-pg/test/live/support.js";
 import { LIVE_METRICS_AT_SCALE_ENV, liveMetricsAtScaleInvoices } from "./env.js";
-import { applyExample, composeMetrics, rolesOf } from "./metrics-compose.js";
+import { ROLES, applyExample, composeMetrics } from "./metrics-compose.js";
 import type { Composed } from "./metrics-compose.js";
 
 const GUARD_INVOICES = 2_000;
@@ -40,7 +40,6 @@ const MEASURED = liveMetricsAtScaleInvoices !== undefined;
 const INVOICES = liveMetricsAtScaleInvoices ?? GUARD_INVOICES;
 const WARMUP = 3;
 const CALLS = MEASURED ? 40 : 3;
-const ROLES = rolesOf("metricsscale");
 /** The period spans every due date the seed writes, at a month grain by region: the widest series a caller asks for. */
 const PERIOD = { start: "2025-01-01", end: "2026-08-31", grain: "month", time_zone: "UTC", dimension: "region" } as const;
 
@@ -62,7 +61,7 @@ beforeAll(async () => {
   db = await createIsolatedDatabase(liveDbConfig, { maxConnections: 8 });
   rolesMade = await canManageRoles(db.raw);
   if (!rolesMade) return;
-  dir = await applyExample(db, ROLES);
+  dir = await applyExample(db);
   const started = performance.now();
   // Invoice g is due on one of 600 days from 2025-01-01, in one of five regions; one in five is approved.
   await db.raw(
@@ -84,7 +83,7 @@ beforeAll(async () => {
   await db.raw("ANALYZE billing.invoices");
   await db.raw("ANALYZE billing.invoice_members");
   seedMs = performance.now() - started;
-  composed = await composeMetrics(db, ROLES);
+  composed = await composeMetrics(db);
 }, 600_000);
 
 afterAll(async () => {

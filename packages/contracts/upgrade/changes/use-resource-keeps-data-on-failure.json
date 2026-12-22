@@ -1,0 +1,17 @@
+{
+  "exports": [
+    { "package": "@yourfriendaaron/design-system", "name": "useResource (./app)", "change": "changed" }
+  ],
+  "steps": [
+    {
+      "when": "an app whose useResource loader throws something other than an ApiError (a loader over its own fetch)",
+      "do": "Throw an ApiError with the answer's status and code, as browserApiClient does, so a server briefly down keeps the screen's data. An error that is no ApiError cannot be told from lost access, so it still replaces the data."
+    }
+  ],
+  "fixtures": [
+    {
+      "what": "A useResource re-read (reload, a stale key) that fails for a reason that passes (an ApiError for no answer, a 408, a 429 or a 5xx, or a TimeoutError) keeps state \"ready\" with the last data, refreshing false, and is read again by itself with a backoff; it answered state \"error\". A keyed read's kept answer stays for a later mount too. A test that expects the error state after a failed reload answers 403 or 404, or expects the data. A test that counts reads or runs every pending timer after such a failure meets the retry. A first read that fails, a read of another ask that fails, and a 401, 403 or 404 show their error as before.",
+      "grep": "useResource|ErrorState"
+    }
+  ]
+}

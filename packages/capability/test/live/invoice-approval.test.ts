@@ -64,13 +64,14 @@ import type { Queryable } from "../../../runtime-pg/src/index.js";
 import { createIsolatedDatabase } from "../../../runtime-pg/src/test-support/index.js";
 import type { IsolatedDatabase } from "../../../runtime-pg/src/test-support/index.js";
 import { liveDbConfig } from "../../../runtime-pg/test/live/env.js";
+import { runRoles } from "../../../runtime-pg/test/live/run-roles.js";
 import { canManageRoles, connectAs, NEEDS_SUPERUSER, queryAs } from "../../../runtime-pg/test/live/support.js";
 import { liveS3Config } from "./env.js";
 
 const example = fileURLToPath(new URL("../../src/examples/invoice-approval/", import.meta.url));
 const AUDIENCE = "https://billing.test";
-/** As `role-split.sql` creates them. */
-const ROLES = {
+/** As `role-split.sql` creates them, under this run's names. */
+const { roles: ROLES, rename } = runRoles({
   owner: "billing_migration_owner",
   invocation: "billing_app_invocation",
   runtime: "billing_runtime",
@@ -79,7 +80,7 @@ const ROLES = {
   prune: "billing_runtime_prune",
   /** The search domain's role, which `searchTableGrants` names beside billing's runtime role. */
   search: "billing_search",
-};
+});
 
 /** Three invoices: alice and dana are members of the first, bob of the second, alice of the third, which is erased. */
 const INVOICE = "01JC0000000000000000000001";
@@ -210,6 +211,27 @@ function compose(kind?: FileKind): { app: Hono; approval: InvoiceApproval; deps:
   return { app, approval, deps, logger };
 }
 
+/** Every key this run asked an upload link for. */
+const ownKeys = new Set<string>();
+
+/**
+ * The store listing this run's objects alone: runs share one bucket, and the
+ * files prune deletes every object it lists that no row of its own holds.
+ */
+function listingOwn(bucket: ObjectStore): ObjectStore {
+  return {
+    ...bucket,
+    presignPut: (args) => {
+      ownKeys.add(args.key);
+      return bucket.presignPut(args);
+    },
+    list: async (prefix, page) => {
+      const found = await bucket.list(prefix, page);
+      return { ...found, objects: found.objects.filter((object) => ownKeys.has(object.key)) };
+    },
+  };
+}
+
 beforeAll(async () => {
   db = await createIsolatedDatabase(liveDbConfig, { maxConnections: 8 });
   rolesMade = await canManageRoles(db.raw);
@@ -217,7 +239,7 @@ beforeAll(async () => {
   // The example's migrations directory as an adopter lays it out: the numbered files and the split, side by side.
   dir = mkdtempSync(join(tmpdir(), "actionspace-invoices-"));
   for (const name of readdirSync(join(example, "migrations"))) copyFileSync(join(example, "migrations", name), join(dir, name));
-  copyFileSync(join(example, "role-split.sql"), join(dir, "role-split.sql"));
+  writeFileSync(join(dir, "role-split.sql"), rename(readFileSync(join(example, "role-split.sql"), "utf8")));
   const connection = await db.connect();
   try {
     await applyMigrations(connection, { app: "billing-runtime", dir: RUNTIME_PG_MIGRATIONS, roleSplit: false });
@@ -244,7 +266,7 @@ beforeAll(async () => {
 
   tokens = await createTestTokens({ audience: AUDIENCE });
   const s3 = liveS3Config();
-  store = createS3ObjectStore({
+  store = listingOwn(createS3ObjectStore({
     endpoint: s3.endpoint,
     region: s3.region,
     bucket: s3.bucket,
@@ -252,11 +274,7 @@ beforeAll(async () => {
     secret_access_key: s3.secret_access_key,
     logger: captureLogger(),
     now: () => new Date(Date.now() - signBehindSeconds * 1000),
-  });
-  // The bucket outlives the database: an earlier run's objects under the domain's prefix would be this run's orphans.
-  for (let page = await store.list("billing/"); page.objects.length > 0; page = await store.list("billing/")) {
-    for (const object of page.objects) await store.delete(object.key);
-  }
+  }));
   const plain = compose();
   rest = plain.app;
   root = plain;
@@ -267,6 +285,8 @@ afterAll(async () => {
   if (dir !== undefined) rmSync(dir, { recursive: true, force: true });
   if (searchDir !== undefined) rmSync(searchDir, { recursive: true, force: true });
   await db?.close(rolesMade ? { dropRoles: Object.values(ROLES) } : {});
+  // The bucket outlives the database.
+  for (const key of ownKeys) await store.delete(key);
 });
 
 function needRoles(ctx: TestContext): void {
@@ -378,7 +398,7 @@ async function mcpClient(as: User): Promise<{ client: Client; close: () => Promi
 describe("the example's migrations", () => {
   it("split the roles with exactly runtime-pg's grants for the control tables and the files table", (ctx) => {
     needRoles(ctx);
-    const split = readFileSync(join(example, "role-split.sql"), "utf8");
+    const split = rename(readFileSync(join(example, "role-split.sql"), "utf8"));
     const grants = [
       ...controlTableGrants({ invocation: ROLES.invocation, domains: [ROLES.runtime], drain: ROLES.drain, prune: ROLES.prune }),
       ...filesTableGrants({ runtime: ROLES.runtime, read_only: ROLES.reader }, "billing.files"),

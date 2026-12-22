@@ -36,14 +36,15 @@ import { configureKernelSurfaces, resetKernelSurfaces } from "../../src/surfaces
 import { fixtureSurfacesConfig } from "../client-metadata-fixture.js";
 import { APP_AUDIENCE, ISSUER, configureFixtureIdentity } from "../identity-fixture.js";
 import { liveDbConfig } from "../../../runtime-pg/test/live/env.js";
+import { runRoles } from "../../../runtime-pg/test/live/run-roles.js";
 import { runtimeDatabase } from "./runtime-database.js";
 
-const ROLES: KernelDatabaseRoles = {
+const ROLES: KernelDatabaseRoles = runRoles({
   owner: "kernel_keys_live_owner",
   runtime: "kernel_keys_live_runtime",
   operator: "kernel_keys_live_operator",
   readOnly: "kernel_keys_live_readonly",
-};
+}).roles;
 
 const KEY = Buffer.alloc(32, 7);
 const ADMIN = "usr_01KKEYSLIVEADM1N00000000A";
@@ -121,7 +122,7 @@ afterAll(async () => {
   resetKernelComposition();
   resetKernelSurfaces();
   resetKernelIdentity();
-  await db?.close();
+  await db?.close({ dropRoles: Object.values(ROLES) });
 });
 
 describe("rotate_signing_key, as the runtime role", () => {

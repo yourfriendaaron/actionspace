@@ -4,7 +4,8 @@
  * `error`; every other id, and any id at or above `error`, still fails.
  */
 
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -13,6 +14,7 @@ import { checkLintConfig } from "../src/bypass.js";
 import plugin, { reactHooksConfig, recommendedConfig } from "../src/eslint/index.js";
 import { checkRepository, readRepository, readWarnFirst } from "../src/index.js";
 import { checkSeverityFloor, warnFirstExempt, warnFirstIds } from "../src/severity.js";
+import type { WarnFirstManifest } from "../src/severity.js";
 
 const EXEMPT = [{ id: "actionspace/no-raw-env", error: "10.0.0" }];
 const RESOLVED = { "actionspace/no-raw-env": "warn", "actionspace/other-rule": "error" };
@@ -70,6 +72,37 @@ describe("the exempt list a caller reads from manifests", () => {
       { id: "checkB", error: "9.5.0" },
     ]);
     expect([...warnFirstIds("9.9.0", exempt)]).toEqual(["actionspace/a"]);
+  });
+});
+
+describe("an id that held at error before a goes_red entry named it", () => {
+  const root = fileURLToPath(new URL("../../../", import.meta.url));
+  const git = (...args: string[]): string => execFileSync("git", args, { cwd: root, encoding: "utf8" });
+  const changes = "packages/contracts/upgrade/changes";
+
+  it("is never exempt, so its older cases still fail an adopter", () => {
+    const released = JSON.parse(readFileSync(join(root, changes, "conformance-one-model.json"), "utf8")) as Pick<WarnFirstManifest, "goes_red">;
+    const rows = JSON.parse(readFileSync(join(root, changes, "fault-injection-row-parts.json"), "utf8")) as Pick<WarnFirstManifest, "goes_red">;
+    const exempt = warnFirstExempt([{ release: "11.40.0", goes_red: [...(released.goes_red ?? []), ...(rows.goes_red ?? [])] }]);
+    expect(exempt.map((entry) => entry.id).sort()).toEqual(["checkAgentReadSet", "checkDisclosureLabel", "checkMoneyMovement"]);
+  });
+
+  it("is named by no change file the newest release does not hold (WF-19a)", () => {
+    const [tag] = git("tag", "--list", "v*", "--merged", "HEAD", "--sort=-v:refname").split("\n").filter((name) => /^v\d+\.\d+\.\d+$/.test(name));
+    expect(tag, "no release tag is reachable: fetch the tags").toBeDefined();
+    const released = new Set(git("ls-tree", "--name-only", `${tag ?? ""}:${changes}`).split("\n"));
+    const held = git("grep", "-h", "-o", "-E", '"(actionspace/)?[A-Za-z][A-Za-z0-9-]*"', tag ?? "", "--", "packages/conformance/src").split("\n").map((quoted) => quoted.slice(1, -1));
+    const known = new Set(held);
+    expect(known.has("checkRoleSplit") && known.has("no-raw-env")).toBe(true);
+    const repeated = readdirSync(join(root, changes))
+      .filter((name) => name.endsWith(".json") && !released.has(name))
+      .flatMap((name) => {
+        const { goes_red = [] } = JSON.parse(readFileSync(join(root, changes, name), "utf8")) as Pick<WarnFirstManifest, "goes_red">;
+        return goes_red
+          .filter((entry) => (entry.kind === "lint-rule" || entry.kind === "conformance") && known.has(entry.id.replace(/^actionspace\//, "")))
+          .map((entry) => `${name}: ${entry.id} is an id ${tag ?? ""} already holds at error; give the wider scope an id of its own`);
+      });
+    expect(repeated).toEqual([]);
   });
 });
 

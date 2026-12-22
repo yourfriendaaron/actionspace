@@ -605,6 +605,85 @@ describe("the change read", () => {
     ]);
   });
 
+  /** An app whose change read and list each answer the status given, and the change reads it was sent. */
+  function sessionServer(queries: FakeQuery[]): { client: ReturnType<typeof createLiveClient>; status: { changes: number; list: number }; changeReads: () => number } {
+    const status = { changes: 401, list: 401 };
+    let reads = 0;
+    const client = createLiveClient({
+      queryClient: fakeQueryClient(queries).client,
+      fetch: async (input) => {
+        const changes = String(input).startsWith("/v1/changes");
+        if (changes) reads += 1;
+        return new Response(JSON.stringify({ cursor: "11", changed: [] }), { status: changes ? status.changes : status.list });
+      },
+      build: BUILD,
+      compat: COMPAT,
+      resourceTypes: ["billing.invoices", "work.projects"],
+      reload: () => {},
+      storage: memoryStorage(),
+      random: () => 1,
+      isVisible: () => true,
+      documentTarget: new FakeTarget(),
+      windowTarget: new FakeTarget(),
+    });
+    return { client, status, changeReads: () => reads };
+  }
+
+  it("reads changes at once when a page refused with 401 gains a session and its first watched list answers", async () => {
+    const queries: FakeQuery[] = [];
+    const page = sessionServer(queries);
+    page.client.start();
+    // At the top roll the reads are 20, 40, 80, 160 and then 300 s apart.
+    await vi.advanceTimersByTimeAsync(700_000);
+    const refused = page.changeReads();
+    page.status.changes = 200;
+    page.status.list = 200;
+    // An answer with no watched query mounted says nothing about the list's session.
+    await page.client.fetch("/api/display/session");
+    await settle();
+    expect(page.changeReads()).toBe(refused);
+    queries.push(query(["billing.invoices"]));
+    await page.client.fetch("/v1/invoices");
+    await settle();
+    expect(page.changeReads()).toBe(refused + 1);
+    // The answered read returns the poll to its interval.
+    await vi.advanceTimersByTimeAsync(LIVE_POLL_MS + LIVE_POLL_JITTER_MS);
+    page.client.stop();
+    expect(page.changeReads()).toBe(refused + 2);
+  });
+
+  it("asks once per watched query while lists answer and the change read is still refused with 401", async () => {
+    const queries = [query(["billing.invoices"])];
+    const page = sessionServer(queries);
+    page.status.list = 200;
+    page.client.start();
+    await settle();
+    expect(page.changeReads()).toBe(1);
+    for (let read = 0; read < 5; read += 1) {
+      await page.client.fetch("/v1/invoices");
+      await settle();
+    }
+    expect(page.changeReads()).toBe(2);
+    queries.push(query(["work.projects"]));
+    await page.client.fetch("/v1/projects");
+    await page.client.fetch("/v1/projects");
+    await settle();
+    page.client.stop();
+    expect(page.changeReads()).toBe(3);
+  });
+
+  it("keeps a signed-out page's backoff: a list answered 401 asks for no change read", async () => {
+    const page = sessionServer([query(["billing.invoices"])]);
+    page.client.start();
+    await settle();
+    await page.client.fetch("/v1/invoices");
+    await vi.advanceTimersByTimeAsync(19_999);
+    expect(page.changeReads()).toBe(1);
+    await vi.advanceTimersByTimeAsync(1);
+    page.client.stop();
+    expect(page.changeReads()).toBe(2);
+  });
+
   it("backs off with full jitter on failure, waits out a 429's Retry-After, and returns to the interval (DSN-20)", async () => {
     const parts = setup({
       queries: [query(["billing.invoices"])],

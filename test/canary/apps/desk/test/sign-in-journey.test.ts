@@ -16,7 +16,7 @@ const ORIGIN = "https://desk.canary.test";
 const API = "/v1/notes";
 
 it("passes the sign-in journey (IDN-09b)", async () => {
-  const kernel = fakeKernelOAuth();
+  const kernel = fakeKernelOAuth({ redirectUris: [`${ORIGIN}/auth/callback`] });
   await expectSignInJourney({
     app: APP,
     origin: ORIGIN,

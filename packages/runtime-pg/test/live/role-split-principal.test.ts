@@ -13,12 +13,15 @@ import { applyMigrations, applyRoleSplit } from "../../src/index.js";
 import { createIsolatedDatabase, createRuntimeRoleDatabase } from "../../src/test-support/index.js";
 import type { RuntimeRoleDatabase } from "../../src/test-support/index.js";
 import { liveDbConfig } from "./env.js";
+import { runRoles } from "./run-roles.js";
 
-/** This file's roles: cluster-global, so named for it alone and dropped after its databases. */
-const DEPLOYER = "rolesplit_principal_deployer";
-const OWNER = "rolesplit_principal_owner";
-const RUNTIME = "rolesplit_principal_runtime";
-const MISSING = "rolesplit_principal_missing";
+/** Dropped after this file's databases. */
+const { DEPLOYER, OWNER, RUNTIME, MISSING } = runRoles({
+  DEPLOYER: "rolesplit_principal_deployer",
+  OWNER: "rolesplit_principal_owner",
+  RUNTIME: "rolesplit_principal_runtime",
+  MISSING: "rolesplit_principal_missing",
+}).roles;
 
 const ROLE_SPLIT = `-- what a deployed database's split re-runs on every migrate
 CREATE ROLE ${OWNER} NOLOGIN;

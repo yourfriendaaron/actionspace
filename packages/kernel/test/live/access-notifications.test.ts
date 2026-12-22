@@ -42,14 +42,15 @@ import { KERNEL_LOG_EVENTS, createKernelLogger } from "../../src/log-events.js";
 import { createInviteRedemptionSink } from "../../src/runtime.js";
 import { ISSUER, NOTES_APP, configureFixtureIdentity } from "../identity-fixture.js";
 import { liveDbConfig } from "../../../runtime-pg/test/live/env.js";
+import { runRoles } from "../../../runtime-pg/test/live/run-roles.js";
 import { runtimeDatabase } from "./runtime-database.js";
 
-const ROLES: KernelDatabaseRoles = {
+const ROLES: KernelDatabaseRoles = runRoles({
   owner: "kernel_notify_live_owner",
   runtime: "kernel_notify_live_runtime",
   operator: "kernel_notify_live_operator",
   readOnly: "kernel_notify_live_readonly",
-};
+}).roles;
 
 const ADMIN = "usr_01KNOTIFYLIVEADM1N000000A";
 const SECOND_ADMIN = "usr_01KNOTIFYLIVEADM1N000000B";
@@ -259,7 +260,7 @@ beforeEach(async () => {
 
 afterAll(async () => {
   resetKernelIdentity();
-  await db?.close();
+  await db?.close({ dropRoles: Object.values(ROLES) });
 });
 
 describe("Access notifications, as the runtime role", () => {

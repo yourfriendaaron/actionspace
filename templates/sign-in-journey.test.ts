@@ -36,7 +36,7 @@ const ORIGIN = "https://example.test";
 const API = "/v1/me";
 
 it("passes the sign-in journey (IDN-09b)", async () => {
-  const kernel = fakeKernelOAuth();
+  const kernel = fakeKernelOAuth({ redirectUris: [`${ORIGIN}/auth/callback`] });
   // Throws listing every failed case; the check sign-in-journey requires this call, awaited and never skipped.
   await expectSignInJourney({
     app: APP,

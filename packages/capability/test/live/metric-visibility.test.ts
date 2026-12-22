@@ -33,7 +33,7 @@ import { createIsolatedDatabase } from "../../../runtime-pg/src/test-support/ind
 import type { IsolatedDatabase } from "../../../runtime-pg/src/test-support/index.js";
 import { liveDbConfig } from "../../../runtime-pg/test/live/env.js";
 import { canManageRoles, NEEDS_SUPERUSER } from "../../../runtime-pg/test/live/support.js";
-import { applyExample, composeMetrics, rolesOf } from "./metrics-compose.js";
+import { ROLES, applyExample, composeMetrics } from "./metrics-compose.js";
 import type { Composed } from "./metrics-compose.js";
 
 /** The dashboard's clock: 25 March 2026, so "this quarter" is the seed's first quarter to date. */
@@ -42,9 +42,6 @@ const QUARTER_TO_DATE = { start: "2026-01-01", end: "2026-03-25" } as const;
 
 /** Reads invoices and dashboards, and neither metric. */
 const NEITHER: SeedUser = { sub: "usr_frank", principal_type: "user", scopes: [DASHBOARD_READ_SCOPE] };
-
-/** Roles are cluster-global: this file's own prefix, so it runs beside the other metrics files. */
-const ROLES = rolesOf("metvis");
 
 let db: IsolatedDatabase;
 let rolesMade = false;
@@ -55,13 +52,13 @@ beforeAll(async () => {
   db = await createIsolatedDatabase(liveDbConfig, { maxConnections: 8 });
   rolesMade = await canManageRoles(db.raw);
   if (!rolesMade) return;
-  dir = await applyExample(db, ROLES);
+  dir = await applyExample(db);
   const run = (sql: string, values: readonly unknown[]) => db.raw(sql, [...values]);
   await insertSeed(run);
   await insertSeed(run, DISJOINT_INVOICES);
   await insertSeedFiles(run);
   await insertSeedFiles(run, DISJOINT_FILES);
-  composed = await composeMetrics(db, { roles: ROLES, now: () => NOW });
+  composed = await composeMetrics(db, { now: () => NOW });
 });
 
 afterAll(async () => {

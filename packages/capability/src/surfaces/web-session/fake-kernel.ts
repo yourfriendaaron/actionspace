@@ -5,7 +5,8 @@
  * checked at the code exchange with the redirect URI the code was issued for,
  * a code's five minutes (`JWT-05`), a required resource, refresh rotation on
  * every redemption, and a replayed code or retired token revoking the whole
- * family (`JWT-16`). It registers no redirect URI, so `approve` takes any.
+ * family (`JWT-16`). `approve` takes any redirect URI unless `redirectUris`
+ * names the registered ones, which it then matches exactly, as the kernel does.
  * Faults script the kernel's failures one token call at a time.
  */
 
@@ -26,6 +27,11 @@ export interface FakeKernelOAuthOptions {
   accessTokenSeconds?: number;
   /** The subject every sign-in resolves to. Default `usr_fake`. */
   subject?: string;
+  /**
+   * The redirect URIs registered for the client: `approve` throws on any other,
+   * compared as whole strings (`JWT-16`). Absent, it takes any.
+   */
+  redirectUris?: readonly string[];
 }
 
 export interface FakeKernelCalls {
@@ -256,6 +262,9 @@ export function fakeKernelOAuth(options: FakeKernelOAuthOptions = {}): FakeKerne
       const state = params.get("state");
       if (challenge === null || challenge === "" || redirectUri === null || state === null || state === "") {
         throw new Error("code_challenge, redirect_uri and state are required");
+      }
+      if (options.redirectUris !== undefined && !options.redirectUris.includes(redirectUri)) {
+        throw new Error("the redirect_uri is not registered for this client (JWT-16)");
       }
       const code = randomBytes(24).toString("base64url");
       codes.set(code, {

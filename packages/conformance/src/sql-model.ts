@@ -5,9 +5,11 @@
  * each column's type and default, its indexes, primary key and unique
  * constraints, each in-place column rename or retype, the domains and
  * composite types, the roles and their attributes, every grant on a table,
- * its columns, a schema or a database, the memberships, the grants too wide
+ * its columns, a schema, a database or a configuration parameter, the grant
+ * options, the memberships, the grants too wide
  * to read one table at a time, and what no parse here decides.
- * `checkMigrations`, `checkRoleSplit`, `checkRowLevelSecurity` and
+ * `checkMigrations`, `checkRoleSplit`, `checkRoleSplitReach`,
+ * `checkRowLevelSecurity`, `checkRowLevelSecurityReach` and
  * `checkGrantSufficiency` read it, and `checkRepository` builds it once per
  * app (`sqlOf`).
  *
@@ -113,6 +115,12 @@ export interface SqlTable {
   policies: SqlPolicy[];
   /** The table this one is a partition of. */
   partitionOf?: string | undefined;
+  /** The tables it `INHERITS`. */
+  inherits?: string[] | undefined;
+  /** The keys it held before each `RENAME TO` or `SET SCHEMA`. */
+  formerly?: string[] | undefined;
+  /** The tables and views the query it was filled from names, for a `CREATE TABLE ... AS`. */
+  copiedFrom?: string[] | undefined;
   /** Each column, in the order the files add it. */
   columns: Map<string, SqlColumn>;
   /** Its indexes, primary key and unique constraints. */
@@ -142,6 +150,8 @@ export interface SqlView {
   materialized: boolean;
   /** The `FROM` and `JOIN` targets its defining query names, keyed as a table is; a source reached through another view or a function is not followed. */
   sources: string[];
+  /** `security_invoker` is on: it reads as the role that queries it, not as its owner. */
+  invoker?: boolean | undefined;
 }
 
 export interface SqlModel {
@@ -180,7 +190,12 @@ export interface SqlModel {
   schemaGrants: Map<string, Map<string, Set<string>>>;
   /** Role, then database, then privileges. */
   databaseGrants: Map<string, Map<string, Set<string>>>;
-  memberships: { member: string; of: string; inherit: boolean | undefined }[];
+  /** Role, then `TABLE <key>`, `SCHEMA <name>` or `DATABASE <name>`, then the privileges it holds `WITH GRANT OPTION`, a column-level one as `SELECT (id)`. */
+  grantOptions: Map<string, Map<string, Set<string>>>;
+  /** Role, then configuration parameter, then `SET` and `ALTER SYSTEM`. */
+  parameterGrants: Map<string, Map<string, Set<string>>>;
+  /** `set` is false for `WITH SET FALSE`, which no `SET ROLE` crosses. */
+  memberships: { member: string; of: string; inherit: boolean | undefined; set?: boolean | undefined }[];
   /** A grant by default privileges or over a whole schema. */
   wide: { file: string; what: string }[];
   /** What no parse here decides. */
@@ -312,6 +327,13 @@ function viewSources(afterName: string, keyOf: (written: string) => string): str
   return [...out].sort();
 }
 
+/** Whether a view's options turn `security_invoker` on; a bare name is `true`, and a quoted value is read from the literals the parse blanked. */
+function invokerOption(options: string | undefined, literals: readonly string[]): boolean {
+  let at = 0;
+  const value = /\bsecurity_invoker\b\s*(?:=\s*(\w+))?/i.exec((options ?? "").replace(/''/g, () => literals[at++] ?? ""));
+  return value !== null && (value[1] === undefined || /^(?:true|t|on|yes|y|1)$/i.test(value[1]));
+}
+
 /** The roles, grants, owners, tables, policies and foreign keys the files state, in the order given. */
 export function readSql(sources: readonly MigrationSource[]): SqlModel {
   const model: SqlModel = {
@@ -330,6 +352,8 @@ export function readSql(sources: readonly MigrationSource[]): SqlModel {
     columnGrants: new Map(),
     schemaGrants: new Map(),
     databaseGrants: new Map(),
+    grantOptions: new Map(),
+    parameterGrants: new Map(),
     memberships: [],
     wide: [],
     undecided: [],
@@ -434,6 +458,9 @@ export function readSql(sources: readonly MigrationSource[]): SqlModel {
     table.primaryKey = undefined;
     table.copied = false;
     table.partitionOf = undefined;
+    table.inherits = undefined;
+    table.formerly = undefined;
+    table.copiedFrom = undefined;
     model.foreignKeys = model.foreignKeys.filter((fk) => fk.from !== key);
   };
   /** Every map of a role's grants, its `from` key moved to `to`. */
@@ -453,7 +480,7 @@ export function readSql(sources: readonly MigrationSource[]): SqlModel {
   const moveTable = (from: string, to: string): void => {
     const table = tableOf(from);
     holder(from).delete(from);
-    holder(to).set(to, { ...table, schema: schemaOf(to), name: nameOf(to) });
+    holder(to).set(to, { ...table, schema: schemaOf(to), name: nameOf(to), formerly: [...(table.formerly ?? []), from] });
     for (const fk of model.foreignKeys) {
       if (fk.from === from) fk.from = to;
       if (fk.to === from) fk.to = to;
@@ -461,7 +488,13 @@ export function readSql(sources: readonly MigrationSource[]): SqlModel {
     rekey(model.tableGrants, from, to);
     rekey(model.wholeTableGrants, from, to);
     rekey(model.columnGrants, from, to);
-    for (const other of model.tables.values()) if (other.partitionOf === from) other.partitionOf = to;
+    rekey(model.grantOptions, `TABLE ${from}`, `TABLE ${to}`);
+    const moved = (key: string): string => (key === from ? to : key);
+    for (const other of model.tables.values()) {
+      if (other.partitionOf === from) other.partitionOf = to;
+      other.inherits = other.inherits?.map(moved);
+      other.copiedFrom = other.copiedFrom?.map(moved);
+    }
     for (const view of model.views.values()) view.sources = view.sources.map((source) => (source === from ? to : source));
   };
   /** A column's `RENAME`: the column, its indexes and keys, its foreign keys and its column grants name it by its new name. */
@@ -527,6 +560,39 @@ export function readSql(sources: readonly MigrationSource[]): SqlModel {
     return out.length === 0 ? undefined : out;
   };
 
+  /** A grant's `WITH GRANT OPTION` on one object, or what a revoke of the privileges or of the option alone takes back. */
+  const grantOption = (role: string, object: string, held: readonly { name: string; columns: string[] | undefined }[], revoke: boolean): void => {
+    const target = nested(model.grantOptions, role);
+    const set = target.get(object) ?? new Set<string>();
+    for (const { name, columns } of held) {
+      for (const label of columns === undefined ? [name] : columns.map((column) => `${name} (${column})`)) {
+        if (!revoke) set.add(label);
+        else {
+          set.delete(label);
+          // A table-level revoke takes the column-level grants of the privilege with it.
+          if (columns === undefined) for (const other of [...set]) if (other.startsWith(`${name} (`)) set.delete(other);
+        }
+      }
+    }
+    if (set.size > 0) target.set(object, set);
+    else target.delete(object);
+  };
+  /** A `GRANT` or `REVOKE` on configuration parameters. */
+  const parameters = (listed: string, names: string, to: string, revoke: boolean): void => {
+    const held = splitTop(listed, ",").flatMap((item) => (/^ALL\b/i.test(item) ? ["SET", "ALTER SYSTEM"] : [item.toUpperCase().replace(/\s+/g, " ")]));
+    for (const role of grantees(to) ?? []) {
+      for (const name of splitTop(names, ",").map(unquote)) {
+        const target = nested(model.parameterGrants, role);
+        const set = target.get(name) ?? new Set<string>();
+        for (const privilege of held) {
+          if (revoke) set.delete(privilege);
+          else set.add(privilege);
+        }
+        target.set(name, set);
+      }
+    }
+  };
+
   /** One `GRANT` or `REVOKE`; false where its shape is not read. */
   const grant = (file: string, statement: string, revoke: boolean): boolean => {
     // Groups: the option a REVOKE takes back alone, the privileges or roles, (the object,) the grantees, a GRANT's WITH.
@@ -537,16 +603,29 @@ export function readSql(sources: readonly MigrationSource[]): SqlModel {
     const on = new RegExp(String.raw`${head}(.+?)\s+ON\s+(.+?)${tail}`, "is").exec(statement);
     if (on !== null) {
       const object = (on[3] ?? "").trim();
+      const parameter = /^PARAMETER\s+(.*)$/is.exec(object);
+      if (parameter !== null && (on[1] ?? "") === "") parameters(on[2] ?? "", parameter[1] ?? "", on[4] ?? "", revoke);
       if (OTHER_OBJECTS.test(object)) return true;
       const roles = grantees(on[4] ?? "");
       if (roles === undefined) return false;
       const optionOnly = on[1] !== undefined && on[1] !== "";
+      /** The statement grants the option, or is a revoke, which takes it back. */
+      const optional = revoke || /\bGRANT\s+OPTION\b/i.test(on[5] ?? "");
       const whole = /^ALL\s+TABLES\s+IN\s+SCHEMA\s+(.*)$/is.exec(object);
       if (whole !== null) {
         const schemas = splitTop(whole[1] ?? "", ",");
         if (!schemas.every(isIdent)) return false;
         if (!revoke) model.wide.push({ file, what: `grants on every table of ${schemas.map(unquote).join(", ")} at once` });
-        else if (!optionOnly) {
+        else {
+          for (const role of roles) {
+            const options = model.grantOptions.get(role);
+            const taken = privileges(on[2] ?? "", TABLE_PRIVILEGES) ?? [];
+            for (const key of [...(options?.keys() ?? [])]) {
+              if (key.startsWith("TABLE ") && schemas.map(unquote).includes(schemaOf(key.slice(6)))) grantOption(role, key, taken, true);
+            }
+          }
+        }
+        if (revoke && !optionOnly) {
           for (const role of roles) {
             for (const held of [model.tableGrants.get(role), model.wholeTableGrants.get(role), model.columnGrants.get(role)]) {
               for (const key of [...(held?.keys() ?? [])]) {
@@ -562,6 +641,7 @@ export function readSql(sources: readonly MigrationSource[]): SqlModel {
         const names = splitTop(database[1] ?? "", ",");
         const held = privileges(on[2] ?? "", DATABASE_PRIVILEGES);
         if (held === undefined || held.some(({ columns }) => columns !== undefined) || names.length === 0 || !names.every(isIdent)) return false;
+        if (optional) for (const role of roles) for (const name of names) grantOption(role, `DATABASE ${unquote(name)}`, held, revoke);
         if (optionOnly) return true;
         for (const role of roles) {
           for (const name of names.map(unquote)) {
@@ -581,6 +661,11 @@ export function readSql(sources: readonly MigrationSource[]): SqlModel {
       const names = splitTop(schema?.[1] ?? object.replace(/^TABLE\s+/i, ""), ",");
       const held = privileges(on[2] ?? "", schema === null ? TABLE_PRIVILEGES : SCHEMA_PRIVILEGES);
       if (held === undefined || names.length === 0 || !names.every(schema === null ? isQname : isIdent)) return false;
+      if (optional) {
+        for (const role of roles) {
+          for (const name of names) grantOption(role, schema === null ? `TABLE ${resolve(name)}` : `SCHEMA ${unquote(name)}`, held, revoke);
+        }
+      }
       if (optionOnly) return true;
       for (const role of roles) {
         for (const name of names) {
@@ -625,7 +710,7 @@ export function readSql(sources: readonly MigrationSource[]): SqlModel {
     for (const role of of.map(unquote)) {
       for (const name of members) {
         model.memberships = model.memberships.filter((entry) => !(entry.member === name && entry.of === role));
-        if (!revoke) model.memberships.push({ member: name, of: role, inherit });
+        if (!revoke) model.memberships.push({ member: name, of: role, inherit, set: /\bSET\s+FALSE\b/i.test(option) ? false : undefined });
       }
     }
     return true;
@@ -637,7 +722,6 @@ export function readSql(sources: readonly MigrationSource[]): SqlModel {
     const bodyPaths: (readonly string[])[] = [];
     path = DEFAULT_PATH;
     if (/(?<![\w$])DO\s+(?:LANGUAGE\s+\w+\s+)?E?'/i.test(raw)) model.undecided.push({ file, what: "a DO block has a single-quoted body; dollar-quote it" });
-    if (/(?<![\w$])E'/i.test(raw)) model.undecided.push({ file, what: "an E'...' literal escapes its quotes with backslashes, so where it ends is not read; double the quote and drop the E" });
     for (const body of bodies) {
       // Comments and literals are prose; a literal is a statement only where the body runs one.
       const plain = stripSql(body);
@@ -648,6 +732,7 @@ export function readSql(sources: readonly MigrationSource[]): SqlModel {
     }
     for (const [at, statement] of statements.entries()) {
       const held = blanks[at] ?? [];
+      const literals = held.filter((blank) => !blank.body).map((blank) => blank.text);
       for (const blank of held) if (blank.body) bodyPaths.push(path);
       if (/^RESET\s+(?:search_path|ALL)$/i.test(statement)) {
         path = DEFAULT_PATH;
@@ -656,8 +741,8 @@ export function readSql(sources: readonly MigrationSource[]): SqlModel {
       const setPath = SET_PATH.exec(statement);
       if (setPath !== null) {
         // A schema written as a string literal (`TO 'billing'`) is read from the literal the parse blanked.
-        const literals = held.filter((blank) => !blank.body).map((blank) => `"${blank.text.replaceAll('"', '""')}"`);
-        const items = splitTop(setPath[1] ?? "", ",").map((item) => (item.trim() === "''" ? (literals.shift() ?? "''") : item.trim()));
+        const quoted = literals.map((text) => `"${text.replaceAll('"', '""')}"`);
+        const items = splitTop(setPath[1] ?? "", ",").map((item) => (item.trim() === "''" ? (quoted.shift() ?? "''") : item.trim()));
         path = items.length === 1 && /^DEFAULT$/i.test(items[0] ?? "") ? DEFAULT_PATH : items.filter(isIdent).map(unquote).filter((schema) => schema !== "$user" && schema !== TEMP_SCHEMA && schema !== "pg_catalog");
         continue;
       }
@@ -730,6 +815,10 @@ export function readSql(sources: readonly MigrationSource[]): SqlModel {
         table.file = file;
         const parent = new RegExp(`^PARTITION\\s+OF\\s+(${QNAME})`, "i").exec(create.rest)?.[1];
         if (parent !== undefined) table.partitionOf = resolve(parent);
+        const afterColumns = create.rest.startsWith("(") ? (parenGroup(create.rest)?.after ?? "") : create.rest;
+        const inherited = /^\s*INHERITS\s*(\(.*)$/is.exec(afterColumns);
+        if (inherited !== null) table.inherits = splitTop(parenGroup(inherited[1] ?? "")?.inside ?? "", ",").map((name) => resolve(name));
+        if (/^\s*(?:USING\s+\S+\s+)?(?:WITH\s*\([^)]*\)\s*|WITHOUT\s+OIDS\s+)?(?:TABLESPACE\s+\S+\s+)?AS\b/i.test(afterColumns)) table.copiedFrom = viewSources(afterColumns, (written) => resolve(written));
         const created = before === undefined || !create.ifNotExists;
         for (const part of splitTop(create.rest.startsWith("(") ? (parenGroup(create.rest)?.inside ?? "") : "", ",")) {
           if (/^LIKE\b/i.test(part)) table.copied = true;
@@ -744,8 +833,16 @@ export function readSql(sources: readonly MigrationSource[]): SqlModel {
       const view = new RegExp(`^CREATE\\s+(?:OR\\s+REPLACE\\s+)?(?:(?:(?:GLOBAL|LOCAL)\\s+)?(TEMP(?:ORARY)?)\\s+)?(?:RECURSIVE\\s+)?(MATERIALIZED\\s+)?VIEW\\s+(?:IF\\s+NOT\\s+EXISTS\\s+)?(${QNAME})`, "i").exec(statement);
       if (view?.[3] !== undefined) {
         if (view[1] === undefined) {
-          model.views.set(resolve(view[3], true), { file, materialized: view[2] !== undefined, sources: viewSources(statement.slice(view[0].length), (written) => resolve(written)) });
+          const rest = statement.slice(view[0].length);
+          const invoker = invokerOption(/^\s*(?:\([^)]*\)\s*)?WITH\s*\(([^)]*)\)/i.exec(rest)?.[1], literals);
+          model.views.set(resolve(view[3], true), { file, materialized: view[2] !== undefined, sources: viewSources(rest, (written) => resolve(written)), ...(invoker ? { invoker } : {}) });
         }
+        continue;
+      }
+      const alterView = new RegExp(`^ALTER\\s+VIEW\\s+(?:IF\\s+EXISTS\\s+)?(${QNAME})\\s+(SET|RESET)\\s*\\(([^)]*)\\)`, "i").exec(statement);
+      if (alterView?.[1] !== undefined) {
+        const altered = model.views.get(resolve(alterView[1]));
+        if (altered !== undefined && /\bsecurity_invoker\b/i.test(alterView[3] ?? "")) altered.invoker = /^SET$/i.test(alterView[2] ?? "") && invokerOption(alterView[3], literals);
         continue;
       }
       const dropView = /^DROP\s+(?:MATERIALIZED\s+)?VIEW\s+(?:IF\s+EXISTS\s+)?(.*?)(?:\s+(?:CASCADE|RESTRICT))?$/is.exec(statement);
@@ -798,7 +895,14 @@ export function readSql(sources: readonly MigrationSource[]): SqlModel {
           }
           // `IF NOT EXISTS` on a table no file here creates may add nothing.
           else if (action.kind === "add_column") column(file, key, table, action.definition, !action.ifNotExists || table.file !== undefined);
-          else if (action.kind === "other") references(file, key, action.text);
+          else if (action.kind === "other") {
+            const parent = new RegExp(`^(NO\\s+)?INHERIT\\s+(${QNAME})`, "i").exec(action.text);
+            if (parent?.[2] !== undefined) {
+              const from = resolve(parent[2]);
+              table.inherits = [...(table.inherits ?? []).filter((held) => held !== from), ...(parent[1] === undefined ? [from] : [])];
+            }
+            references(file, key, action.text);
+          }
         }
         continue;
       }
@@ -887,8 +991,8 @@ export function readSql(sources: readonly MigrationSource[]): SqlModel {
           } else if (token === "ADD" && next === "USER") {
             for (const member of identList(tokens, i + 2)) model.memberships.push({ member, of: name, inherit: undefined });
           } else if (token === "INHERIT") attributes.delete("NOINHERIT");
-          else if (token === "NOSUPERUSER" || token === "NOBYPASSRLS") attributes.delete(token.slice(2));
-          else if (token === "SUPERUSER" || token === "BYPASSRLS" || token === "NOINHERIT") attributes.add(token);
+          else if (token === "NOSUPERUSER" || token === "NOBYPASSRLS" || token === "NOREPLICATION") attributes.delete(token.slice(2));
+          else if (token === "SUPERUSER" || token === "BYPASSRLS" || token === "REPLICATION" || token === "NOINHERIT") attributes.add(token);
         }
       }
     }
@@ -941,6 +1045,18 @@ export function rolesReached(model: SqlModel, role: string, inherited: boolean):
       }
     }
   }
+  return seen;
+}
+
+/** The roles `role` can `SET ROLE` to, itself aside. */
+export function rolesAssumed(model: SqlModel, role: string): Set<string> {
+  const seen = new Set<string>([role]);
+  for (const current of seen) {
+    for (const entry of model.memberships) {
+      if ((entry.member === current || entry.member === PUBLIC) && entry.set !== false) seen.add(entry.of);
+    }
+  }
+  seen.delete(role);
   return seen;
 }
 

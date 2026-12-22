@@ -120,7 +120,8 @@ the threat model:
     `PaymentProvider` in `packages/capability`, registered under provider
     name `payments`. Only a capability declaring `money_movement` reaches
     it (`CAP-34`). One adapter per vendor, taking `fetch`, passes
-    `runPaymentProviderKit`.
+    `runPaymentProviderKit`. Its optional `on_warning` callback names the
+    port's promises the adapter breaks that no check of the kit fails.
     - **22a.** **The operations:** `createPaymentLink` (amount, currency,
       typed description, an expiry no later than the mandate's `not_after`;
       single-use), `cancelCollection` (an open link), `pay` (a payout to a

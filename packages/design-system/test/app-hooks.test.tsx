@@ -9,7 +9,8 @@
  * refreshing, until the new answer settles. A keyed `useResource` shares the
  * page's cache: one load per key in flight, a kept answer shown at once and
  * read again behind it, a prefetched one used without a read, writes and the
- * live change read marking keys stale, nothing kept from a failed or aborted
+ * live change read marking keys stale, a failure that passes leaving the
+ * answer shown and read again, nothing kept from any other failed or aborted
  * read, past the bounds or across a sign-out, when every read, keyed or not,
  * is loading again.
  */
@@ -152,8 +153,17 @@ describe("useResource", () => {
     expect(resource.current()).toMatchObject({ state: "ready", data: "second" });
   });
 
-  // Catches a reload that fails leaving the old data up as if it were current: the failure replaces it.
-  it("shows a reload's failure in place of the data it held", async () => {
+  const failure = (status: number, code: string, retryAfterSeconds?: number): ApiError =>
+    new ApiError({ status, code, title: "Refused", correlationId: "cor_2", retryAfterSeconds });
+
+  // Catches an answer staying on screen after its reader lost access: a failure that may mean so replaces it.
+  it.each([
+    ["a 401", failure(401, "invalid_token")],
+    ["a 403", failure(403, "forbidden")],
+    ["a 404", failure(404, "not_found")],
+    ["a refusal a gateway relayed as a 502", failure(502, "forbidden")],
+    ["an error the loader did not name", new TypeError("boom")],
+  ])("shows a reload's failure in place of the data it held: %s", async (_name, refusal) => {
     const { runs, loader } = scripted();
     const resource = mount(loader);
     await act(async () => {
@@ -162,11 +172,92 @@ describe("useResource", () => {
     act(() => {
       resource.current().reload();
     });
-    const refusal = new ApiError({ status: 503, code: "service_unavailable", title: "Down", correlationId: "cor_2" });
     await act(async () => {
       runs.at(-1)?.reject(refusal);
     });
-    expect(resource.current()).toMatchObject({ state: "error", error: refusal, refreshing: false });
+    expect(resource.current()).toMatchObject({ state: "error", data: undefined, refreshing: false });
+  });
+
+  // Catches a server briefly down replacing a screen the person is reading with an error (DSN-15).
+  it.each([
+    ["no answer", failure(0, "service_unavailable")],
+    ["a deadline", failure(0, "gateway_timeout_upstream")],
+    ["a body cut off", failure(200, "bad_gateway_upstream")],
+    ["a 429", failure(429, "rate_limited")],
+    ["a 500", failure(500, "internal_error")],
+    ["a 503", failure(503, "service_unavailable")],
+    ["a loader's own deadline", new DOMException("late", "TimeoutError")],
+  ])("keeps the data on screen when a reload fails for a reason that passes: %s", async (_name, passing) => {
+    const { runs, loader } = scripted();
+    const resource = mount(loader);
+    await act(async () => {
+      runs.at(-1)?.resolve("first");
+    });
+    act(() => {
+      resource.current().reload();
+    });
+    await act(async () => {
+      runs.at(-1)?.reject(passing);
+    });
+    expect(resource.current()).toMatchObject({ state: "ready", data: "first", error: undefined, refreshing: false, answersAsk: true });
+  });
+
+  // Catches data kept after a failure going stale for good: nothing else reads it again.
+  it("reads again by itself after such a failure, backing off and waiting out Retry-After, until one answers", async () => {
+    vi.useFakeTimers();
+    const roll = vi.spyOn(Math, "random").mockReturnValue(1);
+    try {
+      const { runs, loader } = scripted();
+      const resource = mount(loader);
+      const pass = (ms: number): Promise<void> => act(async () => void (await vi.advanceTimersByTimeAsync(ms)));
+      const settle = (run: () => void): Promise<void> => act(async () => run());
+      await settle(() => runs[0]?.resolve("first"));
+      act(() => resource.current().reload());
+      await settle(() => runs[1]?.reject(failure(503, "service_unavailable")));
+      // The top roll draws the whole window: 20 s, then 40 s, then the longer Retry-After.
+      await pass(19_999);
+      expect(runs).toHaveLength(2);
+      await pass(1);
+      expect(runs).toHaveLength(3);
+      expect(resource.current()).toMatchObject({ state: "ready", data: "first", refreshing: true });
+      await settle(() => runs[2]?.reject(failure(503, "service_unavailable")));
+      await pass(39_999);
+      expect(runs).toHaveLength(3);
+      await pass(1);
+      expect(runs).toHaveLength(4);
+      await settle(() => runs[3]?.reject(failure(429, "rate_limited", 200)));
+      await pass(199_999);
+      expect(runs).toHaveLength(4);
+      await pass(1);
+      expect(runs).toHaveLength(5);
+      await settle(() => runs[4]?.resolve("second"));
+      expect(resource.current()).toMatchObject({ state: "ready", data: "second", refreshing: false });
+      await pass(10 * 60_000);
+      expect(runs).toHaveLength(5);
+    } finally {
+      roll.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
+  // Catches one ask's data standing for another whose first read failed: the error is that ask's own.
+  it("shows the failure of a new ask's read, however it failed, in place of another ask's data", async () => {
+    const { runs, loader } = scripted();
+    let latest: Resource<string> | undefined;
+    function Probe(props: { ask: string }): ReactNode {
+      latest = useResource(loader, [props.ask]);
+      return null;
+    }
+    act(() => root.render(<Probe ask="a" />));
+    await act(async () => {
+      runs[0]?.resolve("a's");
+    });
+    act(() => root.render(<Probe ask="b" />));
+    expect(latest).toMatchObject({ state: "ready", data: "a's", answersAsk: false });
+    await act(async () => {
+      runs[1]?.reject(failure(503, "service_unavailable"));
+    });
+    expect(latest).toMatchObject({ state: "error", data: undefined });
   });
 
   // Catches "Try again" on an error showing the old error with no sign the retry is under way.
@@ -626,13 +717,39 @@ describe("useResource with a key", () => {
     }
   });
 
-  // Catches a failure or an abandoned read coming back later as ready data.
-  it("keeps nothing from a failed or aborted read: the next mount is loading", async () => {
+  // Catches readers of one key each retrying on its own, and a kept answer lost to a server briefly down.
+  it("keeps a key's answer through a failure that passes, for a later mount too, and its readers retry as one load", async () => {
+    vi.useFakeTimers();
+    const { runs, loader } = scripted();
+    show(<Read key="a" name="a" loader={loader} cacheKey={INVOICE} />, <Read key="b" name="b" loader={loader} cacheKey={INVOICE} />);
+    await act(async () => {
+      runs[0]?.resolve("invoice 1");
+    });
+    act(() => invalidateResourcePrefixes([INVOICE]));
+    expect(runs).toHaveLength(2);
+    await act(async () => {
+      runs[1]?.reject(new ApiError({ status: 503, code: "service_unavailable", title: "Down", correlationId: "cor_6" }));
+    });
+    expect(latest("a")).toMatchObject({ state: "ready", data: "invoice 1", refreshing: false });
+    expect(latest("b")).toMatchObject({ state: "ready", data: "invoice 1", refreshing: false });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(20_000);
+    });
+    expect(runs).toHaveLength(3);
+    await act(async () => {
+      runs[2]?.reject(new ApiError({ status: 503, code: "service_unavailable", title: "Down", correlationId: "cor_7" }));
+    });
+    show(<Read key="c" name="c" loader={loader} cacheKey={INVOICE} />);
+    expect(latest("c")).toMatchObject({ state: "ready", data: "invoice 1", refreshing: true });
+  });
+
+  // Catches a refusal or an abandoned read coming back later as ready data.
+  it("keeps nothing from a refused or aborted read: the next mount is loading", async () => {
     await keep(INVOICE, "invoice 1");
     const failing = scripted();
     show(<Read key="f" name="f" loader={failing.loader} cacheKey={INVOICE} />);
     await act(async () => {
-      failing.runs[0]?.reject(new ApiError({ status: 503, code: "service_unavailable", title: "Down", correlationId: "cor_5" }));
+      failing.runs[0]?.reject(new ApiError({ status: 403, code: "forbidden", title: "Refused", correlationId: "cor_5" }));
     });
     expect(latest("f")).toMatchObject({ state: "error" });
     show();
@@ -863,7 +980,7 @@ describe("useResource with a key", () => {
     await act(async () => {
       runs.at(-1)?.reject(new ApiError({ status: 503, code: "service_unavailable", title: "Down", correlationId: null }));
     });
-    expect(latest("i")).toMatchObject({ state: "error" });
+    expect(latest("i")).toMatchObject({ state: "ready", data: "invoice 1", refreshing: false });
     expect(latest("own")).toMatchObject({ state: "ready", data: "mine" });
   });
 

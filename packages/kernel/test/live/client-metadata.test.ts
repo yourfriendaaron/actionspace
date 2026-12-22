@@ -54,14 +54,14 @@ import { createAssertionFirstSignIn, createAssertionNameFill } from "../../src/r
 import type { AddressOwner } from "../../src/identity/account-standing.js";
 import { runtimeDatabase } from "./runtime-database.js";
 import { liveDbConfig } from "../../../runtime-pg/test/live/env.js";
+import { runRoles } from "../../../runtime-pg/test/live/run-roles.js";
 
-/** This file's roles: cluster-global, so named for it alone and left standing, NOLOGIN. */
-const ROLES: KernelDatabaseRoles = {
+const ROLES: KernelDatabaseRoles = runRoles({
   owner: "kernel_cimd_live_owner",
   runtime: "kernel_cimd_live_runtime",
   operator: "kernel_cimd_live_operator",
   readOnly: "kernel_cimd_live_readonly",
-};
+}).roles;
 
 const SUBJECT = "usr_01CIMDLIVEPERSON";
 const REDIRECT = "http://127.0.0.1:33418/callback";
@@ -128,7 +128,7 @@ afterAll(async () => {
   await peer?.query("RESET ROLE").catch(() => undefined);
   await peer?.release();
   await host?.close();
-  await db?.close();
+  await db?.close({ dropRoles: Object.values(ROLES) });
 });
 
 /** The directory the first-sign-in case asks: the one account holding each address. */

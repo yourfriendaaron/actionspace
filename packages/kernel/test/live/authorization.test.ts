@@ -42,14 +42,15 @@ import { KERNEL_LOG_EVENTS } from "../../src/log-events.js";
 import { createAssertionFirstSignIn, createInviteRedemptionSink, signedInSink } from "../../src/runtime.js";
 import { APP_AUDIENCE, ISSUER, NOTES_APP, configureFixtureIdentity } from "../identity-fixture.js";
 import { liveDbConfig } from "../../../runtime-pg/test/live/env.js";
+import { runRoles } from "../../../runtime-pg/test/live/run-roles.js";
 import { runtimeDatabase } from "./runtime-database.js";
 
-const ROLES: KernelDatabaseRoles = {
+const ROLES: KernelDatabaseRoles = runRoles({
   owner: "kernel_access_live_owner",
   runtime: "kernel_access_live_runtime",
   operator: "kernel_access_live_operator",
   readOnly: "kernel_access_live_readonly",
-};
+}).roles;
 
 const ADMIN = "usr_01KACCESSLIVEADM1N000000A";
 const APP_ID = "app_01ACCESSLIVENOTES";
@@ -202,7 +203,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   resetKernelIdentity();
-  await db?.close();
+  await db?.close({ dropRoles: Object.values(ROLES) });
 });
 
 const NOTES_USER = (subject: string) => `${subject}:${APP_ID}:${ROLE_ID}`;

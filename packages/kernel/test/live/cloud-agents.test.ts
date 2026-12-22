@@ -374,7 +374,7 @@ describe("mitigation envelopes (as-8wp.8, 0015_mitigation_envelope.sql, CAP-31c)
         settled = true;
       });
       await expect
-        .poll(async () => settled || (await db.raw(`SELECT 1 FROM pg_locks WHERE NOT granted AND locktype IN ('transactionid', 'tuple')`)).rows.length > 0)
+        .poll(async () => settled || (await db.raw(`SELECT 1 FROM pg_locks l JOIN pg_stat_activity a ON a.pid = l.pid WHERE NOT l.granted AND l.locktype IN ('transactionid', 'tuple') AND a.datname = current_database()`)).rows.length > 0)
         .toBe(true);
       return [mine, other] as const;
     }).then(async ([mine, other]) => [mine, await other] as const);
@@ -651,7 +651,7 @@ describe("two emergency stops at once (IDN-13)", () => {
           });
           everyAgent.catch(() => undefined);
           await expect
-            .poll(async () => settled || (await db.raw(`SELECT 1 FROM pg_locks WHERE NOT granted AND locktype IN ('transactionid', 'tuple')`)).rows.length > 0)
+            .poll(async () => settled || (await db.raw(`SELECT 1 FROM pg_locks l JOIN pg_stat_activity a ON a.pid = l.pid WHERE NOT l.granted AND l.locktype IN ('transactionid', 'tuple') AND a.datname = current_database()`)).rows.length > 0)
             .toBe(true);
         }
         return agents.pause(id, at);

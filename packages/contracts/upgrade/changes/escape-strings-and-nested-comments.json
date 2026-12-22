@@ -1,0 +1,7 @@
+{
+  "traps": [
+    {
+      "what": "Your repository can go red under checkMigrations, checkRoleSplit, checkRowLevelSecurity, checkGrantSufficiency and the migrations-through-runner rule on SQL you did not change, with no warning release: these are existing ids and stay at error. The SQL lexer reads E'...' strings and nested block comments as PostgreSQL does, so in a file holding either, the statements after it that were taken for text are now read, and a violation in them is reported. Fix the statement the finding names, as for any finding of that id. A finding on SQL inside such a string or comment goes, and checkRoleSplit and checkRowLevelSecurity no longer refuse a file for holding an E'...' string."
+    }
+  ]
+}

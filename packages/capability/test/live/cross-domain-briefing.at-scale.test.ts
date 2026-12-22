@@ -47,7 +47,7 @@ import type { TestContext } from "vitest";
 import type { SearchCaller, SearchReadableType, UnitHandle, UnitOfWork, VisibilityPredicate } from "../../src/index.js";
 import { BOOK, BOOK_RELATIONSHIPS } from "../../src/examples/cross-domain-briefing/authz/visibility.js";
 import { personStore } from "../../src/examples/cross-domain-briefing/db/contacts/people.js";
-import { runRoles } from "./cross-domain-briefing.roles.js";
+import { ROLES } from "../../src/examples/cross-domain-briefing/db/roles.js";
 import { PRUNE_IDEMPOTENCY } from "../../src/examples/cross-domain-briefing/jobs/prune-idempotency.js";
 import { APP } from "../../src/examples/cross-domain-briefing/scopes.js";
 import {
@@ -71,6 +71,7 @@ import type { PgSearch, Queryable, VectorIndexKind } from "../../../runtime-pg/s
 import { createIsolatedDatabase } from "../../../runtime-pg/src/test-support/index.js";
 import type { IsolatedDatabase } from "../../../runtime-pg/src/test-support/index.js";
 import { liveDbConfig } from "../../../runtime-pg/test/live/env.js";
+import { runRoles } from "../../../runtime-pg/test/live/run-roles.js";
 import { canManageRoles, NEEDS_SUPERUSER, queryAs } from "../../../runtime-pg/test/live/support.js";
 import { AT_SCALE_ENTRIES, LIVE_AT_SCALE_ENV, liveAtScaleEntries } from "./env.js";
 
@@ -284,7 +285,7 @@ function ranges(total: number, lanes: number): [number, number][] {
 
 async function measure(ctx: TestContext, size: Size): Promise<void> {
   const db: IsolatedDatabase = await createIsolatedDatabase(liveDbConfig, { maxConnections: size.seedLanes + 4 });
-  const { roles, rename } = runRoles();
+  const { roles, rename } = runRoles(ROLES);
   let dir: string | undefined;
   let rolesMade = false;
   try {

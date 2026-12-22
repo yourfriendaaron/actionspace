@@ -108,8 +108,9 @@ describe("DATA-12, amounts are micro-units end to end", () => {
       await connection.query("BEGIN");
       await storeOn(connection).record(report);
       const second = storeOn(pool.client).record({ ...report, bucket });
+      // Asks who waits on this connection: another run's waits are on the server too.
       await expect
-        .poll(async () => (await connection.query("SELECT count(*)::int AS n FROM pg_locks WHERE NOT granted AND locktype = 'transactionid'")).rows[0]?.["n"])
+        .poll(async () => (await connection.query("SELECT count(*)::int AS n FROM pg_locks WHERE NOT granted AND locktype = 'transactionid' AND pg_backend_pid() = ANY(pg_blocking_pids(pid))")).rows[0]?.["n"])
         .toBeGreaterThan(0);
       await connection.query("COMMIT");
       await second;

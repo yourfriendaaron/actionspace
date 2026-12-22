@@ -33,14 +33,15 @@ import { resetKernelIdentity } from "../../src/identity/policy.js";
 import { createKernelLogger } from "../../src/log-events.js";
 import { APP_AUDIENCE, configureFixtureIdentity } from "../identity-fixture.js";
 import { liveDbConfig } from "../../../runtime-pg/test/live/env.js";
+import { runRoles } from "../../../runtime-pg/test/live/run-roles.js";
 import { runtimeDatabase } from "./runtime-database.js";
 
-const ROLES: KernelDatabaseRoles = {
+const ROLES: KernelDatabaseRoles = runRoles({
   owner: "kernel_inbox_live_owner",
   runtime: "kernel_inbox_live_runtime",
   operator: "kernel_inbox_live_operator",
   readOnly: "kernel_inbox_live_readonly",
-};
+}).roles;
 
 const MANAGER = "usr_01INBOXLIVEMANAGER";
 const OFFICER = "usr_01INBOXLIVEOFFICER";
@@ -116,7 +117,7 @@ afterAll(async () => {
   resetKernelIdentity();
   await runtime?.query("RESET ROLE").catch(() => undefined);
   await runtime?.release();
-  await db?.close();
+  await db?.close({ dropRoles: Object.values(ROLES) });
 });
 
 describe("the inbox store on PostgreSQL", () => {
@@ -233,7 +234,7 @@ describe("the inbox store on PostgreSQL", () => {
                 settled = true;
               });
             await expect
-              .poll(async () => settled || (await handle.query(`SELECT 1 FROM pg_locks WHERE NOT granted AND locktype IN ('transactionid', 'tuple')`)).rows.length > 0)
+              .poll(async () => settled || (await handle.query(`SELECT 1 FROM pg_locks l JOIN pg_stat_activity a ON a.pid = l.pid WHERE NOT l.granted AND l.locktype IN ('transactionid', 'tuple') AND a.datname = current_database()`)).rows.length > 0)
               .toBe(true);
             await store.voidChallenges(...args);
           },

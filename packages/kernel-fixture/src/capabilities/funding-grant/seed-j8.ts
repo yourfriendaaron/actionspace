@@ -183,6 +183,7 @@ export async function seedJ8(args: { store: FundingGrantStore; money: MoneyStore
     const details = { display_name: supplier.display_name, rail: supplier.rail, currency: supplier.currency, instrument_ref: supplier.instrument_ref };
     const recorded = await args.money.recordPayee(args.tx, { payee_id: `pye_${supplier.key}`, write: { ...details, details_hash: await payeeDetailsHash(details) } });
     if (recorded === "duplicate") throw new Error(`payee ${supplier.key} is recorded twice`);
+    store.payeeGrants.set(recorded.payee_id, grant.id);
     payees[supplier.key] = recorded;
   }
   return { grant, payees: payees as Record<J8SupplierKey, PayeeRecord> };

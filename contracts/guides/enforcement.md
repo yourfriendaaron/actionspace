@@ -181,8 +181,9 @@ acts on, so a rule at `warn` has silently dropped to rung 5. The one exception
 (`WF-19a`) is bounded so it cannot drift there: an adopter sees a new rule's
 findings for a release before they fail it, and the end is a known version.
 `checkSeverityFloor` reads the `goes_red` entries of the installed contracts'
-manifests for those ids, exempts exactly them below their `error`, and
-fails any other pack rule
+manifests for those ids and exempts exactly them below their `error`, less the
+few that already held at error before a manifest named them for a widening
+(`warnFirstExempt`). It fails any other pack rule
 below `error` in a resolved configuration, and any rule passed as
 `qualifiedRules`: the react-hooks rules, over the files `configs.reactHooks`
 covers (a tree that moves its `ui` layer builds it with

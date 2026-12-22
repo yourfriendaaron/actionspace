@@ -165,20 +165,39 @@ function apiOf(fetch: typeof globalThis.fetch, origin: string): Api {
 /** A refusal the app answered, with the correlation id it gave to quote. */
 class Refused extends Error {
   readonly correlationId: string | null;
+  /** Whether it says the reader may no longer see the answer, as against one that passes. */
+  readonly withdraws: boolean;
   constructor(status: number, correlationId: string | null) {
     super(`HTTP ${String(status)}`);
     this.correlationId = correlationId;
+    this.withdraws = [401, 403, 404, 410].includes(status);
   }
 }
 
-/** One panel's answer, keyed by its resource type first, then its route and the filters in force. */
-function useAnswer<T>(api: Api, path: string, params: Record<string, string>) {
-  return useQuery({
+/** What a panel shows of its read: the answer it holds, or the failure in its place. */
+interface Answer<T> {
+  data: T | undefined;
+  isError: boolean;
+  error: Error | null;
+}
+
+/**
+ * One panel's answer, keyed by its resource type first, then its route and
+ * the filters in force. A failure that passes rejects, so the answer already
+ * shown stays; a refusal that withdraws it resolves, so it replaces it.
+ */
+function useAnswer<T>(api: Api, path: string, params: Record<string, string>): Answer<T> {
+  const { data, isError, error } = useQuery({
     queryKey: ["invoice", path, params],
-    queryFn: ({ signal }) => api.get<T>(path, params, signal),
+    queryFn: ({ signal }): Promise<T | Refused> =>
+      api.get<T>(path, params, signal).catch((thrown: unknown) => {
+        if (thrown instanceof Refused && thrown.withdraws) return thrown;
+        throw thrown;
+      }),
     // A change of filter keeps the last answer on screen until the new one is in.
     placeholderData: keepPreviousData,
   });
+  return data instanceof Refused ? { data: undefined, isError: true, error: data } : { data: data as T | undefined, isError, error };
 }
 
 /** The state a panel shows while its answer is not in: loading, or the failure, with the app's correlation id when it answered. */
@@ -962,7 +981,7 @@ function BillingOverview(props: BillingOverviewPageProps): ReactNode {
   const api = useMemo(() => apiOf(fetch, origin), [fetch, origin]);
   const [filters, setFilters] = useState<Filters>({ ...NO_FILTERS, ...props.initial });
   const params = filterParams(filters);
-  const scope = useQuery({ queryKey: ["invoice", "/v1/billing/scope"], queryFn: ({ signal }) => api.get<Scope>("/v1/billing/scope", {}, signal) });
+  const scope = useAnswer<Scope>(api, "/v1/billing/scope", {});
   const summary = useAnswer<Summary>(api, "/v1/billing/summary", params);
   const grain = summary.data?.period.grain ?? "month";
   const panel = { api, params, origin };

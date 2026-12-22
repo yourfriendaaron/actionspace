@@ -15,13 +15,14 @@ import type { SqlClient } from "../../src/db-client.js";
 import { provisionPartitions, pruneAuditPeriodEnvelope, runAuditOps, runRetention, setFlag, clearFlag } from "../../src/db/audit/jobs.js";
 import { createAuditStore } from "../../src/db/audit/store.js";
 import { liveDbConfig } from "../../../runtime-pg/test/live/env.js";
+import { runRoles } from "../../../runtime-pg/test/live/run-roles.js";
 
-const ROLES: KernelDatabaseRoles = {
+const ROLES: KernelDatabaseRoles = runRoles({
   owner: "kernel_auditops_live_owner",
   runtime: "kernel_auditops_live_runtime",
   operator: "kernel_auditops_live_operator",
   readOnly: "kernel_auditops_live_readonly",
-};
+}).roles;
 const STAMP = "a1b2c3d4.0f1e2d3c4b5a.9f8e7d6c5b4a";
 
 let db: IsolatedDatabase;
@@ -55,7 +56,7 @@ beforeAll(async () => {
 afterAll(async () => {
   await connection?.query("RESET ROLE").catch(() => undefined);
   await connection?.release();
-  await db?.close();
+  await db?.close({ dropRoles: Object.values(ROLES) });
 });
 
 const partitionStands = async (month = period) =>
@@ -128,7 +129,7 @@ describe("the audit-maintenance run as the operator role (AUD-14, AUD-15a)", () 
               .poll(
                 async () =>
                   settled ||
-                  (await db.raw(`SELECT 1 FROM pg_locks WHERE relation = 'kernel.audit_retention_flags'::regclass AND NOT granted`)).rows.length > 0,
+                  (await db.raw(`SELECT 1 FROM pg_locks WHERE relation = 'kernel.audit_retention_flags'::regclass AND NOT granted AND database = (SELECT oid FROM pg_database WHERE datname = current_database())`)).rows.length > 0,
               )
               .toBe(true);
             expect(settled).toBe(false);
