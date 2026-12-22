@@ -218,7 +218,8 @@ describe("rate limits wait, never drop (CNT-09)", () => {
     world.clock.now = timedOut.next_attempt_at;
     expect((await redispatch(world, timedOut.id)).outcome).toBe("sent");
     expect(world.memory.state.messages.get(timedOut.id)).toMatchObject({ status: "sent", attempt_count: 2 });
-    expect(world.provider.accepted).toHaveLength(5);
+    // Four messages and the retried one: both its attempts carry one key, and the sixth message was never sent.
+    expect(new Set(world.provider.sends.map((send) => send.idempotency_key)).size).toBe(5);
   });
 
   it("counts sent and indeterminate attempts in a rolling day, per contact, at twenty", () => {
