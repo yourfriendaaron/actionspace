@@ -325,17 +325,20 @@ export async function exchangeDeviceCode(
   if (authorization === undefined) {
     throw new OAuthError("invalid_grant", "The display is suspended or revoked.");
   }
-  if (!(await store.consumeCode(code.id, now))) {
-    throw new OAuthError("invalid_grant", "The device code has already been redeemed.");
-  }
-  // Mint before the refresh row is written: nothing is handed out unless both
-  // halves exist, and a family is never founded for a token that never leaves.
+  // Mint before the code is burned: a mint that fails leaves the approved code
+  // to the screen's next poll. A poll that loses the burn drops its token here,
+  // so nothing is handed out twice, and no family is founded for a token that
+  // never leaves. A refresh row that fails to write after the burn still costs
+  // the code: the screen shows a fresh one to approve.
   const minted = await mintDisplayAccess(deps, now, {
     displayId: authorization.display.id,
     audience: authorization.display.audience,
     scopes: authorization.scopes,
     roles: authorization.roles,
   });
+  if (!(await store.consumeCode(code.id, now))) {
+    throw new OAuthError("invalid_grant", "The device code has already been redeemed.");
+  }
   const refresh = await issueDisplayRefresh(store, {
     familyId: newFamilyId(),
     rotation: 1,

@@ -486,6 +486,35 @@ describe("the device-code grant", () => {
     expect(await (await poll(pair.device_code)).json()).toMatchObject({ error: "invalid_grant" });
   });
 
+  it("keeps an approved code redeemable when the mint fails", async () => {
+    const pair = await authorizeDevice();
+    const display = await enroll(pair.user_code);
+    await grantDisplayRole(store, { displayId: display.id, roleName: ROLE.name, grantedBy: PERSON, now });
+    const working = deps.token.activeSigningKey;
+    deps.token.activeSigningKey = async () => {
+      throw new Error("the key store is down");
+    };
+    expect(await (await poll(pair.device_code)).json()).toMatchObject({ error: "server_error" });
+    expect(store.refresh.size).toBe(0);
+    deps.token.activeSigningKey = working;
+    now = new Date(now.getTime() + 5000);
+    expect((await tokens(pair.device_code)).scope).toBe("notes:read");
+  });
+
+  it("hands nothing to a poll that loses the code to another", async () => {
+    const pair = await authorizeDevice();
+    await enroll(pair.user_code);
+    const consume = store.consumeCode.bind(store);
+    store.consumeCode = async (id, at) => {
+      await consume(id, at);
+      return consume(id, at);
+    };
+    const lost = await poll(pair.device_code);
+    expect(lost.status).toBe(400);
+    expect(await lost.json()).toEqual({ error: "invalid_grant", error_description: "The device code has already been redeemed." });
+    expect(store.refresh.size).toBe(0);
+  });
+
   it("logs a failure behind /device_authorization once, with its class (OBS-06)", async () => {
     store.insertCode = async () => {
       throw new TypeError(`no row for ${CLIENT_ID}`);
