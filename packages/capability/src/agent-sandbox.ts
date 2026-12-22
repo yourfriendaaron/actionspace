@@ -39,15 +39,7 @@ function byteLength(text: string): number {
 function prefixWithin(text: string, budget: number): string {
   if (budget <= 0) return "";
   if (byteLength(text) <= budget) return text;
-  let used = 0;
-  let end = 0;
-  for (const char of text) {
-    const size = byteLength(char);
-    if (used + size > budget) break;
-    used += size;
-    end += char.length;
-  }
-  return text.slice(0, end);
+  return text.slice(0, encoder.encodeInto(text, new Uint8Array(budget)).read);
 }
 
 /** UTF-8 bytes of a result's output: stdout, stderr, every file's path and content, and every refused host. */
