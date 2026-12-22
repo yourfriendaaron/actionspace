@@ -11,22 +11,27 @@
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import {
+  Indeterminate,
   Registry,
   checkDispatch,
   createHeldEffectDrain,
   createInvoker,
   createMemoryAgentLedger,
   createMemoryHeldEffectStore,
+  dispatchEffect,
   holdEffect,
   liveDispatchVerdict,
 } from "../src/index.js";
 import type {
   AgentAuthorityPorts,
   CapabilityRuntimePorts,
+  EffectContext,
+  EffectsPort,
   EnvelopeIntrospection,
   ExternalEffect,
   HeldEffectStore,
   InvocationContext,
+  KeepIndeterminate,
 } from "../src/index.js";
 import { captureLogger, createMemoryEffects } from "../src/testing.js";
 import {
@@ -382,6 +387,61 @@ describe("holdEffect", () => {
     expect(await keep(testPorts({ agent_authority: authority(memoryEnvelope(), store) }).ports, { kind: "not_agent" })).toBe(false);
     expect(await keep(testPorts({ agent_authority: authority(memoryEnvelope(), failing) }).ports)).toBe(false);
     expect(store.rows).toHaveLength(0);
+  });
+});
+
+describe("a store that fails at dispatch reaches the log line by error name and code (OBS-06, OBS-09)", () => {
+  // What a database client throws: its message quotes the statement and the row.
+  const CANARY = "canary-4d2a-row";
+  const down = async (): Promise<never> => {
+    const cause = Object.assign(new Error(`null value in row (${CANARY})`), { code: "23502" });
+    throw Object.assign(new Error(`Failed query: insert into effects values ('${CANARY}')`, { cause }), { name: "QueryError" });
+  };
+  const unobserved = async (effect: ExternalEffect): Promise<never> => {
+    throw new Indeterminate({ provider: effect.provider, idempotency_key: effect.idempotency_key });
+  };
+  const failingStore = (): HeldEffectStore => ({ ...createMemoryHeldEffectStore(), hold: down, markIndeterminate: down });
+  const now = (): Date => new Date("2026-05-08T18:54:00Z");
+  const cap = new Registry().define(descriptor());
+
+  it.each<[string, string, Partial<EffectsPort>, (ports: CapabilityRuntimePorts) => KeepIndeterminate]>([
+    ["the outcome's record", "sent", { record: down }, () => ({ kind: "none" })],
+    ["step 7b's hold", "indeterminate", { send: unobserved }, (ports) => ({ kind: "hold", ports, cap, admission: admitted() })],
+    ["the drain's mark", "indeterminate", { send: unobserved }, () => ({ kind: "mark", store: failingStore(), held_id: "hld_01", now })],
+    ["the intent row's keep", "indeterminate", { send: unobserved, keep: down }, () => ({ kind: "intent", now })],
+  ])("%s", async (_site, outcome, failing, keep) => {
+    const logger = captureLogger();
+    const effects: EffectsPort = { ...createMemoryEffects(), ...failing };
+    const { ports } = testPorts({ effects, logger, agent_authority: authority(memoryEnvelope(), failingStore()) });
+    const context = { correlation_id: "cor_1" } as EffectContext;
+    await dispatchEffect({ effect: FIRST, ports: { effects, logger }, context, keep: keep(ports), capability: "crm.create_firm", correlation_id: "cor_1" });
+    expect(logger.events("effect_outcome_record_failed").map((line) => line.fields)).toEqual([
+      { capability: "crm.create_firm", correlation_id: "cor_1", provider: FIRST.provider, outcome, error_name: "QueryError", error_code: "23502" },
+    ]);
+    expect(JSON.stringify(logger.lines)).not.toContain(CANARY);
+  });
+
+  it.each([
+    ["the held row", { hold: down }, {}],
+    ["the held outcome's record", {}, { record: down }],
+  ] as const)("%s, at step 7b", async (_site, store, effects) => {
+    const envelope = memoryEnvelope();
+    const logger = captureLogger();
+    const port: EffectsPort = { ...createMemoryEffects(), ...effects };
+    const { ports } = testPorts({ effects: port, logger, agent_authority: authority(envelope, { ...createMemoryHeldEffectStore(), ...store }) });
+    const registry = new Registry();
+    const holding = registry.define(
+      descriptor({
+        handler: async (_input: unknown, ctx: InvocationContext) => {
+          await ctx.dispatch(FIRST);
+          envelope.pause();
+          return { firm: { id: "frm_01", name: "Northwind" } };
+        },
+      }),
+    );
+    await createInvoker(ports, { registry })(holding, { name: "Northwind" }, agentContext(), meta);
+    logger.expectEvent("effect_outcome_record_failed", { outcome: "held", error_name: "QueryError", error_code: "23502" });
+    expect(JSON.stringify(logger.lines)).not.toContain(CANARY);
   });
 });
 
