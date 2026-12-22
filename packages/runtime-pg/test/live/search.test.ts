@@ -316,8 +316,8 @@ describe("searchTableGrants", () => {
     await expect(
       search.project(unit, person("site-1", { resource_type: "clinical.site", shared_keys: [] })),
     ).rejects.toThrow(DENIED);
-    // PostgreSQL has aborted the transaction: even a caller that swallowed the failure commits nothing.
-    await unit.commit();
+    // PostgreSQL has aborted the transaction: a caller that swallowed the failure commits nothing, and is told so.
+    await expect(unit.commit()).rejects.toThrow("rolled the transaction back at COMMIT");
     const sites = await db.raw("SELECT id FROM clinical.sites");
     expect(sites.rows).toEqual([]);
     const found = await db.raw("SELECT id FROM search.search_entries WHERE resource_type = 'clinical.site'");
@@ -516,7 +516,7 @@ describe("row-level security between two granted domains", () => {
     ).rejects.toThrow(DENIED);
     await expect(reader.query("DELETE FROM search.shared_keys")).rejects.toThrow(DENIED);
     // It owns no resource type, so the owner table shows it none.
-    await expect(reader.query("SELECT resource_type FROM search.resource_types")).resolves.toEqual({ rows: [] });
+    await expect(reader.query("SELECT resource_type FROM search.resource_types")).resolves.toMatchObject({ rows: [] });
   });
 
   it("keeps the owner table as the role split states it on every run, and no runtime role writes it", async (ctx) => {
@@ -630,7 +630,7 @@ describe("project", () => {
     await pgHandleOf(unit).query("INSERT INTO contacts.people (id, name) VALUES ('refused-1', 'Ada Lovelace')");
     // A null byte is text PostgreSQL does not store.
     await expect(search.project(unit, person("refused-1", { title: "Ada\u0000" }))).rejects.toThrow();
-    await unit.commit();
+    await expect(unit.commit()).rejects.toThrow("rolled the transaction back at COMMIT");
     expect(await people("refused-1")).toBe(0);
     expect(await entries("refused-1")).toEqual([]);
   });
