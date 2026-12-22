@@ -359,6 +359,36 @@ describe("a mandate's review items (IDN-15c)", () => {
     expect(await reviewStatuses(row.id)).toEqual(["confirmed", "confirmed", "confirmed"]);
     expect(await reviewStatuses(other.row.id)).toEqual(["open", "open", "open"]);
   });
+
+  it("closes the open items of a mandate that is revoked, replaced or expired", async () => {
+    const revoked = await overdueReview();
+    await mandates.revoke(revoked.row.id, LEAVER, revoked.now);
+    expect(await reviewStatuses(revoked.row.id)).toEqual(["refused", "refused", "refused"]);
+
+    const replaced = await overdueReview();
+    const successor = { ...(await draftRow(replaced.now, { id: replaced.row.id, chainId: replaced.row.chainId })), grantorSub: REVIEWER };
+    await mandates.insert(successor);
+    expect(await reviewStatuses(replaced.row.id)).toEqual(["open", "open", "open"]);
+    await transaction(async (unit) => {
+      await unit.mandates.markReplaced(replaced.row.id);
+      await unit.mandates.sign(successor.id, signInput(successor, replaced.now));
+    });
+    expect(await reviewStatuses(replaced.row.id)).toEqual(["lapsed", "lapsed", "lapsed"]);
+
+    const expired = await overdueReview();
+    await tick(expired.row.notAfter);
+    expect(await reviewStatuses(expired.row.id)).toEqual(["lapsed", "lapsed", "lapsed"]);
+  });
+
+  it("posts no review for a mandate that ended after the tick listed it", async () => {
+    at += 200 * DAY;
+    const row = await draftRow(new Date(at));
+    await mandates.insert(row);
+    const due = (await mandates.sign(row.id, signInput(row, new Date(at))))!.reviewDueAt!;
+    await mandates.revoke(row.id, GRANTOR, due);
+    expect(await mandates.markReviewPosted(row.id, due)).toBe(false);
+    expect(await mandates.markReviewOverdue(row.id, due)).toBe(false);
+  });
 });
 
 describe("one mandate past not_after, the tick not yet run (as-7om.4, IDN-15, CAP-31c)", () => {

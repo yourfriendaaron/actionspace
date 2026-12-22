@@ -9,11 +9,17 @@
  * `not_after` or a draft past its challenge. The grant, its hash, the agents
  * and the window are never updated.
  *
+ * A move that answers or ends a mandate's review closes its open review items
+ * with it (`IDN-15c`): confirmed when the grantor confirms it, refused when
+ * the mandate is revoked, lapsed when it is replaced or expires. The callers
+ * run it in one transaction.
+ *
  * SECURITY: nothing here logs a row or a challenge id (`SEC-05`).
  */
 
 import type { MandateGrant } from "@yourfriendaaron/capability";
 import type { SqlClient } from "../../db-client.js";
+import { MANDATE_NAMES } from "../../domain/mandates.js";
 import { toDate, toOptionalDate, toOptionalString, toStringArray } from "../columns.js";
 
 export type MandateState = "draft" | "active" | "revoked" | "replaced" | "expired";
@@ -78,13 +84,13 @@ export interface MandateStore {
   /** The signed mandate that replaced `id`, if any: what a running envelope compares its own against (`CAP-31b`). */
   successorOf(id: string): Promise<MandateRow | undefined>;
   insert(row: NewMandate): Promise<void>;
-  /** Draft to active, spending its challenge, while the challenge is unspent and live at `at`. */
+  /** Draft to active, spending its challenge, while the challenge is unspent and live at `at`; closes the review items of the mandate it replaces. */
   sign(id: string, input: { challengeId: string; at: Date; requiredRoles: readonly string[]; reviewDueAt: Date }): Promise<MandateRow | undefined>;
   /** Active to replaced. */
   markReplaced(id: string): Promise<MandateRow | undefined>;
-  /** Draft or active to revoked. */
+  /** Draft or active to revoked, its open review items refused. */
   revoke(id: string, by: string, at: Date): Promise<MandateRow | undefined>;
-  /** Active past `not_after`, or a draft past its challenge, to expired; at most `limit`. */
+  /** Active past `not_after`, or a draft past its challenge, to expired, their open review items lapsed; at most `limit`. */
   expireDue(now: Date, limit: number): Promise<MandateRow[]>;
   list(scope: MandateListScope, filter: { states?: readonly MandateState[] }, page: { limit: number; offset: number }): Promise<{ items: MandateRow[]; total: number }>;
   /** Records the grantor's review of an active mandate, sets the next and closes the open review items as confirmed. */
@@ -200,8 +206,8 @@ export function createMandateStore(client: SqlClient): MandateStore {
       );
     },
 
-    sign: (id, input) =>
-      one(
+    async sign(id, input) {
+      const row = await one(
         `UPDATE kernel.mandate
             SET state = 'active', signed_at = $3::timestamptz, challenge_spent_at = $3::timestamptz,
                 required_roles = $4::text[], review_due_at = $5::timestamptz
@@ -209,20 +215,26 @@ export function createMandateStore(client: SqlClient): MandateStore {
             AND challenge_expires_at > $3::timestamptz
           RETURNING ${COLUMNS}`,
         [id, input.challengeId, input.at.toISOString(), [...input.requiredRoles], input.reviewDueAt.toISOString()],
-      ),
+      );
+      if (row?.predecessorId !== undefined) await closeReviews([row.predecessorId], "lapsed", row.grantorSub, input.at);
+      return row;
+    },
 
     markReplaced: (id) =>
       one(`UPDATE kernel.mandate SET state = 'replaced' WHERE id = $1 AND state = 'active' RETURNING ${COLUMNS}`, [id]),
 
-    revoke: (id, by, at) =>
-      one(
+    async revoke(id, by, at) {
+      const row = await one(
         `UPDATE kernel.mandate SET state = 'revoked', revoked_at = $3::timestamptz, revoked_by = $2
           WHERE id = $1 AND state IN ('draft', 'active') RETURNING ${COLUMNS}`,
         [id, by, at.toISOString()],
-      ),
+      );
+      if (row !== undefined) await closeReviews([id], "refused", by, at);
+      return row;
+    },
 
-    expireDue: (now, limit) =>
-      many(
+    async expireDue(now, limit) {
+      const rows = await many(
         `UPDATE kernel.mandate SET state = 'expired'
           WHERE id IN (
             SELECT id FROM kernel.mandate
@@ -231,7 +243,10 @@ export function createMandateStore(client: SqlClient): MandateStore {
              ORDER BY id LIMIT $2 FOR UPDATE SKIP LOCKED)
           RETURNING ${COLUMNS}`,
         [now.toISOString(), limit],
-      ),
+      );
+      await closeReviews(rows.map((row) => row.id), "lapsed", MANDATE_NAMES.operator, now);
+      return rows;
+    },
 
     async list(scope, filter, page) {
       const states = filter.states === undefined ? null : [...filter.states];
@@ -290,7 +305,8 @@ export function createMandateStore(client: SqlClient): MandateStore {
     markReviewPosted: (id, dueAt) =>
       changed(
         `UPDATE kernel.mandate SET review_posted_for = $2::timestamptz
-          WHERE id = $1 AND review_due_at = $2::timestamptz AND review_posted_for IS DISTINCT FROM $2::timestamptz
+          WHERE id = $1 AND state = 'active' AND review_due_at = $2::timestamptz
+            AND review_posted_for IS DISTINCT FROM $2::timestamptz
           RETURNING id`,
         [id, dueAt.toISOString()],
       ),
@@ -307,7 +323,7 @@ export function createMandateStore(client: SqlClient): MandateStore {
     markReviewOverdue: (id, at) =>
       changed(
         `UPDATE kernel.mandate SET review_overdue_at = $2::timestamptz
-          WHERE id = $1 AND review_overdue_at IS NULL RETURNING id`,
+          WHERE id = $1 AND state = 'active' AND review_overdue_at IS NULL RETURNING id`,
         [id, at.toISOString()],
       ),
 
