@@ -184,6 +184,12 @@ describe("zones", () => {
     expect(headerText(rendered.frame())).toBe("EDT GMT");
   });
 
+  // Catches the row of the hour the team's clock skips read before the change, showing the second zone an hour that repeats the row above.
+  it("reads the row of a skipped hour after the change", () => {
+    rendered = renderFeature(zones, { context: zoned(LONDON, { view: "day", day: "2026-03-08" }) });
+    expect([1, 2, 3].map((hour) => /--second">([^<]*)</.exec(slotLabel(rendered!.frame(), hour, ""+hour))?.[1])).toEqual(["6am", "7am", "7am"]);
+  });
+
   // Catches week numbers turned on in month, agenda or year, the zone line drawn outside the time grids, or an earlier feature's options overwritten.
   it("turns the axis header on in the time grids alone, keeping what the frame held", () => {
     rendered = renderFeature(zones, { context: zoned(LONDON), frame: EARLIER });

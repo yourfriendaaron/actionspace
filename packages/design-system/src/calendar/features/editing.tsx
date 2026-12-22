@@ -25,7 +25,7 @@ import type { AllowFunc, DateSelectInfo, EventDisplayInfo, EventDropInfo, EventR
 import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { Toast, isThenable } from "../../announce.js";
 import { errorCodes } from "../../error-codes.js";
-import { addCalendarDays, teamDate } from "../../app/team-zone.js";
+import { addCalendarDays, instantOf, offsetAt, teamDate } from "../../app/team-zone.js";
 import { formatInZone } from "../../zone.js";
 import { LOCALE, isAllDay, keyOf, type CalendarEvent, type CalendarEventChange, type CalendarSlot, type CalendarView } from "../days.js";
 import type { CalendarFeature, CalendarShortcut, FeatureContext, FeatureProps, PopupAction } from "./types.js";
@@ -160,29 +160,10 @@ function report(error: unknown): void {
   reportError?.(error instanceof Error ? error : new Error("Calendar: onEventChange failed.", { cause: error }));
 }
 
-/** How far `timeZone`'s clock is ahead of UTC at `instant`, in milliseconds. */
-function offsetAt(instant: number, timeZone: string): number {
-  const shown = formatInZone(new Date(instant), {
-    timeZone,
-    locale: "en-CA",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-    second: "2-digit",
-    hourCycle: "h23",
-  });
-  const [year = 0, month = 1, day = 1, hour = 0, minute = 0, second = 0] = (shown.match(/\d+/g) ?? []).map(Number);
-  return Date.UTC(year, month - 1, day, hour, minute, second) - Math.floor(instant / 1000) * 1000;
-}
-
 /** The instant the team clock shows `minutes` past the start of `day`; past the day's end it runs on into the next. */
 function instantAt(day: string, minutes: number, timeZone: string): number {
   const [year = 0, month = 1, date = 1] = day.split("-").map(Number);
-  const wall = Date.UTC(year, month - 1, date) + minutes * MINUTE_MS;
-  const guess = wall - offsetAt(wall, timeZone);
-  return wall - offsetAt(guess, timeZone);
+  return instantOf(Date.UTC(year, month - 1, date) + minutes * MINUTE_MS, timeZone);
 }
 
 /** The team day and wall-clock minutes of an instant. */
@@ -248,8 +229,9 @@ function stepped(place: Place, mode: Handle["mode"], days: number, minutes: numb
     const next = end + minutes * MINUTE_MS;
     return next - start < SNAP_MINUTES * MINUTE_MS ? place : { ...place, end: isoAt(next, timeZone) };
   }
+  // A step of minutes is time passing, so each goes the way it was asked over a clock change; a move of days keeps the clock time.
   const wall = wallOf(start, timeZone);
-  const moved = instantAt(addCalendarDays(wall.day, days), wall.minutes + minutes, timeZone);
+  const moved = days === 0 ? start + minutes * MINUTE_MS : instantAt(addCalendarDays(wall.day, days), wall.minutes + minutes, timeZone);
   return { start: isoAt(moved, timeZone), end: isoAt(moved + end - start, timeZone), allDay: false };
 }
 
