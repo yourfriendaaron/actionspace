@@ -381,7 +381,7 @@ describe("a mandate's review items (IDN-15c)", () => {
     const expired = await overdueReview();
     await tick(expired.row.notAfter);
     expect(await reviewStatuses(expired.row.id)).toEqual(["lapsed", "lapsed", "lapsed"]);
-    const closers = await db.raw("SELECT DISTINCT resolved_by FROM kernel.inbox_item WHERE split_part(ref_id, ':', 1) = $1", [expired.row.id]);
+    const closers = await db.raw("SELECT DISTINCT resolved_by FROM kernel.inbox_item WHERE kind = 'mandate_review' AND split_part(ref_id, ':', 1) = $1", [expired.row.id]);
     expect(closers.rows).toEqual([{ resolved_by: MANDATE_NAMES.operator }]);
   });
 
