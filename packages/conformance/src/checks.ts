@@ -27,7 +27,7 @@ import type { EnvironmentManifestInput } from "./environment-manifest.js";
 import { faultInjectionCoverageCheck } from "./fault-injection-coverage.js";
 import { grantSufficiencyCheck } from "./grant-sufficiency.js";
 import { historyShapeCheck } from "./history-shape.js";
-import { localOnlyScriptsCheck } from "./local-only-scripts.js";
+import { localOnlyGuardCalledCheck, localOnlyScriptsCheck } from "./local-only-scripts.js";
 import type { LocalOnlyScriptsInput, RepositoryScriptsOptions } from "./local-only-scripts.js";
 import { metricVisibilityCheck } from "./metric-visibility.js";
 import { migrationsCheck } from "./migrations.js";
@@ -216,6 +216,7 @@ export const CHECKS: readonly Check<RepositoryAppOptions, RepositoryOptions>[] =
   grantSufficiencyCheck,
   rowLevelSecurityCheck,
   localOnlyScriptsCheck,
+  localOnlyGuardCalledCheck,
   auditCapsCheck,
   automaticGrantAddendaCheck,
   mustLogTestsCheck,

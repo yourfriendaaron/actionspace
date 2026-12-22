@@ -17,7 +17,7 @@ import { cite } from "../src/cite.js";
 import plugin, { rules } from "../src/eslint/index.js";
 import type { RuleName } from "../src/eslint/index.js";
 import * as pack from "../src/index.js";
-import { checkLocalOnlyScripts } from "../src/local-only-scripts.js";
+import { checkLocalOnlyGuardCalled, checkLocalOnlyScripts } from "../src/local-only-scripts.js";
 import { checkScreenshotRenderer } from "../src/screenshot-renderer.js";
 import { checkSearchProjection } from "../src/search-projection.js";
 import { checkFaultInjectionCoverage } from "../src/fault-injection-coverage.js";
@@ -294,6 +294,13 @@ const FAILING: Record<string, () => string[] | Promise<string[]>> = {
         migrations: [{ file: "0000.sql", sql: "CREATE TABLE b.notes (id int PRIMARY KEY);" }],
       })
       .findings.map((finding) => finding.message),
+  checkLocalOnlyGuardCalled: () =>
+    checkLocalOnlyGuardCalled({
+      files: new Map([
+        ["scripts/seed.cjs", 'const { assertLocalOnly } = require("@yourfriendaaron/dev-stack");\nseed();'],
+        ["scripts/mint.mjs", 'import { assertLocalOnly } from "@yourfriendaaron/dev-stack";\nassertLocalOnly({ manifest: {}, databases: [] });\nmint();'],
+      ]),
+    }).findings.map((finding) => finding.message),
   checkLocalOnlyScripts: () =>
     checkLocalOnlyScripts({ files: new Map([["scripts/seed.mjs", "await sql`INSERT INTO identities (sub) VALUES (${sub})`;"]]) }).findings.map((finding) => finding.message),
   checkScreenshotRenderer: () =>
