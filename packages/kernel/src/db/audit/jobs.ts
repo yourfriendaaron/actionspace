@@ -429,6 +429,8 @@ export async function runRetention(
       // refuses: a hold committed before this lock is read below, and one that
       // comes later waits for this period to end. Taken before the chain-head
       // lock, the order of a unit that sets a flag and then writes its audit row.
+      // SHARE asks for UPDATE, DELETE or TRUNCATE on the table: the operator
+      // role holds UPDATE and DELETE, and losing both stops every run here.
       await client.query("LOCK TABLE kernel.audit_retention_flags IN SHARE MODE");
       // Lock order: take the chain-head lock (via the insert) before the DROP
       // takes the parent's, the same order every writer uses, so the prune

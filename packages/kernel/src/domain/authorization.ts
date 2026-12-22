@@ -217,7 +217,8 @@ export interface InviteOutcome {
 
 /**
  * Invites an address to one app role. A person the kernel already holds at the
- * address is granted the role at once (`granted`), beside any role they hold;
+ * address is given the role at once (`granted`), in place of any other they
+ * hold on the app;
  * anyone else gets an invite, made or renewed, redeemed at their next sign-in.
  * A person who already holds the role is a `409`; with no invite domain
  * configured the kernel cannot tell a sign-in address, so every invite is a
@@ -303,7 +304,9 @@ export async function dismissAccessRequest(
  * The bookkeeping a role change owes the plane, run in the change's unit: a
  * grant consumes the person's invite to the app and clears their mark on it;
  * a revoke that leaves them no role on the app marks them removed, by whom and
- * when.
+ * when. The unit holds the person's lock (`lockPerson`) from before the change:
+ * two revokes that each still saw the other's role would leave no mark, and an
+ * automatic grant reads that mark to know an administrator removed them.
  */
 export async function settleAccessChange(
   stores: AuthorizationStores,
@@ -753,7 +756,7 @@ export interface RedeemedInvite {
  * invite whose app or role the kernel no longer holds is left in place for an
  * admin to cancel, so a stale invite never refuses a sign-in.
  *
- * - The address is locked `FOR SHARE` first, so a redemption waits behind a
+ * - The address is locked first, so a redemption waits behind a
  *   removal of the person (`removeAllAccess`) and reads after it commits.
  * - An invite grants only when this unit consumed it: one a removal cancelled
  *   grants nothing.
@@ -806,7 +809,7 @@ export interface AppliedAutomaticGrant {
  * declaration naming the domain of the person's address grants its role once
  * per person, at their first sign-in after it exists.
  *
- * - The address is locked `FOR SHARE` first, as `redeemInvites` does, so it
+ * - The address is locked first, as `redeemInvites` does, so it
  *   waits behind a removal of the person (`removeAllAccess`) and reads after
  *   it commits.
  * - The spent mark is written before anything is granted, and a declaration

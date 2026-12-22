@@ -340,7 +340,7 @@ export function createMandateStore(client: SqlClient): MandateStore {
     markDigestPosted: (id, at) =>
       changed(
         `UPDATE kernel.mandate SET digest_posted_at = $2::timestamptz
-          WHERE id = $1 AND (digest_posted_at IS NULL OR digest_posted_at < $2::timestamptz) RETURNING id`,
+          WHERE id = $1 AND state = 'active' AND (digest_posted_at IS NULL OR digest_posted_at < $2::timestamptz) RETURNING id`,
         [id, at.toISOString()],
       ),
   };

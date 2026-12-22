@@ -1,0 +1,8 @@
+{
+  "fixtures": [
+    {
+      "what": "An invite, an invite redemption and an automatic grant now lock the people held at the address FOR UPDATE (AccessStore.lockAddress), where they took FOR SHARE. Two invite_user calls at once for a person the kernel already holds run one after the other; one of them could end in a deadlock and a 5xx. A test that scripts this statement's text matches ORDER BY subject FOR UPDATE.",
+      "grep": "lockAddress|invite_user"
+    }
+  ]
+}

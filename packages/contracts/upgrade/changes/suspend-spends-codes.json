@@ -1,0 +1,8 @@
+{
+  "fixtures": [
+    {
+      "what": "suspend_service_principal, suspend_agent_clients and resume_service_principal now spend every authorization code the client has yet to redeem (RefreshTokenStore.revokeClientFamilies). A code approved before the suspend answers invalid_grant after the resume, where it could still start a session. A test that redeems, after a resume, a code approved before it approves a fresh one instead; an in-memory RefreshTokenStore spends the client's codes in revokeClientFamilies too.",
+      "grep": "suspend_service_principal|suspend_agent_clients|resume_service_principal|revokeClientFamilies"
+    }
+  ]
+}
