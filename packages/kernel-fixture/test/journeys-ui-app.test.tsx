@@ -225,6 +225,18 @@ describe("the wall display", () => {
     await pass(12_000);
     expect(text("display-user-code")).toBe("WXYZ-1234");
   });
+
+  it("lets the invoices go at once when its session ended and no new code can be had", async () => {
+    routes["GET /api/display/session"] = enrolled;
+    routes["GET /v1/invoices"] = () => json(200, { items: [invoice("PO-WALL", 100, "USD")] });
+    await open("/display");
+    expect(text("invoices")).toContain("PO-WALL");
+    routes["GET /api/display/session"] = () => json(200, { state: "not_enrolled" });
+    routes["POST /api/display/enroll"] = () => json(503, {});
+    await pass(12_000);
+    expect(text("invoices")).toBeUndefined();
+    expect(text("display-unavailable")).toContain("cannot show the invoices");
+  });
 });
 
 describe("the page title", () => {

@@ -258,7 +258,6 @@ function Display() {
   const [cadenceMs, setCadenceMs] = useState(5_000);
   const liveFetch = useLiveFetch();
 
-
   // Each answer is a new state, which starts the wait again.
   useEffect(() => {
     if (display.state !== "enrolled" && display.state !== "pending") return undefined;
@@ -291,6 +290,8 @@ function Display() {
         }
         let body = (await response.json()) as DisplayAnswer;
         if (body.state === "not_enrolled") {
+          // The kernel answered that this screen has no session, so what it shows goes before a new code is had.
+          setDisplay({ state: "loading" });
           // The GET is read-only: starting an enrollment is this POST's act.
           response = await liveFetch("/api/display/enroll", { method: "POST", headers: { accept: "application/json" }, signal });
           body = response.ok ? ((await response.json()) as DisplayAnswer) : { state: "unavailable" };
