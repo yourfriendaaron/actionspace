@@ -86,6 +86,17 @@ describe("the interactions table (MCP-35)", () => {
       .rejects.toMatchObject({ status: 409 });
   });
 
+  it("stores a question and an answer whose text holds a NUL or half a surrogate pair", async (ctx) => {
+    needsRoles(ctx);
+    const issued = await issue("usr_nul", "cnv_nul");
+    const spec = { ...issued.spec, note: "a\u0000b" } as unknown as typeof issued.spec;
+    const id = `isf_${randomBytes(16).toString("hex")}`;
+    await inUnit((unit) => store.insert(unit, { ...issued, id, spec }));
+    expect(await inUnit((unit) => store.answer(unit, { id, subject: "usr_nul", now: later(1), answer: { text: "\ud83d" } as never }))).toBe(true);
+    const [row] = (await db.raw(`SELECT spec->>'note' AS note, answer FROM ${TABLE} WHERE id = $1`, [id])).rows;
+    expect(row).toEqual({ note: "a\ufffdb", answer: { text: "\ufffd" } });
+  });
+
   it("refuses another subject's, a superseded and an expired interaction", async (ctx) => {
     needsRoles(ctx);
     const first = await issue("usr_alice", "cnv_2");

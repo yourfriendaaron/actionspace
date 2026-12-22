@@ -30,6 +30,7 @@ import { asDate } from "./columns.js";
 import { assertIdentifier, assertTableName } from "./identifier.js";
 import { pruneBatchSql, pruneInBatches } from "./prune.js";
 import type { PruneBatchOptions } from "./prune.js";
+import { storedJson } from "./stored-json.js";
 import type { Queryable } from "./types.js";
 import { clockOf, RUNTIME_PG_TABLES } from "./types.js";
 
@@ -110,7 +111,7 @@ export function effectIntentGrants(roles: EffectIntentRoles, table: string = RUN
   ];
 }
 
-const json = (value: unknown): string | null => (value === undefined ? null : JSON.stringify(value));
+const json = (value: unknown): string | null => storedJson(value) ?? null;
 const present = (value: unknown): boolean => value !== null && value !== undefined;
 
 function intentOf(row: Record<string, unknown>): EffectIntent {

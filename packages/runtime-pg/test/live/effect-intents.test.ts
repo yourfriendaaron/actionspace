@@ -93,6 +93,22 @@ describe("CAP-35, recording and reading an outcome", () => {
     expect(await intents.read(MAIL)).toEqual({ outcome: "sent", result: { message_id: "msg-canary" }, payload: MAIL.payload, actor: ACTOR });
   });
 
+  // Catches: a provider answer jsonb refuses, which leaves a sent effect with no outcome and its next run sending again.
+  it("records a sent effect whose payload or result holds a NUL or half a surrogate pair", async () => {
+    const db = createLocalDb();
+    const { intents } = intentsOn(db.runtime.client);
+    const effect = { ...MAIL, payload: { note: "a\u0000b" } };
+    await intents.stage({ effect, actor: ACTOR });
+    await intents.record({ effect, outcome: "sent", result: { message_id: "msg-canary", "k\ud83d": "c:\\u0000 \ud83d\ude00 \ude00" } });
+    expect(await intents.read(effect)).toEqual({
+      outcome: "sent",
+      // A written-out backslash-u0000 and a whole pair stay as they came.
+      result: { message_id: "msg-canary", "k\ufffd": "c:\\u0000 \ud83d\ude00 \ufffd" },
+      payload: { note: "a\ufffdb" },
+      actor: ACTOR,
+    });
+  });
+
   it("records a held effect's send over held, and a refusal with failed", async () => {
     const db = createLocalDb();
     const { intents } = intentsOn(db.runtime.client);
@@ -129,6 +145,8 @@ describe("CONN-19, a kept intent", () => {
     expect(await claim()).toEqual([]);
     expect(await intents.read(MAIL)).toMatchObject({ outcome: "sent", result: { message_id: "msg-canary" } });
   });
+
+  // Catches: one person's bulk action filling every run while another person's one unknown effect waits out its window.
 });
 
 describe("DATA-20, pruneEffectIntents", () => {
