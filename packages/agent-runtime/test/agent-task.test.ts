@@ -127,6 +127,7 @@ describe("an agent task on the time-skipping server", () => {
     const model = async (request: unknown) => {
       read.push((request as { history: { kind: string }[] }).history.filter((entry) => entry.kind === "trigger").length);
       if (read.length === during) await signal();
+      if (read.length > outputs.length) throw new Error("The model is down.");
       return { output: outputs[read.length - 1] };
     };
     const app = appFixture({ model: Object.assign(model, { calls: [] }) as never });
@@ -154,6 +155,21 @@ describe("an agent task on the time-skipping server", () => {
     const { end, read, posted } = await triggeredMidRound([note("first look"), { finish: "Grant watched." }], 2, 2);
     expect(read).toEqual([1, 1]);
     expect(end).toMatchObject({ kind: "handed_off", reason: "round_limit" });
+    expect(posted).toEqual([expect.objectContaining({ handoff: expect.objectContaining({ why_stopped: expect.stringContaining(`${APP}.grant g-1`) }) })]);
+  }, 60_000);
+
+  // Catches: the agent's own words on the closing round, written before the news, posted with no word of it.
+  it("names a trigger the agent's own handoff on the closing round never saw, ahead of words long enough to be cut", async () => {
+    const own = { ask: "a", collected: "c", found: "f", why_stopped: "w".repeat(3000), recommended_step: "r" };
+    const { posted } = await triggeredMidRound([note("first look"), { handoff: own }], 2, 2);
+    expect(posted).toEqual([expect.objectContaining({ handoff: expect.objectContaining({ why_stopped: expect.stringContaining(`${APP}.grant g-1`) }) })]);
+  }, 60_000);
+
+  // Catches: news taken into a round whose model never answered, lost since it no longer waits.
+  it("names a trigger it took another round for when that round's model never answers", async () => {
+    const { end, read, posted } = await triggeredMidRound([{ finish: "Grant watched." }], 1, 10);
+    expect(read.slice(0, 2)).toEqual([1, 2]);
+    expect(end).toMatchObject({ kind: "handed_off", reason: "model_unavailable" });
     expect(posted).toEqual([expect.objectContaining({ handoff: expect.objectContaining({ why_stopped: expect.stringContaining(`${APP}.grant g-1`) }) })]);
   }, 60_000);
 
@@ -276,6 +292,24 @@ describe("an agent task on the time-skipping server", () => {
       await env.client.workflow.getHandle(task_id).signal(signal, { by_sub: REQUESTER_SUB });
     });
     expect(end).toMatchObject({ kind, by_sub: REQUESTER_SUB });
+  }, 60_000);
+
+  // Catches: news waiting when a person takes over, which they are told nothing of and no later drain sends again.
+  it("names the news it had not read in the handoff to a person who takes over", async () => {
+    const app = appFixture({ rounds: [{ output: { finish: "Grant watched." } }] });
+    let failed: () => void = () => undefined;
+    const failing = new Promise<void>((resolve) => (failed = resolve));
+    app.authority.ledger.reserve = async () => {
+      failed();
+      throw new KernelUnreachable("model_spend");
+    };
+    const end = await endWithin(app, { wall_clock_seconds: 30 * DAY }, "1 hour", async (task_id) => {
+      await failing;
+      const handle = env.client.workflow.getHandle(task_id);
+      await handle.signal(AGENT_RUNTIME_NAMES.signal_trigger, trigger("v2"));
+      await handle.signal(AGENT_RUNTIME_NAMES.signal_take_over, { by_sub: REQUESTER_SUB });
+    });
+    expect(end).toMatchObject({ kind: "taken_over", handoff: { why_stopped: expect.stringContaining(`${APP}.grant g-1`) } });
   }, 60_000);
 
   it("runs an act once when its activity is retried after the capability committed", async () => {

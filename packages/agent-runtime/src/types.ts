@@ -291,8 +291,8 @@ export type TaskEnd =
   | { readonly kind: "taken_over"; readonly by_sub: string; readonly handoff: HandoffRecord }
   /** A handoff the workflow wrote: fixed text, the plan and ids. */
   | { readonly kind: "handed_off"; readonly reason: HandoffReason; readonly handoff: HandoffRecord }
-  /** After the patch, the agent's own handoff: its text is the transcript row it names. */
-  | { readonly kind: "handed_off"; readonly reason: "agent_asked"; readonly transcript_id: string };
+  /** After the patch, the agent's own handoff: its text is the transcript row it names, and `unread` the triggers that text never saw. */
+  | { readonly kind: "handed_off"; readonly reason: "agent_asked"; readonly transcript_id: string; readonly unread?: readonly TriggerRef[] };
 
 export type HandoffReason =
   | "round_limit"

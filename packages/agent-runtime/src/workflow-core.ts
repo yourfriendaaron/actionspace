@@ -234,20 +234,29 @@ export function makeAgentTask(extensions: AgentTaskExtensions = {}, options: Age
       if (stop !== undefined) return { kind: "stopped", by_sub: stop.by_sub };
       return undefined;
     };
-    const end = async (result: TaskEnd): Promise<TaskEnd> => {
+    /** Triggers taken into the history that no answered round has read yet. */
+    const unanswered: TriggerRef[] = [];
+    /** `result` with the triggers the task never read: they go to the person with the rest, since no later drain sends them again. */
+    const naming = (result: TaskEnd): TaskEnd => {
+      if (result.kind !== "handed_off" && result.kind !== "taken_over") return result;
+      const unread = [...unanswered, ...pending];
+      if (unread.length === 0 || !patched(LATE_TRIGGER_PATCH)) return result;
+      return "handoff" in result ? { ...result, handoff: withUnreadTriggers(result.handoff, unread) } : { ...result, unread };
+    };
+    const end = async (ended: TaskEnd): Promise<TaskEnd> => {
+      const result = naming(ended);
       // Workers whose end has not come back are terminated with this task; its end releases them (`IDN-14e`, `CAP-32`).
       const open_worker_task_ids = startedWorkers.filter((worker) => worker.entry.end === undefined).map((worker) => worker.task_id);
       await acts.endTask({ spec, end: result, started_at_ms: startedAt, rounds: round, ...(open_worker_task_ids.length === 0 ? {} : { open_worker_task_ids }) });
       return result;
     };
-    const handOff = (reason: HandoffReason, own?: HandoffRecord): Promise<TaskEnd> => {
-      const handoff = own ?? boundReply(spec, reason, history);
-      // A trigger the task never read goes to the person with the rest: no later drain sends it again.
-      const names = pending.length > 0 && patched(LATE_TRIGGER_PATCH);
-      return end({ kind: "handed_off", reason, handoff: names ? withUnreadTriggers(handoff, pending) : handoff });
-    };
+    const handOff = (reason: HandoffReason, own?: HandoffRecord): Promise<TaskEnd> =>
+      end({ kind: "handed_off", reason, handoff: own ?? boundReply(spec, reason, history) });
     const takeTriggers = (): void => {
-      for (const trigger of pending.splice(0)) history.push({ kind: "trigger", trigger });
+      for (const trigger of pending.splice(0)) {
+        history.push({ kind: "trigger", trigger });
+        unanswered.push(trigger);
+      }
     };
 
     // The task starts on its trigger: `signalWithStart` delivers it before the first step.
@@ -257,6 +266,8 @@ export function makeAgentTask(extensions: AgentTaskExtensions = {}, options: Age
     const first = pending[0];
     await acts.beginTask({ spec, trigger_id: first?.trigger_id ?? "none" });
     takeTriggers();
+    // What the task starts on is its ask, not news.
+    unanswered.length = 0;
     // `ARCH-21c`: from here the task's turns and tool results are transcript rows, and its history holds their ids.
     const records = (options.recordsTranscript ?? (() => patched(TRANSCRIPT_STORE_PATCH)))();
     // Read once, as the transcript's is: a task recorded before the patch retries a round without a bound for its whole life.
@@ -351,6 +362,7 @@ export function makeAgentTask(extensions: AgentTaskExtensions = {}, options: Age
       // The record the task was started for is gone: it hands off before any model call, naming ids only.
       if (outcome.kind === "subject_erased") return handOff("subject_erased", subjectHandoff(spec, outcome.subject, history));
 
+      unanswered.length = 0;
       // A slice-1 turn is kept whole; a recorded one by its row's id, its calls' tools and operation ids, and its wait.
       const turn: HarnessTurn | undefined = outcome.kind === "turn" ? outcome.turn : undefined;
       const turnId = outcome.kind === "recorded_turn" ? outcome.transcript_id : undefined;
@@ -377,7 +389,7 @@ export function makeAgentTask(extensions: AgentTaskExtensions = {}, options: Age
           listSets.clear();
           continue;
         }
-        // No round is left: a person gets the trigger. The agent's own handoff already goes to one, in its own words.
+        // No round is left: a person gets the trigger, with the agent's own handoff when that was its last word.
         if (turnKind === "finish") return handOff(round >= spec.limits.max_rounds ? "round_limit" : "wall_clock_limit");
       }
       switch (turnKind) {
