@@ -510,7 +510,9 @@ Carbon lacks follows the same split (`DSN-01`).
   switch, size `sm` and low-contrast, at its header's right; the chart is 16rem
   high (12rem at `size="sm"`) and draws one hue with no legend unless a
   dimension cuts the series. `kinds` offers several readings by name (bars,
-  line, area, stacked bars) before the table; `dimension.tone` draws a status
+  line, area, stacked bars) before the table, and a changed `kind` is drawn
+  unless the reader is on the table; a label two dimension values share is
+  numbered from the second on, since the chart groups by it; `dimension.tone` draws a status
   dimension in Carbon's support colours (`TONE_COLOR`) instead of the
   categorical palette; `format` prints the axis and the table as the page
   prints its numbers (`Intl.NumberFormat` options, a compact currency). A

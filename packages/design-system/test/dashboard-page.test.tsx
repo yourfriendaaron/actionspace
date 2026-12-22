@@ -4,16 +4,20 @@
  * reader's page shows the panels `describe_dashboard` answered, each with its
  * metric's numbers. The pixel baselines hold the top of each page; this holds
  * the panels below it. happy-dom has no SVG geometry, so the drawn chart is a
- * stub here: the chart itself is the visual tier's.
+ * stub here: the chart itself is the visual tier's. A `MetricChart` alone, under
+ * the same stub, holds which kind it shows once mounted.
  */
 
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import type { MetricResult } from "@yourfriendaaron/capability";
 import type { Window } from "happy-dom";
 import { act, createElement, type FunctionComponent } from "react";
 import { focusManager, QueryClient, QueryObserver } from "@tanstack/react-query";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { MetricChart, type MetricChartKind } from "../src/metric-chart.js";
+import { ZoneProvider } from "../src/zone.js";
 import { waitForRender } from "./support/wait-for-render.js";
 import { answerOf, createMetricsPageClient, heldOutcome } from "../../capability/src/examples/metrics/page.js";
 
@@ -21,7 +25,7 @@ import { answerOf, createMetricsPageClient, heldOutcome } from "../../capability
 
 vi.mock("@carbon/charts-react", async (original) => {
   const drawn = () => null;
-  return { ...(await original<Record<string, unknown>>()), LineChart: drawn, SimpleBarChart: drawn, GroupedBarChart: drawn };
+  return { ...(await original<Record<string, unknown>>()), LineChart: drawn, AreaChart: drawn, SimpleBarChart: drawn, GroupedBarChart: drawn };
 });
 
 type Args = Record<string, unknown>;
@@ -283,5 +287,73 @@ describe("a first read the query cache cancels", () => {
     } finally {
       off();
     }
+  });
+});
+
+describe("a mounted MetricChart", () => {
+  const RESULT: MetricResult = {
+    label: "Open tickets",
+    unit: "tickets",
+    better: "down",
+    definition: { text: "Tickets not yet closed.", owner: "Support", version: 1 },
+    as_of: "2026-05-08T18:54:00.000Z",
+    visibility: "asker",
+    value: 3,
+    previous: 2,
+    series: [{ bucket: "2026-04-01", value: 3 }],
+  };
+
+  beforeEach(() => {
+    host = doc.createElement("div");
+    doc.body.append(host);
+    root = createRoot(host as unknown as Parameters<typeof createRoot>[0]);
+  });
+
+  const draw = (kind: MetricChartKind, kinds: readonly MetricChartKind[] = ["bar", "line", "area"]): void =>
+    act(() =>
+      root!.render(
+        <ZoneProvider timeZone="UTC">
+          <MetricChart
+            result={RESULT}
+            kind={kind}
+            kinds={kinds}
+            grain="quarter"
+            empty={{ of: "tickets", firstStep: "An open ticket counts here." }}
+          />
+        </ZoneProvider>,
+      ),
+    );
+  const pick = (name: string): void =>
+    act(() => [...host!.querySelectorAll('[role="tab"]')].find((tab) => tab.textContent === name)!.click());
+  /** What is drawn, and the switch's selected name: the two always agree. */
+  const shown = (): (string | null | undefined)[] => [
+    host!.querySelector('[data-cf="metric-chart"]')!.getAttribute("data-kind") ??
+      host!.querySelector('[data-cf="metric-chart"]')!.getAttribute("data-view"),
+    host!.querySelector('[role="tab"][aria-selected="true"]')?.textContent,
+  ];
+
+  it("follows its caller's kind after it mounts, over a chart the reader picked under the last one", () => {
+    draw("bar");
+    draw("line");
+    expect(shown()).toEqual(["line", "Line"]);
+    pick("Area");
+    draw("line");
+    expect(shown()).toEqual(["area", "Area"]);
+    draw("bar");
+    expect(shown()).toEqual(["bar", "Bars"]);
+  });
+
+  it("keeps the table the reader picked when the kind changes", () => {
+    draw("bar");
+    pick("Table");
+    draw("line");
+    expect(shown()).toEqual(["table", "Table"]);
+  });
+
+  it("goes back to the caller's kind once the one the reader picked is no longer offered", () => {
+    draw("bar");
+    pick("Area");
+    draw("bar", ["bar", "line"]);
+    expect(shown()).toEqual(["bar", "Bars"]);
   });
 });
