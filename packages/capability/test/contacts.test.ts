@@ -117,6 +117,25 @@ describe("the recipient is a recorded contact id (CNT-03)", () => {
   });
 });
 
+describe("a kind's parameters are read by its own schema (CNT-02)", () => {
+  const kind = <P extends z.ZodObject>(name: string, parameters: P): ContactKind =>
+    defineContactKind({ ...longNote, name, parameters, renderers: { en: () => ({ text: "Your repair is booked." }) } });
+  const counted = kind("repairs.counted", z.strictObject({ ref: z.string().max(40), count: z.number().int().default(1) }));
+  const plain = kind("repairs.plain", z.strictObject({ ref: z.string().max(40) }));
+
+  for (const [first, second] of [[counted, plain], [plain, counted]] as const) {
+    it(`whichever is declared first: ${first.name}, then ${second.name}`, async () => {
+      const world = contactsWorld({ kinds: [first, second] });
+      const contact_id = await world.tenant();
+      await world.stage(contact_id, { kind: plain.name, parameters: { ref: "r1" } });
+      await world.stage(contact_id, { kind: counted.name, parameters: { ref: "r1" } });
+      expect([...world.memory.state.messages.values()].map((row) => row.parameters)).toEqual([{ ref: "r1" }, { ref: "r1", count: 1 }]);
+      const refused = (await world.attempt(world.caps.stageContactMessage, { contact_id, kind: plain.name, channel: "sms", parameters: { ref: "r1", count: 2 } })) as DomainError;
+      expect(refused.status).toBe(422);
+    });
+  }
+});
+
 describe("a recorded address (CNT-01)", () => {
   it("refuses an address carrying a bidi override or a control character as invalid input, and records nothing", async () => {
     const world = contactsWorld();

@@ -1032,6 +1032,24 @@ const RecordConsentOutput = z.object({
   recorded_by: z.string(),
 });
 
+/**
+ * Parameters some declared kind takes, handed on as they were sent: a union
+ * would answer the first match's own reading of them, its defaults filled
+ * in, which the named kind may refuse. The handler reads them with the named
+ * kind's schema (`CNT-02`).
+ */
+function parametersOfAnyKind(schemas: readonly z.ZodType[]): z.ZodType {
+  const union = z.union(schemas as unknown as readonly [z.ZodType, z.ZodType, ...z.ZodType[]]);
+  const read = union._zod.run;
+  union._zod.run = (payload, ctx) => {
+    const sent = payload.value;
+    const asSent = (done: typeof payload): typeof payload => (done.issues.length === 0 ? Object.assign(done, { value: sent }) : done);
+    const done = read(payload, ctx);
+    return done instanceof Promise ? done.then(asSent) : asSent(done);
+  };
+  return union;
+}
+
 /** The staging input: `parameters` is the declared kinds' own parameter schemas, each bounded as `define()` requires (`SEC-23`). */
 function stageInput(parameters: z.ZodType) {
   return z.strictObject({
@@ -1128,8 +1146,7 @@ export function defineContacts(options: DefineContactsOptions): ContactsCapabili
     .reduce<DataClass>((highest, cls) => (cls !== undefined && atLeast(cls, highest) ? cls : highest), "internal");
   const visibility = { resource: CONTACT_RESOURCE_TYPE, relation: options.relations, list: true as const };
   const kindSchemas = declaredKinds.map((kind) => kind.parameters);
-  const parametersSchema: z.ZodType =
-    kindSchemas.length === 1 ? kindSchemas[0]! : z.union(kindSchemas as unknown as readonly [z.ZodType, z.ZodType, ...z.ZodType[]]);
+  const parametersSchema = kindSchemas.length === 1 ? kindSchemas[0]! : parametersOfAnyKind(kindSchemas);
   const unit = (ctx: InvocationContext): UnitHandle => ({ handle: ctx.db });
   const visible = (ctx: InvocationContext): VisibilityPredicate | undefined => ctx.visible(CONTACT_RESOURCE_TYPE);
   const stale = (): Conflict => new Conflict("stale_version", "The contact changed since you read it; read it again.");
@@ -1307,7 +1324,7 @@ export function defineContacts(options: DefineContactsOptions): ContactsCapabili
           );
         }
         const ceiling = kind.data_class_ceiling[input.channel]!;
-        if (!atLeast(ceiling, stagingClass(kind, input.parameters))) {
+        if (!atLeast(ceiling, stagingClass(kind, parsed.data))) {
           throw new DomainError({ code: code("above_class"), status: 422, detail: `A parameter is above the ${ceiling} class ${input.channel} carries.` });
         }
         if (!contact.channels.includes(input.channel)) {
