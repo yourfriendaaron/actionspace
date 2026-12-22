@@ -68,7 +68,19 @@ function valueSetter(field: TextField): ((value: string) => void) | undefined {
 /** Whether the browser gives the field a person's keystrokes: not disabled, by itself or its fieldset, nor read-only. */
 function takesKeystrokes(field: TextField): boolean {
   if (field.getAttribute("disabled") !== null || field.getAttribute("readonly") !== null) return false;
-  return field.closest("fieldset[disabled]") === null || field.closest("legend") !== null;
+  // A disabled fieldset disables all it holds but what is in its first legend (HTML, "fieldset").
+  interface Holder {
+    readonly localName: string;
+    readonly parentElement: Holder | null;
+    readonly children: Iterable<Holder>;
+    getAttribute(name: string): string | null;
+  }
+  let inside = field as unknown as Holder;
+  for (let holder = inside.parentElement; holder !== null; inside = holder, holder = holder.parentElement) {
+    if (holder.localName !== "fieldset" || holder.getAttribute("disabled") === null) continue;
+    if ([...holder.children].find((child) => child.localName === "legend") !== inside) return false;
+  }
+  return true;
 }
 
 /**

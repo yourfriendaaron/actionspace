@@ -264,10 +264,17 @@ describe("typeInto", () => {
     // eslint-disable-next-line actionspace/no-unsanitized-html -- the markup is a literal in this file, never ingested input
     container.innerHTML =
       `<input disabled><input readonly>` +
-      `<fieldset disabled><legend><input value="open"></legend><textarea></textarea></fieldset>`;
-    const [disabled, readOnly, inLegend] = [...container.querySelectorAll("input")] as unknown as [TextField, TextField, TextField];
+      `<fieldset disabled><legend><input value="open"></legend><textarea></textarea>` +
+      `<legend><input></legend><fieldset><legend><input></legend></fieldset></fieldset>`;
+    const [disabled, readOnly, inLegend, inSecondLegend, inNestedLegend] = [...container.querySelectorAll("input")] as unknown as [
+      TextField,
+      TextField,
+      TextField,
+      TextField,
+      TextField,
+    ];
     const inFieldset = container.querySelector("textarea") as unknown as TextField;
-    for (const field of [disabled, readOnly, inFieldset]) {
+    for (const field of [disabled, readOnly, inFieldset, inSecondLegend, inNestedLegend]) {
       await expect(typeInto(field, "x")).rejects.toThrow("takes no keystroke");
       expect(field.value).toBe("");
     }
