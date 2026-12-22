@@ -510,6 +510,40 @@ describe("a derived record's text is ingested external text (SEC-08, DATA-25)", 
     expect(asked).toEqual([["crm.note"], [], ["crm.note"]]);
   });
 
+  it("narrows an admitted agent's cards to its envelope's data classes, not only to the search's own (IDN-14)", async () => {
+    const { registry, note, ports } = setup();
+    if (note.search === undefined) throw new Error("declared");
+    let asked: string[] = [];
+    const deal = searchResourceType<Note>({
+      resource_type: "crm.deal",
+      read_scope: "crm:read",
+      data_class: "confidential",
+      row_id: (row) => row.id,
+      updated_at: () => NOW,
+      card: (row) => ({ title: row.id, card_text: row.text }),
+      deep_link: (row) => `/deals/${row.id}`,
+    });
+    const search = defineSearch({
+      resource_types: [note.search, deal],
+      search: {
+        legs: [{ name: "keyword", reasons: ["keyword"], rank: () => undefined }],
+        search: async (_tx, input, caller) => {
+          asked = caller.readable.map((type) => type.resource_type);
+          return { items: [], page: input.page ?? 1, page_size: input.page_size ?? 10, more: false };
+        },
+      },
+      registry,
+    });
+    const envelope = ports.agent_authority?.envelope as ReturnType<typeof memoryEnvelope>;
+    envelope.state = {
+      ...envelope.state,
+      capabilities: [...envelope.state.capabilities, "crm.search_records"],
+      read_set: { resource_types: ["search.search_entry", "crm.note", "crm.deal"], data_classes: ["confidential"] },
+    };
+    await createInvoker(ports, { registry })(search, { text: "money" }, agentContext(), actMeta(undefined, "s1"));
+    expect(asked).toEqual(["crm.deal"]);
+  });
+
   it("refuses a search listing a derived type under any other tag, whichever is registered first", () => {
     const plain = (registry: Registry, tag: string | undefined) => ({
       resource_types: [

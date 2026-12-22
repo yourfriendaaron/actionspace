@@ -924,8 +924,11 @@ describe("mcp over HTTP with sessions: a session id is never authentication (MCP
     expect((await e.send(undefined, { method: "DELETE", token })).res.status).toBe(400);
 
     const idle = await e.session(token);
-    at += 59_000;
-    expect((await e.call({ session: idle, token })).res.status).toBe(200);
+    // Idle runs from the last call, not from the opening.
+    for (const _ of [1, 2]) {
+      at += 59_000;
+      expect((await e.call({ session: idle, token })).res.status).toBe(200);
+    }
     at += 60_000;
     expect((await e.call({ session: idle, token })).res.status).toBe(404);
 
