@@ -6,7 +6,7 @@
  * issued or received to no log line or response body, and the verifier to no
  * URL.
  */
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { Hono } from "hono";
 import { describe, expect, it } from "vitest";
 import { problemDetails, statusFor, InvalidToken } from "../src/index.js";
@@ -1828,5 +1828,79 @@ describe("the fake kernel's verifier", () => {
     expect(contexts[0]?.claims).toBe("degraded");
     expect(contexts[0]?.principal.sub).toBe("usr_fake");
     await expect(w.fake.verifier.verify("not-issued", "fresh")).rejects.toBeInstanceOf(InvalidToken);
+  });
+});
+
+describe("the fake kernel refuses what the kernel refuses", () => {
+  const REDIRECT = `${ORIGIN}/auth/callback`;
+  const VERIFIER = "v".repeat(43);
+
+  /** A code for `VERIFIER`, and its exchange with the fields or content type a test changes. */
+  function granted() {
+    let clock = Date.parse("2026-11-06T09:00:00Z");
+    const fake = fakeKernelOAuth({ now: () => clock });
+    const authorize = new URL(`${fake.dialUrl}/authorize`);
+    authorize.search = new URLSearchParams({
+      response_type: "code",
+      client_id: fake.clientId,
+      code_challenge_method: "S256",
+      code_challenge: createHash("sha256").update(VERIFIER, "utf8").digest("base64url"),
+      resource: fake.resource,
+      redirect_uri: REDIRECT,
+      state: "state-of-the-test",
+    }).toString();
+    const code = new URL(fake.approve(authorize.toString())).searchParams.get("code") ?? "";
+    const post = async (path: string, fields: Record<string, string>, contentType = "application/x-www-form-urlencoded") => {
+      const body = new URLSearchParams({ client_id: fake.clientId, client_secret: fake.clientSecret, resource: fake.resource, ...fields }).toString();
+      const answer = await fake.fetch(`${fake.dialUrl}${path}`, { method: "POST", headers: { "content-type": contentType }, body });
+      const text = await answer.text();
+      return { status: answer.status, body: (text === "" ? {} : JSON.parse(text)) as { error?: string; refresh_token?: string } };
+    };
+    const exchange = (fields: Record<string, string> = {}, contentType?: string) =>
+      post("/token", { grant_type: "authorization_code", code, redirect_uri: REDIRECT, code_verifier: VERIFIER, ...fields }, contentType);
+    return {
+      fake,
+      post,
+      exchange,
+      refresh: (token: string | undefined) => post("/token", { grant_type: "refresh_token", refresh_token: token ?? "" }),
+      advance: (ms: number) => {
+        clock += ms;
+      },
+    };
+  }
+
+  it("reads no field of a body sent under another content type", async () => {
+    const { fake, post, exchange } = granted();
+    expect(await exchange({}, "text/plain")).toMatchObject({ status: 401, body: { error: "invalid_client" } });
+    const { body } = await exchange({}, "application/x-www-form-urlencoded; charset=UTF-8");
+    expect(body.refresh_token).toBeDefined();
+    expect((await post("/revoke", { token: body.refresh_token ?? "" }, "text/plain")).status).toBe(401);
+    expect(fake.revokedFamilies()).toBe(0);
+  });
+
+  it.each([
+    [5 * 60 * 1000 - 1, 200],
+    [5 * 60 * 1000, 400],
+  ])("answers a code %d ms old %d (JWT-05)", async (age, status) => {
+    const { exchange, advance } = granted();
+    advance(age);
+    expect((await exchange()).status).toBe(status);
+  });
+
+  it("ends the family of a code redeemed twice (JWT-16)", async () => {
+    const { fake, exchange, refresh } = granted();
+    const { body } = await exchange();
+    expect(await exchange()).toMatchObject({ status: 400, body: { error: "invalid_grant" } });
+    expect(await refresh(body.refresh_token)).toMatchObject({ status: 400, body: { error: "invalid_grant" } });
+    expect(fake.revokedFamilies()).toBe(1);
+  });
+
+  it.each([
+    ["verifier", { code_verifier: "w".repeat(43) }],
+    ["redirect URI", { redirect_uri: "https://elsewhere.test/auth/callback" }],
+  ])("spends a code presented with another %s (JWT-16)", async (_name, fields) => {
+    const { exchange } = granted();
+    expect((await exchange(fields)).status).toBe(400);
+    expect(await exchange()).toMatchObject({ status: 400, body: { error: "invalid_grant" } });
   });
 });
