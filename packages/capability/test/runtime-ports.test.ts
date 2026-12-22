@@ -5,7 +5,7 @@
  */
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
-import { BASE_CATALOG, Registry, askChoice, createInvoker, createMemoryInteractionStore, defineNotificationKind, issueInteraction } from "../src/index.js";
+import { Registry, createInvoker, createMemoryInteractionStore, defineNotificationKind } from "../src/index.js";
 import {
   createMemoryAuditOutbox,
   createMemoryBudgetLedger,
@@ -21,6 +21,7 @@ import { runtimePortContract } from "./runtime-port-contract.js";
 
 runtimePortContract("in memory", (clock) => {
   const audit = createMemoryAuditOutbox({ now: clock });
+  const effects = createMemoryEffects();
   return {
     limiter: createMemoryRateLimiter({ now: clock }),
     budget: createMemoryBudgetLedger({ now: clock }),
@@ -28,6 +29,8 @@ runtimePortContract("in memory", (clock) => {
     handles: createMemoryDomainHandles(),
     outbox: audit.outbox,
     drain: audit.drain,
+    effects: { stage: effects.stage, record: effects.record, read: effects.read! },
+    interactions: createMemoryInteractionStore(),
   };
 });
 
@@ -46,61 +49,21 @@ it("claims unsettled effects in turns by the actor each was staged for, oldest f
   expect(await claim()).toEqual(["a2", "a3"]);
 });
 
-describe("the in-memory stores keep text as PostgreSQL's jsonb does", () => {
-  // U+0000 and a lone surrogate are what jsonb refuses; a real pair stays.
+it("keeps a notification's parameters as jsonb does: U+0000 and half a surrogate pair replaced", () => {
   const given = { "ke\u0000y": ["a\u0000b", { half: "\ud83d", pair: "\ud83d\ude00" }] };
-  const kept = { "ke\ufffdy": ["a\ufffdb", { half: "\ufffd", pair: "\ud83d\ude00" }] };
-
-  it("in a stored response", async () => {
-    const store = createMemoryIdempotencyStore();
-    const args = { capability: "crm.add", principalSub: "usr_a", key: "k" };
-    const claimed = await store.claim({ ...args, intent_hash: "h" });
-    if (claimed.status !== "claimed") throw new Error("not claimed");
-    await store.complete({ ...args, claim_token: claimed.claim_token, output: given });
-    expect(await store.claim({ ...args, intent_hash: "h" })).toMatchObject({ status: "completed", output: kept });
+  const store = createMemoryNotificationDrainStore();
+  const kind = defineNotificationKind({
+    name: "crm.note_added",
+    channel: "email",
+    data_class: "internal",
+    required: false,
+    ttl_seconds: 3600,
+    parameters: z.looseObject({}),
+    link_path: (id) => `/notes/${id}`,
+    render: () => ({ subject: "A note", text: "A note was added." }),
   });
-
-  it("in an effect's payload, result and refusal", async () => {
-    const effects = createMemoryEffects();
-    const sent = { provider: "crm", target: "t", idempotency_key: "k1", payload: given };
-    const failed = { provider: "crm", target: "t", idempotency_key: "k2" };
-    await effects.stage({ effect: sent });
-    await effects.record({ effect: sent, outcome: "sent", result: given });
-    await effects.stage({ effect: failed });
-    await effects.record({ effect: failed, outcome: "failed", refusal: { code: "vendor_refused", detail: "no\u0000" } });
-    expect(await effects.read!(sent)).toMatchObject({ payload: kept, result: kept });
-    expect(await effects.read!(failed)).toMatchObject({ refusal: { detail: "no\ufffd" } });
-  });
-
-  it("in an interaction's spec and answer", async () => {
-    const store = createMemoryInteractionStore();
-    const unit = { handle: {} };
-    const at = new Date("2026-11-03T12:00:00.000Z");
-    const record = await issueInteraction({
-      store, unit, subject: "usr_a", context_id: "cnv_1", catalog: BASE_CATALOG, interaction: askChoice,
-      input: { question: "Which message?", options: ["msg_1", "msg_2"], multiple: false },
-      records: new Map([["msg_1", "Q3 \ud83d"], ["msg_2", "Payroll"]]), now: at,
-    });
-    expect(JSON.stringify((await store.get(unit, record.id))?.spec)).toContain("Q3 \ufffd");
-    await store.answer(unit, { id: record.id, subject: "usr_a", now: at, answer: given as never });
-    expect((await store.get(unit, record.id))?.answer).toEqual(kept);
-  });
-
-  it("in a notification's parameters", () => {
-    const store = createMemoryNotificationDrainStore();
-    const kind = defineNotificationKind({
-      name: "crm.note_added",
-      channel: "email",
-      data_class: "internal",
-      required: false,
-      ttl_seconds: 3600,
-      parameters: z.looseObject({}),
-      link_path: (id) => `/notes/${id}`,
-      render: () => ({ subject: "A note", text: "A note was added." }),
-    });
-    const id = store.stage({ kind, recipient_sub: "usr_a", record_id: "n_1", parameters: given, idempotency_key: "n_1", staged_at: new Date("2026-11-22T10:00:00Z") });
-    expect(store.row(id).parameters).toEqual(kept);
-  });
+  const id = store.stage({ kind, recipient_sub: "usr_a", record_id: "n_1", parameters: given, idempotency_key: "n_1", staged_at: new Date("2026-11-22T10:00:00Z") });
+  expect(store.row(id).parameters).toEqual({ "ke\ufffdy": ["a\ufffdb", { half: "\ufffd", pair: "\ud83d\ude00" }] });
 });
 
 describe("memoryRuntimePorts wires a complete ports bag", () => {
