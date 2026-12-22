@@ -128,6 +128,8 @@ it("every app passes the pack's repository checks", async () => {
     lintConfig: (file) => eslint.calculateConfigForFile(file) as Promise<{ rules?: Record<string, unknown> }>,
     // A check a `goes_red` entry lists reports warnings, not failures, until the installed contracts reach its `error` (`WF-19a`).
     warnFirst: readWarnFirst(ROOT),
+    // The base each app's snapshot is compared with, as the snapshot test reads it (`CAP-14`).
+    snapshotBase: process.env["SNAPSHOT_BASE"],
     // Once an app's callers hold narrower scope sets than all of its scopes, its
     // options module exports them as `toolNameScopeSets`, so no `mcp`
     // description names a tool one of those sets does not offer (`MCP-25`).
