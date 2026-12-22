@@ -791,7 +791,31 @@ describe("a kernel pool session", () => {
         { login: LOGIN, runtime: true, statement_timeout: "30s", lock_timeout: "10s", idle_in_transaction_session_timeout: "1min" },
       ]);
       // The runtime role's grants reach the login: the session reads what the serving process reads.
-      await expect(pool.db.query("SELECT count(*) FROM kernel.app")).resolves.toEqual({ rows: [{ count: "0" }] });
+      await expect(pool.db.query("SELECT count(*) FROM kernel.app")).resolves.toEqual({ rows: [{ count: "0" }], command: "SELECT" });
+    } finally {
+      await pool.close();
+    }
+  });
+
+  it("passes on the command tag that tells a commit from the rollback PostgreSQL answers on an aborted transaction", async () => {
+    const db = await emptyDb();
+    await migrateKernel(db.client, { roles: ROLES });
+    await runtimeLogin(db);
+
+    const pool = openPool({
+      url: loginUrl(db.name),
+      credential: createStaticCredential(),
+      logger: createKernelLogger({ write: () => undefined }),
+    });
+    try {
+      const held = await pool.db.connect();
+      try {
+        await held.client.query("BEGIN");
+        await expect(held.client.query("SELECT 1 / 0")).rejects.toThrow("division by zero");
+        await expect(held.client.query("COMMIT")).resolves.toEqual({ rows: [], command: "ROLLBACK" });
+      } finally {
+        await held.release();
+      }
     } finally {
       await pool.close();
     }
