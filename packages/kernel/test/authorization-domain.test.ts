@@ -135,6 +135,15 @@ describe("the Authorization listing", () => {
     expect(listing.removed).toEqual([]);
   });
 
+  it("lists no kernel administrator as waiting or removed: no change is offered for them", async () => {
+    const administrators = new Set([ALICE, CAROL]);
+    const people = ROWS.people.map((row) => ({ ...row, kernelAdmin: administrators.has(row.subject) }));
+    const listing = await listAuthorization(store({ ...ROWS, people }), { apps: APPS, resourceApp });
+    expect(listing.waiting.map((row) => row.subject)).toEqual([DAN, BOB]);
+    expect(listing.removed).toEqual([]);
+    expect(listing.people.filter((row) => row.kernel_admin).map((row) => row.subject)).toEqual([ALICE, CAROL]);
+  });
+
   it("narrows the people and invites by `q`, never the waiting list", async () => {
     const listing = await listAuthorization(store(ROWS), { apps: APPS, resourceApp, q: "ALI" });
     expect(listing.people.map((row) => row.subject)).toEqual([ALICE]);

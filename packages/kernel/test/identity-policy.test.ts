@@ -19,7 +19,7 @@ import {
   kernelIdentity,
   resetKernelIdentity,
 } from "../src/identity/policy.js";
-import { primaryResources, resourceForAudience, resourcesOf } from "../src/identity/resources.js";
+import { namesBoundResource, primaryResources, resourceForAudience, resourcesOf } from "../src/identity/resources.js";
 import { createSignIn, signInWithProviderToken } from "../src/identity/sign-in.js";
 import { SignInRefused, SignInSessionFailed } from "../src/identity/provider.js";
 import type { ProviderTokenVerifier } from "../src/identity/provider.js";
@@ -186,7 +186,32 @@ describe("the kernel identity's configuration", () => {
         app({ roles: [{ name: "notes.user", label: "a" }, { name: "notes.user", label: "b" }] }),
       ),
     ).toThrow(/repeats a role name/);
-    expect(() => configureKernelIdentity(app({ name: "Notes" }))).toThrow(KernelConfigError);
+    // Its scopes and roles carry the same prefix, so the name alone is what is refused.
+    for (const name of ["Notes", "9notes", "no/tes"]) {
+      expect(
+        () => configureKernelIdentity(fixtureIdentity({ apps: [{ name, label: "Notes", scopes: [`${name}:read`], roles: [{ name: `${name}.user`, label: "a" }] }] })),
+        name,
+      ).toThrow(/apps\[0\]\.name must be a lowercase app name/);
+    }
+  });
+
+  it("refuses a capability declared outside its app's scopes, side effects, roles or routes", () => {
+    const send = { name: "send_note", title: "Send a note", action: "notes.send_note", requiredScope: "notes:write", sideEffects: ["write"], rest: { method: "POST", path: "/notes/send" } } as const;
+    const declare = (...capabilities: object[]) => () =>
+      configureKernelIdentity(fixtureIdentity({ apps: [{ ...NOTES_APP, capabilities } as unknown as KernelAppDefinition] }));
+    const confirmation = { confirmer_role: "notes.user", on_confirm: "send_note" };
+    expect(declare(send, { ...send, name: "ask_note", confirmation })).not.toThrow();
+    expect(declare({ ...send, requiredScope: "kernel:grant.write" })).toThrow(/capabilities\[0\]\.requiredScope/);
+    expect(declare({ ...send, sideEffects: ["reads"] })).toThrow(/capabilities\[0\]\.sideEffects must each be one of/);
+    expect(declare({ ...send, sideEffects: [] })).toThrow(/capabilities\[0\]\.sideEffects names no side effect/);
+    expect(declare(send, { ...send, name: "ask_note", confirmation: { ...confirmation, confirmer_role: "other.user" } })).toThrow(
+      /capabilities\[1\]\.confirmation\.confirmer_role/,
+    );
+    expect(declare(send, { ...send, name: "ask_note", confirmation: { ...confirmation, on_confirm: "absent_note" } })).toThrow(
+      /capabilities\[1\]\.confirmation\.on_confirm/,
+    );
+    const { rest: _unbound, ...unrouted } = send;
+    expect(declare(unrouted, { ...send, name: "ask_note", confirmation })).toThrow(/capabilities\[1\]\.confirmation\.on_confirm/);
   });
 
   it("reports an app once when it defines more than one role", async () => {
@@ -381,6 +406,41 @@ describe("the kernel identity's configuration", () => {
     expect(() => resourcesOf({ ...MANIFEST, resources: [...MANIFEST.resources, "https://stray.test"] })).toThrow(
       /resources\[3\] is neither an app's base_url nor a path under one/,
     );
+    // Another host that begins with an app's base_url is not under it.
+    expect(() => resourcesOf({ ...MANIFEST, resources: [...MANIFEST.resources, `${APP_AUDIENCE}.evil.test`] })).toThrow(
+      /resources\[3\] is neither/,
+    );
+  });
+
+  it("takes a requested resource for the bound one only beneath it, on its origin", () => {
+    const documents = `${APP_AUDIENCE}/documents`;
+    configureFixtureIdentity({
+      manifest: () => ({ ...MANIFEST, resources: [...MANIFEST.resources, documents] }),
+    });
+    expect(namesBoundResource(`${documents}/one`, documents)).toBe(true);
+    for (const other of [
+      `${documents}-private`,
+      `${APP_AUDIENCE}/elsewhere`,
+      `${documents}/one?as=admin`,
+      `${documents}/one#top`,
+      "https://other.fixture.test/documents/one",
+      "http://app.fixture.test/documents/one",
+      "documents/one",
+    ]) {
+      expect(namesBoundResource(other, documents), other).toBe(false);
+    }
+    // A listed audience is its own token.
+    expect(namesBoundResource(AGENT_AUDIENCE, APP_AUDIENCE)).toBe(false);
+  });
+
+  it("gives a connector its app's own audience, and refuses one that names no listed pair", () => {
+    // The agent path is listed first: the app's own row still answers.
+    configureFixtureIdentity({ manifest: () => ({ ...MANIFEST, resources: [...MANIFEST.resources].reverse() }) });
+    expect(connectorAudience({ name: "notes-connector", resource: "notes", audience: AGENT_AUDIENCE })).toBe(APP_AUDIENCE);
+    expect(() => connectorAudience({ name: "notes-connector", resource: "notes", audience: `${APP_AUDIENCE}/absent` })).toThrow(
+      /names no canonical resource/,
+    );
+    expect(() => connectorAudience({ name: "notes-connector", resource: "kernel", audience: AGENT_AUDIENCE })).toThrow(/names no canonical resource/);
   });
 
   it("lets only the approved connector target its agent surface", () => {

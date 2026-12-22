@@ -477,7 +477,7 @@ describe("the cloud agents page (as-cxl.8)", () => {
   it("lists each agent by name with its people, state, version and spend today, and never a person's subject", async () => {
     const { app } = recording();
     const html = await (await get(app, AGENT_REGISTRY_PAGE_PATH)).text();
-    for (const words of ["Grant watcher", "Note tidier", "Sponsor: Sasha Sponsor", "1.2.0", "$1.23", "Spent today: $0.00", "Paused", "Pause every cloud agent…"]) {
+    for (const words of ["Grant watcher", "Note tidier", "Sponsor: Sasha Sponsor", "1.2.0", "$1.234567", "Spent today: $0.00", "Paused", "Pause every cloud agent…"]) {
       expect(html).toContain(words);
     }
     expect(html).not.toContain(SPONSOR);

@@ -353,6 +353,37 @@ describe("a token exchange whose subject token the verifier refuses", () => {
   });
 });
 
+describe("a kernel failure behind /token and /revoke", () => {
+  class StoreDown extends Error {
+    override name = "StoreDown";
+  }
+  const PRESENTED = "Zk3-presented_value-no-shape-knows-9Qx";
+
+  it.each(["/token", "/revoke"])("logs %s's failure once, with its class and none of the values the caller sent (OBS-06, SEC-05)", async (path) => {
+    const down = async (): Promise<never> => {
+      throw new StoreDown(`no answer for ${PRESENTED} from ${NOTES.id} with ${SECRET}, code ${PRESENTED}`);
+    };
+    const app = surface({ ...tokenDeps, clients: { findById: down } } as unknown as TokenDeps);
+    const response = await post(app, path, { grant_type: "refresh_token", refresh_token: PRESENTED, resource: APP_AUDIENCE }, { authorization: basic(NOTES.id) });
+    expect(response.status).toBe(500);
+    expect(await response.json()).toMatchObject({ error: "server_error" });
+    expect(events).toEqual(["surface_error", "kernel.protocol.refused"]);
+    expect(logged[0]).toEqual({
+      surface: "protocol",
+      correlation_id: response.headers.get("x-correlation-id"),
+      status: 500,
+      error_code: "internal_error",
+      error_name: "StoreDown",
+      error_message: "no answer for [REDACTED] from [REDACTED] with [REDACTED], code [REDACTED]",
+    });
+  });
+
+  it("writes no second line for a refusal", async () => {
+    await post(surface(), "/token", { grant_type: "refresh_token", refresh_token: "unknown" }, { authorization: basic(NOTES.id) });
+    expect(events).toEqual(["kernel.protocol.refused"]);
+  });
+});
+
 describe("a metadata client with no fresh document", () => {
   const throttledResolver: ClientMetadataResolver = {
     config: { origins: [{ origin: "https://client.fixture.test", resource: "notes", audience: APP_AUDIENCE, scopes: ["notes:read"] }] },
