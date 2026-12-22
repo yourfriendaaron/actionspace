@@ -915,6 +915,8 @@ export function createLiveClient(options: LiveClientOptions): LiveClient {
     });
     // Here the page is leaving for sign-in, and a read sent now could still be answered under the old session; a page another tab signed out stays and reads again.
     unsubscribeSession = onSessionEnd((readAgain) => {
+      // A read asked from here on never joins one sent under the session that ended.
+      readsInFlight = new Map();
       forgetAnswers();
       if (readAgain) readBlanked();
     });

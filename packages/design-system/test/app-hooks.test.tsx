@@ -992,8 +992,11 @@ describe("useResource with a key", () => {
     await act(async () => {
       keyed.runs[0]?.resolve("invoice 1");
     });
-    act(() => endSession());
-    expect(runs[0]?.signal.aborted).toBe(true);
+    act(() => {
+      endSession();
+      // Before any render: an answer that lands ahead of one would be shown.
+      expect(runs[0]?.signal.aborted).toBe(true);
+    });
     await act(async () => {
       runs[0]?.resolve("the ended session's");
     });

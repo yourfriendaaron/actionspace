@@ -24,7 +24,7 @@
  *   way to sign-in, and an error would flash for nothing.
  */
 import { Button, Link, Stack, Tile } from "@carbon/react";
-import { createContext, useCallback, useContext, useEffect, useEffectEvent, useMemo, useState, type DependencyList, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useEffectEvent, useMemo, useRef, useState, type DependencyList, type ReactNode } from "react";
 import { errorCodes, stateForCode, type ErrorCode } from "../error-codes.js";
 import { invalidateResources, onReadAgain, onSessionEnd, peekResource, prefetchKey, readResource, resourceHash, watchResource } from "../live/resources.js";
 import { pollWhenVisible } from "../poll.js";
@@ -409,11 +409,15 @@ export function useResource<T>(
     return watchResource(current, reload);
   }, [hash, reload]);
 
+  /** The unkeyed read in flight. */
+  const reading = useRef<AbortController>(undefined);
   // An answer read under a session that ended is taken off the screen, and one still being read is let go. The page another
   // tab signed out reads again at once; the one leaving for sign-in waits, since its read could still be answered under the old session.
   useEffect(
     () =>
       onSessionEnd((readAgain) => {
+        // Now, not at the next render: an answer landing before it would be shown. A keyed read's load went with the cache.
+        reading.current?.abort();
         setSettled(undefined);
         setSeen((current) => ({ ...current, run: current.run + 1, answered: false, stopped: !readAgain }));
       }),
@@ -468,6 +472,7 @@ export function useResource<T>(
       };
     }
     const controller = new AbortController();
+    reading.current = controller;
     load(controller.signal).then(
       (data) => {
         if (controller.signal.aborted) return;

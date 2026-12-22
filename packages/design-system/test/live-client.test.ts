@@ -1653,6 +1653,19 @@ describe("one read asked several times at once", () => {
     parts.client.stop();
   });
 
+  // Catches the next person's screen shown the answer to a read sent under the session that ended.
+  it("never joins a read sent before the session ended", async () => {
+    const parts = heldSetup([]);
+    parts.client.start();
+    void parts.client.fetch("/v1/invoices");
+    await settle();
+    live.endSession();
+    void parts.client.fetch("/v1/invoices");
+    await settle();
+    expect(readsOf(parts.held, "/v1/invoices")).toHaveLength(2);
+    parts.client.stop();
+  });
+
   /** A started client past its first change read, whose query client re-reads `/v1/invoices` on each invalidation. */
   async function afterFirstChangeRead(): Promise<{ parts: ReturnType<typeof heldSetup>; rereads: Promise<Response>[] }> {
     const parts = heldSetup([query(["billing.invoices"])]);
