@@ -353,7 +353,11 @@ export const LIFETIME_CEILING_SECONDS = {
   agent_refresh_idle: 30 * 24 * 60 * 60,
 } as const;
 
-/** `ceilings` takes `JWT_LIFETIME_CEILINGS` of `@yourfriendaaron/capability/jwt`; absent, the pack's copy. */
+/**
+ * False too for an `exp` before the `iat`, whose negative lifetime is under
+ * every ceiling. `ceilings` takes `JWT_LIFETIME_CEILINGS` of
+ * `@yourfriendaaron/capability/jwt`; absent, the pack's copy.
+ */
 export function lifetimeWithinCeiling(
   claims: { iat: number; exp: number; principal_type: "user" | "service" | "agent" },
   ceilings: { readonly user_access: number; readonly service_access: number } = LIFETIME_CEILING_SECONDS,
@@ -362,5 +366,5 @@ export function lifetimeWithinCeiling(
     claims.principal_type === "user"
       ? ceilings.user_access
       : ceilings.service_access;
-  return claims.exp - claims.iat <= ceiling;
+  return claims.exp >= claims.iat && claims.exp - claims.iat <= ceiling;
 }

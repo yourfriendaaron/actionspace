@@ -313,6 +313,14 @@ describe("contracts/jwt-claims.md", () => {
     expect(lifetimeWithinCeiling(service, JWT_LIFETIME_CEILINGS)).toBe(false);
   });
 
+  it("refuses a token that expires before it was issued (JWT-05)", () => {
+    const iat = 1_700_000_000;
+    for (const principal_type of ["user", "service", "agent"] as const) {
+      expect(lifetimeWithinCeiling({ iat, exp: iat - 1, principal_type }), principal_type).toBe(false);
+      expect(lifetimeWithinCeiling({ iat, exp: iat - 1, principal_type }, JWT_LIFETIME_CEILINGS), principal_type).toBe(false);
+    }
+  });
+
   it("the delegated example names the effective principal in act (JWT-04)", () => {
     const [, delegated] = jsonExamples("jwt-claims.md");
     const claims = KernelJwtClaimsSchema.parse(delegated);

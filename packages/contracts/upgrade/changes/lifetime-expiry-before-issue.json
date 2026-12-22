@@ -1,0 +1,8 @@
+{
+  "steps": [
+    {
+      "when": "a test of yours calls lifetimeWithinCeiling from @yourfriendaaron/conformance",
+      "do": "It now returns false for an exp before the iat, whose negative lifetime is under every ceiling (JWT-05). The verifier refuses such a token and the kernel issues none, so only a hand-written fixture can go red: set its exp at or after its iat."
+    }
+  ]
+}
