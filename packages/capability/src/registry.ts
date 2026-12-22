@@ -2298,7 +2298,7 @@ export class Registry {
     return out;
   }
 
-  /** `SEC-34`. Capabilities writing the record an out's amount is read from that a cloud agent can reach. */
+  /** `SEC-34`. Capabilities writing the record an out's amount is read from, as their own or one they `touch`, that a cloud agent can reach. */
   agentReachableDeliveryWriters(): { capability: string; resource_type: string }[] {
     const deliveries = new Set(
       [...this.#caps.values()].flatMap((cap) => (cap.money_movement?.direction === "out" ? [cap.money_movement.payable.resource_type] : [])),
@@ -2307,7 +2307,9 @@ export class Registry {
     for (const cap of this.#caps.values()) {
       // A money capability's own payable record is written under its money guards (`CAP-34`).
       if (cap.money_movement !== undefined || cap.agent_reachable === false || !cap.side_effects.includes("write")) continue;
-      if (deliveries.has(cap.resource_type)) out.push({ capability: cap.name, resource_type: cap.resource_type });
+      for (const resource_type of [cap.resource_type, ...(cap.touches ?? [])]) {
+        if (deliveries.has(resource_type)) out.push({ capability: cap.name, resource_type });
+      }
     }
     return out;
   }

@@ -502,6 +502,28 @@ describe("define: CAP-24, lifecycle and replacement", () => {
     );
     expect(() => payouts({}).assertReferencesResolve()).not.toThrow();
   });
+
+  it("refuses a write a cloud agent reaches that touches a delivery beside its own record (SEC-34)", () => {
+    const booked = (overrides: Record<string, unknown>): Registry => {
+      const r = reg();
+      const booking = personWrite("book_shipment", "funding.shipment", { touches: ["funding.purchase_delivery"], ...overrides } as Partial<Capability>);
+      for (const cap of [collectContribution(), refundContribution(), paySupplier(), booking]) r.define(cap);
+      return r;
+    };
+    expect(() => booked({ agent_reachable: undefined }).assertReferencesResolve()).toThrow(
+      /book_shipment writes funding\.purchase_delivery, the record a payout's amount is read from.*\(SEC-34\)/,
+    );
+    expect(() => booked({}).assertReferencesResolve()).not.toThrow();
+    expect(() => booked({ agent_reachable: undefined, touches: ["funding.pallet"] }).assertReferencesResolve()).not.toThrow();
+  });
+
+  it("refuses at definition a write a cloud agent reaches that touches a payee beside its own record (SEC-34)", () => {
+    const onboard = (overrides: Record<string, unknown>) => () =>
+      reg().define(personWrite("onboard_supplier", "funding.supplier", { touches: ["funding.payee"], ...overrides } as Partial<Capability>));
+    expect(onboard({ agent_reachable: undefined })).toThrow(/declares agent_reachable: false \(SEC-34\)/);
+    expect(onboard({})).not.toThrow();
+    expect(onboard({ agent_reachable: undefined, touches: ["funding.contact"] })).not.toThrow();
+  });
 });
 
 describe("define: SEC-23, every input string, array and upload is bounded", () => {
