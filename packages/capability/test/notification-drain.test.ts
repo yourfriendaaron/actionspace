@@ -590,6 +590,10 @@ describe("an agent-staged notification passes the live check before it is sent (
         await envelope.revoke({ envelope_id: ENVELOPE_ID, reason: "take_over", correlation_id: "cor_revoke" });
         h.advance(NOTIFICATION_DRAIN.held_recheck_seconds * 1000);
       } else h.advance(7 * 24 * 3600 * 1000);
+      inbox.unreachable = true;
+      expect(await h.run()).toMatchObject({ held: 1, failed: 0, expired: 0 });
+      inbox.unreachable = false;
+      h.advance(NOTIFICATION_DRAIN.held_recheck_seconds * 1000);
       expect(await h.run()).toMatchObject(ending === "envelope" ? { failed: 1 } : { expired: 1 });
       expect(await h.run()).toMatchObject({ failed: 0, expired: 0 });
       expect(inbox.items.slice(1).map((item) => [item.ref_id, item.recipient_sub, item.rendered])).toEqual([

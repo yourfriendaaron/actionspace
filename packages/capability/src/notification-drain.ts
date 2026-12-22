@@ -411,13 +411,13 @@ export function createNotificationDrain(deps: NotificationDrainDeps): (run: Noti
     };
 
     /**
-     * Tells the person a held row's notice reached that it ran out of time.
-     * The row ends either way: an item that cannot be posted is logged.
+     * Tells the person a held row's notice reached that it ran out of time;
+     * false when the item could not be posted, and the row stays held for it.
      */
-    const tellHeldEnded = async (row: NotificationDrainRow): Promise<void> => {
-      if (row.status !== "held" || deps.inbox === undefined || deps.app === undefined || row.origin_sub === undefined) return;
+    const tellHeldEnded = async (row: NotificationDrainRow): Promise<boolean> => {
+      if (row.status !== "held" || deps.inbox === undefined || deps.app === undefined || row.origin_sub === undefined) return true;
       // Held for less than the window, it was never put before them.
-      if (started.getTime() - row.staged_at.getTime() < settings.held_inbox_after_seconds * 1000) return;
+      if (started.getTime() - row.staged_at.getTime() < settings.held_inbox_after_seconds * 1000) return true;
       try {
         await deps.inbox.post({
           kind: "held_effect",
@@ -431,7 +431,9 @@ export function createNotificationDrain(deps: NotificationDrainDeps): (run: Noti
         });
       } catch {
         log("notification_held_inbox_failed", row, { reason: "expired" });
+        return false;
       }
+      return true;
     };
 
     /**
@@ -493,12 +495,12 @@ export function createNotificationDrain(deps: NotificationDrainDeps): (run: Noti
       for (const row of claimed) {
         const kind = kinds.get(row.kind);
         if (row.expires_at.getTime() <= started.getTime()) {
-          await tellHeldEnded(row);
-          await finish(row, "expired", started);
+          if (await tellHeldEnded(row)) await finish(row, "expired", started);
+          else await finish(row, "held", started, { reason: "expired" });
         } else if (kind === undefined) await finish(row, "quarantined", started, { reason: "kind_undeclared" });
         else if (row.attempt_count > 0 && started.getTime() >= addSeconds(row.retry_from, settings.retry_horizon_seconds).getTime()) {
-          await tellHeldEnded(row);
-          await finish(row, "failed", started, { reason: "retry_horizon" });
+          if (await tellHeldEnded(row)) await finish(row, "failed", started, { reason: "retry_horizon" });
+          else await finish(row, "held", started, { reason: "retry_horizon" });
         } else if (await passesDispatchCheck(row)) open.push(row);
       }
 
