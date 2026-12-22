@@ -351,9 +351,12 @@ export function createFundingGrantRegistry(deps: FundingGrantRegistryDeps): Regi
       if (hold.payload_hash !== input.payload_hash) {
         throw new Conflict("hold_payload_changed", "The outcome names another payload than the hold staged.");
       }
+      const at = deps.now();
+      // A confirmation after the deadline is a lapse: the hold the confirmer saw is no longer open.
+      const outcome = input.outcome === "confirmed" && hold.deadline.getTime() <= at.getTime() ? "lapsed" : input.outcome;
       const settled = store.settleHold(hold.id, {
-        status: input.outcome,
-        at: deps.now(),
+        status: outcome,
+        at,
         ...(input.confirmer_sub === undefined ? {} : { by: input.confirmer_sub }),
       });
       if (settled === undefined) throw new NotFound(FUNDING_NAMES.resource_hold, input.staged_act_id);

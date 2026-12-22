@@ -211,6 +211,10 @@ export function createFundingGrantStore(): FundingGrantStore {
       return row;
     },
     stageMoneyAct(row) {
+      // A staged act past its deadline lapsed: it no longer holds its operation.
+      for (const [id, act] of moneyActs) {
+        if (act.status === "staged" && act.deadline.getTime() <= row.staged_at.getTime()) moneyActs.set(id, settle(act, { status: "lapsed", at: row.staged_at }));
+      }
       const same = [...moneyActs.values()].filter((act) => act.operation_id === row.operation_id);
       const open = same.find((act) => act.status === "staged");
       if (open !== undefined) return open.payload_hash === row.payload_hash ? open : undefined;

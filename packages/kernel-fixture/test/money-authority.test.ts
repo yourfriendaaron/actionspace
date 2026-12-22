@@ -279,14 +279,14 @@ async function agentWorld(
     settle: (staged_act_id, on_confirm, outcome = "confirmed") =>
       invoke(
         capOf(on_confirm),
-        { staged_act_id, outcome, confirmer_sub: OFFICER, payload_hash: funding.store.moneyActs.get(staged_act_id)?.payload_hash ?? "0".repeat(64) },
+        { staged_act_id, outcome, confirmer_sub: OFFICER, payload_hash: (funding.store.moneyActs.get(staged_act_id) ?? funding.store.holds.get(staged_act_id))?.payload_hash ?? "0".repeat(64) },
         buildAuthzContext({
           principal: { sub: "svc_kernel", type: "service" },
           acting_for: { sub: "svc_kernel", type: "service" },
           roles: [],
           scopes: [N.scope_settle],
           claims: "fresh",
-          token: { jti: `jti_settle_${staged_act_id}`, ...token },
+          token: { jti: `jti_settle_${staged_act_id}`, ...token, exp: Math.floor(now.getTime() / 1000) + 3600 },
         }),
         meta({ surface: "rest" }),
       ),
@@ -437,6 +437,28 @@ describe("mandate bounds", () => {
     w.funding.ports.effects.stage = stage;
     const held = (await w.person(hold)) as { hold_id: string };
     expect(w.inbox.items).toEqual([expect.objectContaining({ ref_id: held.hold_id, recipient_sub: J8_PEOPLE.grant_manager })]);
+  });
+
+  it("records a hold confirmed after its deadline as lapsed (CAP-30)", async () => {
+    const w = await agentWorld();
+    const { hold_id } = (await w.person({ capability: N.stage_hold, input: { ...grantId, purchase_request_id: j8PurchaseId("A") } })) as { hold_id: string };
+    w.advance(J8_GRANT.closes_after_days * DAY_MS);
+    await expect(w.settle(hold_id, N.settle_hold)).resolves.toEqual({ hold_id, status: "lapsed" });
+  });
+
+  it("frees a money act's operation once the act nobody settled passes its deadline (CAP-30)", async () => {
+    const w = await agentWorld({ mode: "on_request" });
+    const first = (await w.act(call.pay("A"))) as { staged_act_id: string };
+    const act = w.funding.store.moneyActs.get(first.staged_act_id)!;
+    // The payable changed since: the open act still holds the operation, and the lapsed one does not.
+    const delivery = w.funding.store.deliveries.get(deliveryId("A"))!;
+    w.funding.store.deliveries.set(delivery.id, { ...delivery, payable_minor: delivery.payable_minor + 1 });
+    await expect(w.act(call.pay("A"), { step: 2 })).rejects.toMatchObject({ status: 409 });
+    w.advance(act.deadline.getTime() - T0.getTime());
+    const later = (await w.act(call.pay("A"), { step: 3 })) as { staged_act_id: string; status: string };
+    expect(later).toMatchObject({ status: "staged" });
+    expect(later.staged_act_id).not.toBe(act.id);
+    expect(w.funding.store.moneyActs.get(act.id)).toMatchObject({ status: "lapsed" });
   });
 
   it.each([N.record_supplier_payee, N.record_purchase_delivery])("answers a cloud agent's call to %s 403, and writes nothing", async (name) => {
