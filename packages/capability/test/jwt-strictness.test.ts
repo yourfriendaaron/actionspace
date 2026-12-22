@@ -111,6 +111,22 @@ describe("JWT-05 lifetimes are enforced inside verification", () => {
   });
 });
 
+describe("JWT-05: a token expires after it is issued", () => {
+  it("refuses an exp before the iat, both inside the clock skew", async () => {
+    const now = Math.floor(Date.now() / 1000);
+    const token = await new SignJWT({ sub: "usr_alice", jti: "tok_real_01", principal_type: "user", roles: [], scopes: [] })
+      .setProtectedHeader({ alg: "RS256", kid: "k1" })
+      .setIssuer(ISSUER)
+      .setAudience(AUDIENCE)
+      .setIssuedAt(now + 50)
+      .setExpirationTime(now + 40)
+      .sign(privateKey);
+    const logs: LogRecord[] = [];
+    await expect(verifier(logs).verify(token, "fresh")).rejects.toMatchObject({ code: "invalid_token", detail: GENERIC });
+    expect(logs.find((line) => line.event === "token_claims_invalid")?.fields.reason).toBe("exp_before_iat");
+  });
+});
+
 describe("JWT-03 and JWT-06 step 6: sub, exp and principal_type", () => {
   it("refuses a token with no sub claim", async () => {
     await expect(verifier().verify(await mint({ sub: undefined }), "fresh")).rejects.toMatchObject({

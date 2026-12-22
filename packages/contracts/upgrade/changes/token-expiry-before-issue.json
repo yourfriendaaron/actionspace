@@ -1,0 +1,8 @@
+{
+  "steps": [
+    {
+      "when": "a test mints its own token with an exp before its iat",
+      "do": "Give it an exp at or after its iat. The verifier refuses the other as invalid_token and logs token_claims_invalid with reason exp_before_iat. No token the kernel issues has one."
+    }
+  ]
+}
