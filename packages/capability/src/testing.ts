@@ -5,6 +5,7 @@
  * memory (`memoryRuntimePorts`). Never imported by shipping code.
  */
 
+import { inTurns } from "./in-turns.js";
 import { storedText } from "./stored-text.js";
 import { ADDRESS_LOOKUP_BATCH_LIMIT, AddressBatchTooLarge } from "./address-lookup.js";
 import type { AddressLookup } from "./address-lookup.js";
@@ -610,19 +611,10 @@ export function createMemoryNotificationDrainStore(): MemoryNotificationDrainSto
       Object.assign(row, { status: "pending", refusal_status: null, next_attempt_at: now, retry_from: now });
     },
     claimDue(now, lease_until, limit) {
-      const turns = new Map<string, number>();
-      const due = rows
+      const claimable = rows
         .filter((row) => owed(row) && row.next_attempt_at.getTime() <= now.getTime())
-        .sort((a, b) => a.next_attempt_at.getTime() - b.next_attempt_at.getTime() || Number(a.id) - Number(b.id))
-        // `ARCH-22k`: in turns by the person each row was staged for, oldest first within each.
-        .map((row) => {
-          const turn = turns.get(row.origin_sub ?? row.recipient_sub) ?? 0;
-          turns.set(row.origin_sub ?? row.recipient_sub, turn + 1);
-          return { row, turn };
-        })
-        .sort((a, b) => a.turn - b.turn)
-        .slice(0, limit)
-        .map(({ row }) => row);
+        .sort((a, b) => a.next_attempt_at.getTime() - b.next_attempt_at.getTime() || Number(a.id) - Number(b.id));
+      const due = inTurns(claimable, (row) => row.origin_sub ?? row.recipient_sub).slice(0, limit);
       for (const row of due) row.next_attempt_at = lease_until;
       return Promise.resolve(
         due.map((row) => ({

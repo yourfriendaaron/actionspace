@@ -90,6 +90,23 @@ describe("a model credential reader", () => {
     expect(answers).toHaveLength(2);
   });
 
+  it("reads the store again after a read that threw before it answered a promise", async () => {
+    let down = true;
+    const reader = createModelCredentialReader({
+      name: "model-api-key",
+      store: {
+        read: () => {
+          if (down) throw new Error("the store is down");
+          return Promise.resolve({ value: "rotated" });
+        },
+      },
+    });
+    await expect(reader.get()).rejects.toThrow("the store is down");
+    await expect(reader.refresh()).rejects.toThrow("the store is down");
+    down = false;
+    expect(await reader.get()).toBe("rotated");
+  });
+
   it("does not cache a read a refresh overtook, though the refresh fails", async () => {
     const answers: { resolve(value: string): void; reject(error: Error): void }[] = [];
     const reader = createModelCredentialReader({

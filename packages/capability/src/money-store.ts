@@ -28,6 +28,7 @@
  * (`CONN-22e`): a payee holds the vendor's instrument reference.
  */
 
+import { inTurns } from "./in-turns.js";
 import { onMemoryHandleCommit } from "./memory-ports.js";
 import { isPaymentRail } from "./payment-provider.js";
 import type { MoneyState, PaymentRail } from "./payment-provider.js";
@@ -565,21 +566,14 @@ export function createMemoryMoneyStore(options: { readonly logger: Logger }): Me
       return true;
     },
     async dueOutcomes(tx, { now, limit, poll_seconds }) {
-      const turns = new Map<string, number>();
       let unsettled_due = 0;
       let payments_due = 0;
-      const due = [...outcomes.entries()]
+      const unpolled = [...outcomes.entries()]
         .filter(([, row]) => row.ended_at === undefined && row.next_poll_at.getTime() <= now.getTime())
-        .sort(([, a], [, b]) => a.next_poll_at.getTime() - b.next_poll_at.getTime())
+        .sort(([, a], [, b]) => a.next_poll_at.getTime() - b.next_poll_at.getTime());
+      const due = inTurns(unpolled, ([, { watch }]) => JSON.stringify([watch.kind === "payment", watch.accountable_sub]))
         .map((entry) => {
           const settled = entry[1].watch.kind === "payment";
-          const whose = JSON.stringify([settled, entry[1].watch.accountable_sub]);
-          const turn = turns.get(whose) ?? 0;
-          turns.set(whose, turn + 1);
-          return { entry, settled, turn };
-        })
-        .sort((a, b) => a.turn - b.turn)
-        .map(({ entry, settled }) => {
           return { entry, settled, rank: settled ? (payments_due += 1) * UNSETTLED_PER_PAYMENT_WATCH : (unsettled_due += 1) };
         })
         .sort((a, b) => a.rank - b.rank || Number(a.settled) - Number(b.settled))

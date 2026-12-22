@@ -247,11 +247,13 @@ const NO_INPUT_FIELD = "names no field of the input schema";
  * The input's JSON Schema at a dotted path: `{ schema }`, or `{ refused }`
  * saying why the path names no field. A union (`anyOf`, `oneOf`) defines a
  * field where every branch does, with one `type`; an intersection (`allOf`)
- * where any member does. A local `$ref` is followed.
+ * where any member does. A local `$ref` is followed, and with `intoArrays` an
+ * array reads as its item.
  */
 function inputSchemaAtPath(
   input: z.ZodType,
   path: string,
+  options: { readonly intoArrays?: boolean } = {},
 ): { schema: Record<string, unknown> } | { refused: string } {
   const root = z.toJSONSchema(input, { io: "input" }) as Record<string, unknown>;
   const isObject = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null;
@@ -301,6 +303,7 @@ function inputSchemaAtPath(
       if (types.size > 1) return { refused: `has a different type in each branch of the input's union (${[...types].join(", ")})` };
       return found[0];
     }
+    if (options.intoArrays === true && isObject(node["items"])) return at(node["items"], segments, nextSeen);
     const members = node["allOf"];
     if (Array.isArray(members)) {
       for (const member of members) {
@@ -821,10 +824,17 @@ export function assertDescriptorComplete(cap: Capability): void {
     } else if (!filled(cap.concurrency.expected_version)) {
       fail("concurrency names the input field carrying the version the caller last saw (CAP-22).");
     } else if (cap.input instanceof z.ZodType) {
-      // Nothing reads the name at run time, so one no caller can send claims a check that never runs.
+      // No dispatch step reads the name, so one no caller can send claims a check that never runs.
       // A union may define it in some branches only: an upsert's create has no prior version.
-      const version = inputSchemaAtPath(cap.input, cap.concurrency.expected_version);
-      if ("refused" in version && version.refused === NO_INPUT_FIELD) {
+      // A batch may carry it in each row, named bare or by its path.
+      const { input, batch_path } = cap;
+      const name = cap.concurrency.expected_version;
+      const names = batch_path === undefined ? [name] : [name, `${batch_path}.${name}`];
+      const missing = names.every((path) => {
+        const version = inputSchemaAtPath(input, path, { intoArrays: true });
+        return "refused" in version && version.refused === NO_INPUT_FIELD;
+      });
+      if (missing) {
         fail(`concurrency.expected_version "${cap.concurrency.expected_version}" ${NO_INPUT_FIELD}, so no caller can send the version they last saw (CAP-22).`);
       }
     }

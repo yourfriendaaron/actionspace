@@ -22,6 +22,7 @@ import type {
   UnmatchedInboundWrite,
 } from "./contacts.js";
 import type { ContactDrainStore } from "./contact-drain.js";
+import { inTurns } from "./in-turns.js";
 import type { VisibilityPredicate } from "./invocation-context.js";
 import { onMemoryHandleCommit } from "./memory-ports.js";
 import type { UnitHandle } from "./ports.js";
@@ -380,17 +381,7 @@ export function createMemoryContacts(options: { readonly newId?: () => string } 
       const owed = [...messages.values()]
         .filter((row) => (row.status === "pending" || row.status === "indeterminate") && row.next_attempt_at.getTime() <= now.getTime() && row.expires_at.getTime() > now.getTime() && unheld(row, now))
         .sort((a, b) => a.next_attempt_at.getTime() - b.next_attempt_at.getTime() || a.id.localeCompare(b.id));
-      // `ARCH-22k`: in turns by the person each row was staged for, oldest first within each.
-      const turn = new Map<string, number>();
-      const ranked = owed.map((row) => {
-        const rank = turn.get(row.origin_sub) ?? 0;
-        turn.set(row.origin_sub, rank + 1);
-        return { row, rank };
-      });
-      return ranked
-        .sort((a, b) => a.rank - b.rank || a.row.next_attempt_at.getTime() - b.row.next_attempt_at.getTime() || a.row.id.localeCompare(b.row.id))
-        .slice(0, limit)
-        .map(({ row }) => row);
+      return inTurns(owed, (row) => row.origin_sub).slice(0, limit);
     },
     async expire({ now, limit }) {
       const stale = [...messages.values()]

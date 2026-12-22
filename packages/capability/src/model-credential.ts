@@ -120,7 +120,8 @@ export function createModelCredentialReader(options: ModelCredentialReaderOption
     const answer = (async () => {
       let read: ModelCredentialValue;
       try {
-        read = await options.store.read(options.name);
+        // The inner function turns a store's synchronous throw into a rejection, so this read is on record before it fails.
+        read = await (async () => options.store.read(options.name))();
       } catch (error) {
         answered();
         throw error;
