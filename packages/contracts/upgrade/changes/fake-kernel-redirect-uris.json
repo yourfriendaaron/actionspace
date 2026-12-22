@@ -6,6 +6,6 @@
     }
   ],
   "exports": [
-    { "package": "@yourfriendaaron/capability", "name": "FakeKernelOAuthOptions", "change": "optional redirectUris: the registered redirect URIs approve accepts, compared exactly" }
+    { "package": "@yourfriendaaron/capability", "name": "FakeKernelOAuthOptions", "change": "changed" }
   ]
 }
