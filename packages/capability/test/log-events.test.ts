@@ -346,6 +346,10 @@ const SPREAD_CARRIES: Readonly<Record<string, readonly string[]>> = {
   // A `StoreAnswer`'s `error_fields`, from `storeErrorLogFields`: common fields only.
   "capability/src/dispatch-effect.ts#answer": [],
   "capability/src/pipeline.ts#recorded": [],
+  "capability/src/held-effect-drain.ts#recorded": [],
+  "capability/src/held-effect-drain.ts#error_fields": [],
+  "capability/src/reconciliation-drain.ts#error_fields": [],
+  "capability/src/reconciliation-drain.ts#storeErrorLogFields": [],
 };
 
 /**
