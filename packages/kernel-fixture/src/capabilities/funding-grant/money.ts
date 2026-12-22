@@ -743,7 +743,7 @@ export function defineFundingMoney(registry: Registry, deps: FundingMoneyDeps): 
     reversal: { none: true, reason: "a payee is changed by recording it again; a mandate that named it keeps its snapshot" },
     failure_states: [
       { code: "conflict", status: 409, when: "the payee changed since it was read" },
-      { code: "not_found", status: 404, when: "the payee is not recorded, or a grant the caller is no officer of funds it: the one it was created on, or a delivery's it is paid for" },
+      { code: "not_found", status: 404, when: "the payee is not recorded, no grant funds it, or a grant the caller is no officer of funds it: the one it was created on, or a delivery's it is paid for" },
     ],
     input: z.strictObject({
       funding_grant_id: MONEY_ID,
@@ -769,10 +769,9 @@ export function defineFundingMoney(registry: Registry, deps: FundingMoneyDeps): 
       // The grant the payee was created on and those whose deliveries it is paid for govern it, never the one the caller names.
       const created = store.payeeGrants.get(input.payee_id);
       const paid = [...store.deliveries.values()].filter((delivery) => delivery.payee_id === input.payee_id).map((delivery) => delivery.funding_grant_id);
-      const outside = [...(created === undefined ? [] : [created]), ...paid].some(
-        (id) => !officer.some((relation) => store.related(id, relation).includes(ctx.acting_for.sub)),
-      );
-      if (outside) throw new NotFound(N.resource_payee, input.payee_id);
+      const governing = [...(created === undefined ? [] : [created]), ...paid];
+      const outside = governing.some((id) => !officer.some((relation) => store.related(id, relation).includes(ctx.acting_for.sub)));
+      if (governing.length === 0 || outside) throw new NotFound(N.resource_payee, input.payee_id);
       const changed = await deps.money.updatePayee(tx(ctx), { payee_id: input.payee_id, expected_version: input.expected_version ?? 0, write });
       if (changed === "not_found") throw new NotFound(N.resource_payee, input.payee_id);
       if (changed === "stale") throw new Conflict("version_mismatch", "The payee changed since it was read.");
