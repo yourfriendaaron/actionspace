@@ -81,6 +81,7 @@ type SessionEndListener = (readAgain: boolean) => void;
 /** The page's `BroadcastChannel`, as the cache uses it. */
 interface SessionChannel {
   postMessage(message: unknown): void;
+  close(): void;
   onmessage: ((event: unknown) => void) | null;
 }
 
@@ -154,6 +155,9 @@ function watchPage(): void {
   });
   // Back to a page the sign-out left: its stopped reads answer for whoever is signed in now.
   window.addEventListener("pageshow", readStopped);
+  // One left open by a window this one replaced would hear this page's own notice as another tab's.
+  channel?.close();
+  channel = undefined;
   const Channel = (globalThis as { BroadcastChannel?: new (name: string) => SessionChannel }).BroadcastChannel;
   if (Channel === undefined) return;
   channel = new Channel(SESSION_CHANNEL);

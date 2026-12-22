@@ -10,10 +10,11 @@
 import { keepPreviousData, QueryClient, useQuery } from "@tanstack/react-query";
 import { act, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Window } from "happy-dom";
 
 import { endSession, LiveProvider, useLiveFetch, type LiveFetch } from "../src/live/index.js";
+import { onSessionEnd } from "../src/live/resources.js";
 import { waitForRender } from "./support/wait-for-render.js";
 
 (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -162,6 +163,30 @@ describe("a mounted query as its session ends", () => {
     expect(reads).toBe(0);
     page.dispatchEvent(new page.Event("online"));
     await text("Ada's 1, read 1 more");
+  });
+});
+
+describe("the session's end, told to the other tabs", () => {
+  it("is not heard back by a page whose window replaced another", async () => {
+    const heard: boolean[] = [];
+    const leave: (() => void)[] = [onSessionEnd((readAgain) => heard.push(readAgain))];
+    vi.stubGlobal("window", new EventTarget());
+    leave.push(onSessionEnd(() => undefined));
+    // Another tab, whose own notice after the page's comes back once every channel has had the page's.
+    const tab = new BroadcastChannel("actionspace:resources:session-ended");
+    try {
+      const told = new Promise((resolve) => (tab.onmessage = resolve));
+      endSession();
+      await told;
+      expect(heard).toEqual([false]);
+      tab.postMessage("ended");
+      await vi.waitFor(() => expect(heard.length).toBeGreaterThan(1));
+      expect(heard).toEqual([false, true]);
+    } finally {
+      tab.close();
+      for (const each of leave) each();
+      vi.unstubAllGlobals();
+    }
   });
 });
 
