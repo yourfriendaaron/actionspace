@@ -81,7 +81,9 @@ import {
   beginProviderSignIn,
   clearCookie,
   isSignInReturn,
+  flowCookieFor,
   flowCookieName,
+  heldFlowCookies,
   kernelIssuer,
   logRefusal,
   nowOf,
@@ -540,15 +542,20 @@ export function mountAuthorizeSurface(app: Hono, deps: ProtocolSurfaceDeps): voi
         log,
       );
     }
-    const flow = readCookie(c, flowCookieName());
     const state = params["state"];
+    // The cookie of the sign-in `state` names, else the one under the bare name.
+    const named = state === undefined ? undefined : flowCookieFor(state);
+    const own = named !== undefined && readCookie(c, named) !== undefined ? named : undefined;
+    const flow = readCookie(c, own ?? flowCookieName());
+    // Only this sign-in's own callback can name its cookie, so it is spent here whatever the answer.
+    if (own !== undefined) clearCookie(c, own);
     const bare = !params["code"] && !state && params["error"] === undefined;
     if (flow === undefined || state === undefined || bare) {
       return callbackRefusal(
         c,
         new OAuthError("invalid_request", "The sign-in state did not verify."),
         "flow_state",
-        bare ? "no_params" : flow === undefined ? "missing_flow_cookie" : "missing_state",
+        bare ? "no_params" : state === undefined && heldFlowCookies(c).length > 0 ? "missing_state" : "missing_flow_cookie",
         correlationId,
         log,
       );
@@ -574,8 +581,8 @@ export function mountAuthorizeSurface(app: Hono, deps: ProtocolSurfaceDeps): voi
       );
     }
     if (!stateNonceMatches(payload["stateNonce"], state)) {
-      // Covers a tampered or replayed nonce; refused before the cookie is cleared
-      // or the code redeemed.
+      // Covers a tampered or replayed nonce; refused before the bare cookie is
+      // cleared or the code redeemed.
       return callbackRefusal(
         c,
         new OAuthError("invalid_request", "The sign-in state did not verify."),
@@ -585,7 +592,7 @@ export function mountAuthorizeSurface(app: Hono, deps: ProtocolSurfaceDeps): voi
         log,
       );
     }
-    clearCookie(c, flowCookieName());
+    if (own === undefined) clearCookie(c, flowCookieName());
 
     const code = params["code"];
     if (code === undefined && stepUp && deps.onStepUp !== undefined) {

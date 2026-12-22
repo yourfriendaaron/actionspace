@@ -163,6 +163,52 @@ export function flowCookieName(): string {
   return kernelSurfaces().cookieNames.flow;
 }
 
+/** How much of the state nonce names its cookie; the rest is still compared in constant time. */
+const FLOW_ID_LENGTH = 16;
+
+const FLOW_ID = new RegExp(`^[A-Za-z0-9_-]{${FLOW_ID_LENGTH}}$`);
+
+/**
+ * The sign-ins one browser may have in flight. A flow cookie is about 1 KB
+ * with an agent client's whole request in it and every one rides each request,
+ * so five and the session stay inside the 8 KB a common proxy allows a header
+ * line.
+ */
+export const MAX_SIGN_IN_FLOWS = 5;
+
+/** The flow cookie of the sign-in `state` names: one each, so two tabs signing in at once both complete. */
+export function flowCookieFor(state: string): string {
+  return `${flowCookieName()}.${state.slice(0, FLOW_ID_LENGTH)}`;
+}
+
+/** The names of the flow cookies the request holds, in the order sent; the bare name is one too, so a sign-in begun by a release that sets it completes. */
+export function heldFlowCookies(c: Context): string[] {
+  const bare = flowCookieName();
+  const names = presentedCookies(c)
+    .map(([name]) => name)
+    .filter((name) => name === bare || (name.startsWith(`${bare}.`) && FLOW_ID.test(name.slice(bare.length + 1))));
+  return [...new Set(names)];
+}
+
+/** Set a sign-in's flow cookie, clearing the oldest others past `MAX_SIGN_IN_FLOWS`. */
+function setFlowCookie(c: Context, deps: ProtocolSurfaceDeps, stateNonce: string, signed: string): void {
+  const now = nowOf(deps);
+  const issuedAt = (name: string): number => {
+    try {
+      return Number(verifyState(deps.stateSecret, readCookie(c, name) ?? "", { now })["iat"]);
+    // eslint-disable-next-line actionspace/require-log-in-fallback-catch -- an expired or altered cookie is an expected answer: it counts as the oldest
+    } catch {
+      return 0;
+    }
+  };
+  // A browser sends the older cookie first, which settles two begun in one second.
+  const oldestFirst = heldFlowCookies(c)
+    .map((name) => ({ name, at: issuedAt(name) }))
+    .sort((a, b) => a.at - b.at);
+  for (const { name } of oldestFirst.slice(0, Math.max(0, oldestFirst.length - (MAX_SIGN_IN_FLOWS - 1)))) clearCookie(c, name);
+  setCookie(c, flowCookieFor(stateNonce), signed, STATE_TTL_SECONDS);
+}
+
 export function kernelIssuer(): string {
   const issuer = kernelIdentity().issuer();
   if (issuer.endsWith("/")) {
@@ -412,7 +458,7 @@ export function beginProviderSignIn(
     { kind: "provider", returnTo, verifier, stateNonce, params, ...(fresh ? { freshLogin: true } : {}) },
     { now: nowOf(deps) },
   );
-  setCookie(c, flowCookieName(), flow, STATE_TTL_SECONDS);
+  setFlowCookie(c, deps, stateNonce, flow);
   setSecurityHeaders(c);
   const url = new URL(providerAuthorizeUrl(deps.provider, stateNonce, challenge));
   if (fresh) for (const [name, value] of Object.entries(freshLogin())) url.searchParams.set(name, value);
@@ -442,7 +488,7 @@ export function beginStepUp(
     { ...flow, kind: "step_up", verifier, stateNonce, oidcNonce: nonce, startedAt: now.toISOString() },
     { now },
   );
-  setCookie(c, flowCookieName(), signed, STATE_TTL_SECONDS);
+  setFlowCookie(c, deps, stateNonce, signed);
   setSecurityHeaders(c);
   const url = new URL(providerAuthorizeUrl(provider, stateNonce, challenge));
   for (const [name, value] of Object.entries(stepUp({ maxAge: 0, acrValues: provider.stepUp.acrValues }))) {
