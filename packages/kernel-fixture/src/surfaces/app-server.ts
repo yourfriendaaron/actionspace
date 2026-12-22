@@ -23,6 +23,7 @@ import { createKernelVerifier } from "@yourfriendaaron/capability/jwt";
 import { mountRest } from "@yourfriendaaron/capability/rest";
 import type { RestDeps } from "@yourfriendaaron/capability/rest";
 import { createScriptedChannelProvider } from "@yourfriendaaron/capability/testing";
+import { escapeHtml } from "@yourfriendaaron/capability/ui-shell";
 import { createWebSession } from "@yourfriendaaron/capability/web-session";
 import type { ScriptedChannelProvider } from "@yourfriendaaron/capability/testing";
 import { landAgentTaskRound, startAgentTask } from "../app/agent-tasks.js";
@@ -313,10 +314,12 @@ export function createAppServer(options: AppServerOptions): AppServer {
       }
       if (path === "/" || path === DISPLAY_PATH || AGENT_TASK_PAGE.test(path)) {
         // A person's pages need their session; a signed-out browser is sent to sign in. The screen's page has its own enrollment.
-        if (path !== DISPLAY_PATH) await person(c);
+        const signedIn = path === DISPLAY_PATH ? undefined : await person(c);
         const index = assetOf(input.uiDir, "index.html");
         if (index === undefined) return c.text("the bundle is missing", 503);
-        return c.body(index.body.toString("utf8"), 200, {
+        // The root names the person, so a draft the page rescues before a reload comes back to them alone.
+        const root = signedIn === undefined ? '<div id="root">' : `<div id="root" data-person-id="${escapeHtml(signedIn.acting_for.sub)}">`;
+        return c.body(index.body.toString("utf8").replace('<div id="root">', () => root), 200, {
           "content-type": "text/html; charset=utf-8",
           "cache-control": "no-store",
         });

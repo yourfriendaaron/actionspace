@@ -44,6 +44,8 @@ test("draft-survives: a raised compatibility level keeps the typed input and lea
   await expect(personA.getByLabel("Purchase order")).toHaveValue("PO-DRAFT-1");
   await expect(personA.getByLabel("Amount")).toHaveValue("500");
   await expect(personA.getByLabel("Approval code")).toHaveValue("");
+  // What keeps the draft theirs: on a page that names nobody, it could reach whoever signs in next.
+  await expect(personA.locator("#root")).toHaveAttribute("data-person-id", /^usr_/);
 });
 
 test("new-build: an idle open page reaches the new stamp within 60 s", async ({ browser }) => {
