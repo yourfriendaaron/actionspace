@@ -99,7 +99,7 @@
     "@modelcontextprotocol/sdk": "1.32.2",
     "drizzle-kit": "^0.31.10",
     "drizzle-orm": "^0.45.2",
-    "hono": "4.13.17",
+    "hono": "4.13.27",
     "jose": "6.2.15",
     "zod": "4.6.7"
   }
