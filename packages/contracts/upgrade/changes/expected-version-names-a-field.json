@@ -1,0 +1,8 @@
+{
+  "steps": [
+    {
+      "when": "a capability declares concurrency: { expected_version } with a name its input schema has no field for",
+      "do": "The app fails to start: define() refuses the capability, citing CAP-22. No caller could send the version, so the lost-update check it claims never ran. Correct the name, or add the field to the input and have the handler compare it with the stored version; where there is nothing to compare, declare { none: true, reason }. A field that only some branches of a union input carry is accepted, and so is one each row of a batch carries."
+    }
+  ]
+}

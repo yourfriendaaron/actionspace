@@ -3,10 +3,11 @@
 
 import { QueryClient, useQuery } from "@tanstack/react-query";
 import { AppHeader, pollWhenVisible, type PollResult } from "@yourfriendaaron/design-system";
-import { LiveProvider, useDraft, useLiveFetch } from "@yourfriendaaron/design-system/live";
+import { LiveProvider, useDraft, useHoldReload, useLiveFetch } from "@yourfriendaaron/design-system/live";
 import { useEffect, useRef, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
 import { AgentTask } from "./AgentTask.js";
+import { decimalsOf, minorUnits, printedAmount } from "./money.js";
 import { showsReadFailure } from "./read-abort.js";
 
 declare global {
@@ -42,13 +43,18 @@ interface InvoiceList {
   items: Invoice[];
 }
 
+/** The answers that say the reader may no longer see the list. */
+const WITHDRAWING_STATUSES: ReadonlySet<number> = new Set([401, 403, 404, 410]);
+
 function Invoices({ create }: { create: boolean }) {
   const liveFetch = useLiveFetch();
   const { data, isPending, isError } = useQuery({
     queryKey: ["billing.invoice"],
-    queryFn: async (): Promise<InvoiceList> => {
+    // A failure that passes rejects, so the list already shown stays; one that withdraws the list resolves to none, which replaces it.
+    queryFn: async (): Promise<InvoiceList | null> => {
       // Newest first: a screen left running shows what was just written, not the first page of history.
       const response = await liveFetch("/v1/invoices?sort=created_at&order=desc", { headers: { accept: "application/json" } });
+      if (WITHDRAWING_STATUSES.has(response.status)) return null;
       if (!response.ok) throw new Error(`invoices: ${String(response.status)}`);
       return (await response.json()) as InvoiceList;
     },
@@ -58,12 +64,12 @@ function Invoices({ create }: { create: boolean }) {
     <section data-testid="invoices-page">
       <h1>Invoices</h1>
       {isPending ? <p data-testid="invoices-loading">Loading…</p> : null}
-      {isError ? <p data-testid="invoices-error">The invoices could not be read.</p> : null}
+      <div role="alert">{isError || data === null ? <p data-testid="invoices-error">The invoices could not be read.</p> : null}</div>
       <ul data-testid="invoices" aria-label="invoices">
         {(data?.items ?? []).map((invoice) => (
           <li key={invoice.id} data-invoice-id={invoice.id}>
             <strong>{invoice.reference}</strong>{" "}
-            <span>{`${invoice.currency} ${(invoice.amount_minor / 100).toFixed(2)}`}</span>{" "}
+            <span>{printedAmount(invoice.amount_minor, invoice.currency)}</span>{" "}
             <span>{STATE_LABELS[invoice.state] ?? invoice.state}</span>{" "}
             <time dateTime={invoice.created_at}>{invoice.created_at.slice(0, 10)}</time>
           </li>
@@ -74,53 +80,117 @@ function Invoices({ create }: { create: boolean }) {
   );
 }
 
+/** Each field's name in the API's refusals, as the form labels it (`DSN-07`). */
+const FIELDS = {
+  purchase_order_id: "Purchase order",
+  amount_minor: "Amount",
+  currency: "Currency",
+} as const;
+type Field = keyof typeof FIELDS;
+
+const isField = (path: unknown): path is Field => typeof path === "string" && Object.hasOwn(FIELDS, path);
+
+/** Why a create did not happen, and the first field to correct when one is named. */
+interface CreateRefusal {
+  text: string;
+  field?: Field;
+}
+
 /** The problem envelope's code and issues, as a refusal the person can act on (`ERR-13`). */
-function createRefusal(problem: unknown): string {
-  if (typeof problem === "object" && problem !== null) {
-    const body = problem as { code?: unknown; errors?: unknown };
-    if (body.code === "invalid_input" && Array.isArray(body.errors)) {
-      const corrections = body.errors
-        .filter((issue): issue is { path?: unknown; message?: unknown } => typeof issue === "object" && issue !== null)
-        .map((issue) => {
-          const message = typeof issue.message === "string" ? issue.message : "";
-          const path = typeof issue.path === "string" && issue.path !== "" ? issue.path : "";
-          return path === "" ? message : `${path}: ${message}`;
-        })
-        .filter((correction) => correction !== "");
-      if (corrections.length > 0) return `The invoice was not created. Correct ${corrections.join("; ")}.`;
+function createRefusal(problem: unknown): CreateRefusal {
+  const body = (typeof problem === "object" && problem !== null ? problem : {}) as { code?: unknown; errors?: unknown; correlation_id?: unknown };
+  if (body.code === "invalid_input" && Array.isArray(body.errors)) {
+    const issues = body.errors.filter(
+      (issue): issue is { path?: unknown; message: string } =>
+        typeof issue === "object" && issue !== null && typeof (issue as { message?: unknown }).message === "string",
+    );
+    const field = issues.map((issue) => issue.path).find(isField);
+    if (issues.length > 0) {
+      const corrections = issues.map(({ path, message }) => (isField(path) ? `${FIELDS[path]}: ${message}` : message));
+      return { text: `The invoice was not created. Correct ${corrections.join("; ")}.`, ...(field === undefined ? {} : { field }) };
     }
   }
-  return "The invoice was not created. Try again, and quote the correlation id to an administrator if it keeps failing.";
+  const quote = typeof body.correlation_id === "string" ? ` If it keeps failing, quote ${body.correlation_id} to an administrator.` : "";
+  return { text: `The invoice was not created. Try again.${quote}` };
 }
+
+const UNANSWERED: CreateRefusal = {
+  text: "No answer came back, so the invoice may not have been created. Press Create again: it is never created twice.",
+};
 
 function CreateForm() {
   const liveFetch = useLiveFetch();
+  const holdReload = useHoldReload();
   const draft = useDraft("invoice-create");
   const form = useRef<HTMLFormElement | null>(null);
-  const [error, setError] = useState<string | undefined>();
+  const [refusal, setRefusal] = useState<CreateRefusal | undefined>();
+  const [created, setCreated] = useState(false);
+  const [creating, setCreating] = useState(false);
+  /** Holds from the press itself, ahead of the render that shows it: a double press sends one create. */
+  const sending = useRef(false);
+  /** The last create sent and its key, kept until it is answered: the same invoice pressed again is the same create (`API-13`). */
+  const attempt = useRef<{ body: string; key: string } | undefined>(undefined);
 
-  async function submit(event: FormEvent<HTMLFormElement>): Promise<void> {
-    event.preventDefault();
-    setError(undefined);
-    const data = new FormData(event.currentTarget);
-    const response = await liveFetch("/v1/invoices", {
-      method: "POST",
-      headers: { "content-type": "application/json", accept: "application/json" },
-      body: JSON.stringify({
-        purchase_order_id: String(data.get("purchase_order_id") ?? ""),
-        amount_minor: Number(data.get("amount_minor") ?? 0),
-        currency: String(data.get("currency") ?? ""),
-      }),
-    });
-    if (!response.ok) {
-      // A refusal body that is not JSON is still a refusal; its absence is the sentinel.
-      setError(createRefusal(await response.json().catch(() => undefined)));
+  // The refusal is announced where it stands; focus goes to the field to correct.
+  useEffect(() => {
+    if (refusal?.field !== undefined) (form.current?.elements.namedItem(refusal.field) as HTMLInputElement | null)?.focus();
+  }, [refusal]);
+
+  async function create(data: FormData): Promise<void> {
+    const currency = String(data.get("currency") ?? "");
+    const amount = minorUnits(String(data.get("amount_minor") ?? ""), currency);
+    if (amount === undefined) {
+      const decimals = decimalsOf(currency);
+      setRefusal({
+        text: `The invoice was not created. Correct Amount: ${currency} is written with ${decimals === 0 ? "no" : `at most ${String(decimals)}`} decimals.`,
+        field: "amount_minor",
+      });
       return;
     }
+    const body = JSON.stringify({ purchase_order_id: String(data.get("purchase_order_id") ?? ""), amount_minor: amount, currency });
+    if (attempt.current?.body !== body) attempt.current = { body, key: crypto.randomUUID() };
+    let response: Response;
+    try {
+      response = await liveFetch("/v1/invoices", {
+        method: "POST",
+        headers: { "content-type": "application/json", accept: "application/json", "idempotency-key": attempt.current.key },
+        body,
+      });
+    } catch {
+      // The person is told, and the key kept makes the next press the same create.
+      setRefusal(UNANSWERED);
+      return;
+    }
+    if (!response.ok) {
+      // A refusal body that is not JSON is still a refusal; its absence is the sentinel.
+      setRefusal(createRefusal(await response.json().catch(() => undefined)));
+      return;
+    }
+    attempt.current = undefined;
     form.current?.reset();
     draft.markSaved();
-    await liveFetch("/v1/changes?types=billing.invoice", { headers: { accept: "application/json" } });
+    // The list follows on its own: the live layer reads the changes once a write of the page's succeeds.
+    setCreated(true);
   }
+
+  function submit(event: FormEvent<HTMLFormElement>): void {
+    event.preventDefault();
+    if (sending.current) return;
+    sending.current = true;
+    setCreating(true);
+    setRefusal(undefined);
+    setCreated(false);
+    const release = holdReload("invoice-create");
+    void create(new FormData(event.currentTarget)).finally(() => {
+      release();
+      sending.current = false;
+      setCreating(false);
+    });
+  }
+
+  /** Marks the field a refusal names, and points it at the words. */
+  const marked = (field: Field): { "aria-invalid"?: true; "aria-describedby"?: string } =>
+    refusal?.field === field ? { "aria-invalid": true, "aria-describedby": "create-refusal" } : {};
 
   return (
     <form
@@ -129,27 +199,38 @@ function CreateForm() {
         draft.ref(element);
       }}
       data-testid="invoice-create"
-      onSubmit={(event) => void submit(event)}
+      onSubmit={submit}
     >
       <h2>New invoice</h2>
       <label>
         Purchase order
-        <input name="purchase_order_id" required maxLength={64} />
+        <input name="purchase_order_id" required maxLength={64} {...marked("purchase_order_id")} />
       </label>
       <label>
         Amount
-        <input name="amount_minor" type="number" min={0} required />
+        <input name="amount_minor" type="number" min={0} step="any" required {...marked("amount_minor")} />
       </label>
       <label>
         Currency
-        <input name="currency" defaultValue="USD" required maxLength={3} />
+        <input name="currency" defaultValue="USD" required maxLength={3} {...marked("currency")} />
       </label>
       <label>
         Approval code
         <input name="approval_code" type="password" autoComplete="off" data-testid="approval-code" />
       </label>
-      <button type="submit">Create</button>
-      {error === undefined ? null : <p data-testid="create-error">{error}</p>}
+      {/* Disabled to a reader, never to the browser, which would drop the focus it holds. */}
+      <button type="submit" aria-disabled={creating}>
+        {creating ? "Creating…" : "Create"}
+      </button>
+      {/* Both regions stand before their words arrive, or a reader misses the first. */}
+      <div role="alert">
+        {refusal === undefined ? null : (
+          <p id="create-refusal" data-testid="create-error">
+            {refusal.text}
+          </p>
+        )}
+      </div>
+      <div role="status">{created ? <p data-testid="create-done">The invoice was created.</p> : null}</div>
     </form>
   );
 }
@@ -169,33 +250,53 @@ interface DisplayAnswer {
   scopes?: string[];
 }
 
+/**
+ * How long a screen keeps what it shows with no answer to its session poll: a
+ * blip leaves the wall as it is, and a screen cut off shows nobody's invoices
+ * past the five minutes a suspended one is allowed.
+ */
+const KEPT_UNANSWERED_MS = 5 * 60_000;
+
 function Display() {
   const [display, setDisplay] = useState<DisplayState>({ state: "loading" });
   /** The session poll's cadence, from the enrollment's interval and never under five seconds. */
   const [cadenceMs, setCadenceMs] = useState(5_000);
   const liveFetch = useLiveFetch();
 
+  // Each answer is a new state, which starts the wait again.
   useEffect(() => {
+    if (display.state !== "enrolled" && display.state !== "pending") return undefined;
+    const lapse = setTimeout(() => setDisplay({ state: "unavailable" }), KEPT_UNANSWERED_MS);
+    return () => clearTimeout(lapse);
+  }, [display]);
+
+  useEffect(() => {
+    const unanswered = (): void => {
+      setDisplay((shown) => (shown.state === "loading" ? { state: "unavailable" } : shown));
+    };
     const show = (body: DisplayAnswer): void => {
       if (body.state === "pending" && body.user_code !== undefined) {
         const intervalMs = Math.max(5_000, (body.interval ?? 5) * 1_000);
         setCadenceMs(intervalMs);
         setDisplay({ state: "pending", code: body.user_code, verification: body.verification_uri ?? "", intervalMs });
-      } else if (body.state === "enrolled") {
-        setDisplay({ state: "enrolled", scopes: body.scopes ?? [] });
+      } else if (body.state === "enrolled" && body.scopes !== undefined) {
+        setDisplay({ state: "enrolled", scopes: body.scopes });
       } else {
-        setDisplay({ state: "unavailable" });
+        // The kernel did not answer the app, which knows no more than its last answer.
+        unanswered();
       }
     };
     const read = async (signal: AbortSignal): Promise<PollResult> => {
       try {
         let response = await liveFetch("/api/display/session", { headers: { accept: "application/json" }, signal });
         if (!response.ok) {
-          setDisplay({ state: "unavailable" });
+          unanswered();
           return { ok: false };
         }
         let body = (await response.json()) as DisplayAnswer;
         if (body.state === "not_enrolled") {
+          // The kernel answered that this screen has no session, so what it shows goes before a new code is had.
+          setDisplay({ state: "loading" });
           // The GET is read-only: starting an enrollment is this POST's act.
           response = await liveFetch("/api/display/enroll", { method: "POST", headers: { accept: "application/json" }, signal });
           body = response.ok ? ((await response.json()) as DisplayAnswer) : { state: "unavailable" };
@@ -204,7 +305,7 @@ function Display() {
         return { ok: true };
       } catch (error) {
         // A read the poll aborted (hidden, stopped, superseded) changes nothing on screen; one past its deadline does.
-        if (showsReadFailure(signal)) setDisplay({ state: "unavailable" });
+        if (showsReadFailure(signal)) unanswered();
         throw error;
       }
     };
@@ -239,7 +340,14 @@ function Display() {
       </main>
     );
   }
-  if (display.state === "unavailable") return <main />;
+  if (display.state === "unavailable") {
+    return (
+      <main>
+        <h1>Invoices</h1>
+        <p data-testid="display-unavailable">This screen cannot show the invoices right now. It tries again on its own.</p>
+      </main>
+    );
+  }
   return (
     <main>
       <h1>Set up this screen</h1>
@@ -268,8 +376,12 @@ function PersonHeader({ path }: { path: string }) {
 
 function Screen() {
   const path = window.location.pathname;
-  if (path === "/display") return <Display />;
   const task = /^\/agent-tasks\/([^/]+)$/.exec(path);
+  const title = path === "/display" ? "Invoices screen" : task === null ? "Invoices" : "Agent task";
+  useEffect(() => {
+    document.title = `${title} · Fixture app`;
+  }, [title]);
+  if (path === "/display") return <Display />;
   return (
     <>
       <PersonHeader path={path} />

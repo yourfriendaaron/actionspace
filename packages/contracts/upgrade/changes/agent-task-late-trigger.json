@@ -1,0 +1,7 @@
+{
+  "fixtures": [
+    {
+      "what": "An agent task whose model finishes or hands off while a trigger it has not read is waiting takes another round with that trigger in its history. With no round or time left, a finish becomes a handoff with round_limit or wall_clock_limit, and every handoff, the agent's own included, names the records of the triggers no answered round read. A test that signals a trigger during a task's last model call scripts one more model reply."
+    }
+  ]
+}

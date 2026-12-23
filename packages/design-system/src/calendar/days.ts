@@ -176,14 +176,21 @@ export function keyFor(id: string, occurrence?: CalendarTime): string {
 export const UNTITLED = "(No title)";
 
 /**
- * The events the calendar can draw: one without a start or an end, or with
- * one no date reads, is left off, and a blank title reads `UNTITLED`.
+ * Why the calendar cannot draw an event, or null when it can. An all-day event
+ * whose end is not after its start is drawn on its first day.
  */
+export function undrawnReason(event: CalendarEvent): string | null {
+  const start = typeof event.start === "string" ? Date.parse(event.start) : NaN;
+  const end = typeof event.end === "string" ? Date.parse(event.end) : NaN;
+  if (Number.isNaN(start) || Number.isNaN(end)) return "has no start or end that reads as a date";
+  return end < start && !isAllDay(event) ? "ends before it starts" : null;
+}
+
+/** The events the calendar can draw (`undrawnReason`), with a blank title read as `UNTITLED`. */
 export function drawable(events: readonly CalendarEvent[]): CalendarEvent[] {
   const drawn: CalendarEvent[] = [];
   for (const event of events) {
-    if (typeof event.start !== "string" || typeof event.end !== "string") continue;
-    if (Number.isNaN(Date.parse(event.start)) || Number.isNaN(Date.parse(event.end))) continue;
+    if (undrawnReason(event) !== null) continue;
     const title = typeof event.title === "string" ? event.title.trim() : "";
     drawn.push(title === "" ? { ...event, title: UNTITLED } : event);
   }
@@ -285,9 +292,10 @@ export function shortDayLabel(day: string): string {
   return formatInZone(noon(day), { timeZone: "UTC", locale: LOCALE, month: "long", day: "numeric" });
 }
 
-/** What a piece of an event that began on an earlier day says in its time's place, beside FullCalendar's "<" mark: "From Nov 11". */
-export function continuedLabel(day: string): string {
-  return `From ${formatInZone(noon(day), { timeZone: "UTC", locale: LOCALE, month: "short", day: "numeric" })}`;
+/** What a piece of an event that began on an earlier day says in its time's place, beside FullCalendar's "<" mark: "From Nov 11", with the year when it is not that of `shown`, the first day drawn. */
+export function continuedLabel(day: string, shown: string): string {
+  const year = day.slice(0, 4) === shown.slice(0, 4) ? undefined : "numeric";
+  return `From ${formatInZone(noon(day), { timeZone: "UTC", locale: LOCALE, month: "short", day: "numeric", year })}`;
 }
 
 /** The heading over a view: "November 2026", "November 16 – 22, 2026", or the day itself. */
@@ -344,24 +352,29 @@ function isDayString(value: string): boolean {
 }
 
 /**
- * The team days an event is on: an all-day event's days from its start to the
- * day before its end; a timed event's from the team day it starts on to the
- * team day of its last instant, so one that ends at midnight is not on the
- * next day.
+ * The first and last team day an event is on: an all-day event's from its
+ * start to the day before its end; a timed event's from the team day it starts
+ * on to the team day of its last instant, so one that ends at midnight is not
+ * on the next day.
  */
-export function eventDays(event: CalendarEvent, timeZone: string): string[] {
+export function eventSpan(event: CalendarEvent, timeZone: string): CalendarRange {
   const allDay = event.allDay === true || isDayString(event.start);
   const first = allDay ? event.start.slice(0, 10) : teamDate(new Date(event.start), timeZone);
   const lastInstant = Math.max(Date.parse(event.start), Date.parse(event.end) - 1);
   const last = allDay
     ? addCalendarDays(event.end.slice(0, 10), -1)
     : teamDate(new Date(lastInstant), timeZone);
-  const days = [first];
-  for (let at = first; at < last && days.length < 366; ) {
-    at = addCalendarDays(at, 1);
-    days.push(at);
-  }
-  return days;
+  return { start: first, end: last < first ? first : last };
+}
+
+/** Whether a run of days has `day` in it. */
+function isOn(span: CalendarRange, day: string): boolean {
+  return span.start <= day && day <= span.end;
+}
+
+/** The days of `days`, in order, that `span` is on, so an event of a hundred years costs the days asked about. */
+export function daysWithin(span: CalendarRange, days: readonly string[]): string[] {
+  return days.filter((day) => isOn(span, day));
 }
 
 /** Whether the event is all-day: flagged, or given as bare days. */
@@ -378,15 +391,17 @@ export function eventTime(event: CalendarEvent, timeZone: string): string {
 /**
  * When an event is, in words, in the team's zone: "Monday, October 5, 9:00 AM
  * to 10:00 AM"; one across midnight names both days; an all-day event reads
- * "Tuesday, October 6, all day", or "Tuesday, October 6 to Thursday, October 8, all day".
+ * "Tuesday, October 6, all day", or "Tuesday, October 6 to Thursday, October 8,
+ * all day". One that ends in another year names both years.
  */
 export function whenLabel(event: CalendarEvent, timeZone: string): string {
+  const { start: first, end: last } = eventSpan(event, timeZone);
+  // The day the words end on: midnight names the day it starts, though the event is not on it.
+  const named = isAllDay(event) ? last : teamDate(new Date(event.end), timeZone);
+  const year = first.slice(0, 4) === named.slice(0, 4) ? undefined : "numeric";
   const day = (at: Date, zone: string): string =>
-    formatInZone(at, { timeZone: zone, locale: LOCALE, weekday: "long", month: "long", day: "numeric" });
+    formatInZone(at, { timeZone: zone, locale: LOCALE, weekday: "long", month: "long", day: "numeric", year });
   if (isAllDay(event)) {
-    const days = eventDays(event, timeZone);
-    const first = days[0] ?? event.start.slice(0, 10);
-    const last = days[days.length - 1] ?? first;
     return first === last ? `${day(noon(first), "UTC")}, all day` : `${day(noon(first), "UTC")} to ${day(noon(last), "UTC")}, all day`;
   }
   const start = new Date(event.start);
@@ -490,10 +505,10 @@ export function visibleHours(
 ): { slotMinTime: string; slotMaxTime: string } {
   let first = Math.max(0, Math.min(minutesOf(hours.start), minutesOf(hours.end)) - MARGIN_MINUTES);
   let last = Math.min(24 * 60, Math.max(minutesOf(hours.start), minutesOf(hours.end)) + MARGIN_MINUTES);
-  const shown = new Set(days);
   for (const event of events) {
-    if (event.allDay === true || isDayString(event.start)) continue;
-    if (!eventDays(event, timeZone).some((day) => shown.has(day))) continue;
+    if (isAllDay(event)) continue;
+    const span = eventSpan(event, timeZone);
+    if (!days.some((day) => isOn(span, day))) continue;
     const start = wallClock(Date.parse(event.start), timeZone);
     const end = wallClock(Date.parse(event.end), timeZone);
     if (start.day !== end.day) {
@@ -542,7 +557,7 @@ export function openingView(
 /** The events on `day`, in time order: all-day first, then by start, then the longer first. */
 export function eventsOn(events: readonly CalendarEvent[], day: string, timeZone: string): CalendarEvent[] {
   return events
-    .filter((event) => eventDays(event, timeZone).includes(day))
+    .filter((event) => isOn(eventSpan(event, timeZone), day))
     .sort((a, b) => {
       const allDay = Number(b.allDay === true || isDayString(b.start)) - Number(a.allDay === true || isDayString(a.start));
       if (allDay !== 0) return allDay;

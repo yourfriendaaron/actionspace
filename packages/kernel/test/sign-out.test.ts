@@ -128,7 +128,7 @@ function kernelSignOut(
 describe("POST /sign-out", () => {
   const surface = (onSessionEnded: (subject: string, correlationId?: string) => Promise<void>) => kernelSignOut(onSessionEnded);
 
-  it("clears the session and the flow cookie and records the end once", async () => {
+  it("clears the session and every flow cookie and records the end once", async () => {
     const ended: { subject: string; correlationId?: string }[] = [];
     const app = surface(async (subject, correlationId) => {
       ended.push({ subject, ...(correlationId === undefined ? {} : { correlationId }) });
@@ -142,7 +142,7 @@ describe("POST /sign-out", () => {
       headers: {
         "sec-fetch-site": "same-origin",
         origin: ORIGIN,
-        cookie: `k_session=${session}; k_flow=${flow}`,
+        cookie: `k_session=${session}; k_flow=${flow}; k_flow.st_nonce_0123456=${flow}; k_flow.st_nonce_6543210=${flow}; k_flow.short=x; k_flower=x`,
       },
     });
 
@@ -152,8 +152,8 @@ describe("POST /sign-out", () => {
     expect(cookies.filter((cookie) => cookie.startsWith("k_session=;")).length).toBe(1);
     for (const cookie of cookies) expect(cookie).toContain("Max-Age=0");
     expect(ended).toEqual([{ subject: PERSON, correlationId: "cor_signout_01" }]);
-    // The flow cookie a sign-in leaves behind is cleared too, so no flow outlives the session.
-    expect(cookies.filter((cookie) => cookie.startsWith("k_flow=;")).length).toBe(1);
+    // Every flow cookie a sign-in leaves behind is cleared too, so no flow outlives the session; no other cookie is.
+    expect(cookies.map((cookie) => cookie.split("=")[0]).sort()).toEqual(["k_flow", "k_flow.st_nonce_0123456", "k_flow.st_nonce_6543210", "k_session"]);
   });
 
   for (const [why, findBySubject] of [
@@ -202,7 +202,7 @@ describe("the chain through apps built on the web-session kit", () => {
 
   /** One app built on the kit, signed in through its own fake kernel. */
   function kitApp(name: string) {
-    const fake = fakeKernelOAuth();
+    const fake = fakeKernelOAuth({ redirectUris: [`${appOrigin(name)}/auth/callback`] });
     const kit = createWebSession({
       app: name,
       origin: appOrigin(name),

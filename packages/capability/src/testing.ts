@@ -5,6 +5,8 @@
  * memory (`memoryRuntimePorts`). Never imported by shipping code.
  */
 
+import { inTurns } from "./in-turns.js";
+import { storedText } from "./stored-text.js";
 import { ADDRESS_LOOKUP_BATCH_LIMIT, AddressBatchTooLarge } from "./address-lookup.js";
 import type { AddressLookup } from "./address-lookup.js";
 import type { RoleLookup } from "./role-lookup.js";
@@ -105,6 +107,7 @@ export {
   PAYMENT_KIT_CHECKS,
   PAYMENT_KIT_NOW,
   PAYMENT_KIT_RETRY_AFTER_SECONDS,
+  PAYMENT_KIT_WARNINGS,
   PAYMENT_KIT_WIRE_CHECKS,
   paymentKitRequests,
   runPaymentProviderKit,
@@ -118,6 +121,8 @@ export type {
   PaymentKitOptions,
   PaymentKitReport,
   PaymentKitRequests,
+  PaymentKitWarning,
+  PaymentKitWarningName,
 } from "./payment-provider-kit.js";
 export { fakeKernelOAuth } from "./surfaces/web-session/fake-kernel.js";
 export type { FakeKernelCalls, FakeKernelFault, FakeKernelOAuth, FakeKernelOAuthOptions } from "./surfaces/web-session/fake-kernel.js";
@@ -520,9 +525,10 @@ export interface MemoryNotificationRow {
   next_attempt_at: Date;
   outcome_at: Date | null;
   refusal_status: number | null;
-  /** `NTF-08b`: an agent invocation's staging: its envelope, the agent and the person it acted for. */
+  /** `NTF-08b`: an agent invocation's staging: its envelope and the agent. */
   envelope_id?: string;
   principal_sub?: string;
+  /** The person the staging acted for. */
   origin_sub?: string;
 }
 
@@ -535,6 +541,8 @@ export interface MemoryStaging {
   readonly idempotency_key: string;
   readonly staged_at: Date;
   readonly correlation_id?: string;
+  /** The person the staging acted for, whose turn the row is claimed in (`ARCH-22k`); the recipient where a test names none. */
+  readonly origin_sub?: string;
   /** `NTF-08b`: staged by an agent invocation under this envelope, by `principal_sub` for `origin_sub`. */
   readonly agent?: { readonly envelope_id: string; readonly principal_sub: string; readonly origin_sub: string };
 }
@@ -578,7 +586,7 @@ export function createMemoryNotificationDrainStore(): MemoryNotificationDrainSto
         kind: staging.kind.name,
         recipient_sub: staging.recipient_sub,
         record_id: staging.record_id,
-        parameters: structuredClone(staging.parameters),
+        parameters: storedText(staging.parameters),
         idempotency_key: staging.idempotency_key,
         correlation_id: staging.correlation_id ?? `cor_staging_${id}`,
         staged_at: staging.staged_at,
@@ -589,6 +597,7 @@ export function createMemoryNotificationDrainStore(): MemoryNotificationDrainSto
         next_attempt_at: staging.staged_at,
         outcome_at: null,
         refusal_status: null,
+        ...(staging.origin_sub === undefined ? {} : { origin_sub: staging.origin_sub }),
         ...(staging.agent === undefined ? {} : { ...staging.agent }),
       });
       return id;
@@ -602,10 +611,10 @@ export function createMemoryNotificationDrainStore(): MemoryNotificationDrainSto
       Object.assign(row, { status: "pending", refusal_status: null, next_attempt_at: now, retry_from: now });
     },
     claimDue(now, lease_until, limit) {
-      const due = rows
+      const claimable = rows
         .filter((row) => owed(row) && row.next_attempt_at.getTime() <= now.getTime())
-        .sort((a, b) => a.next_attempt_at.getTime() - b.next_attempt_at.getTime() || Number(a.id) - Number(b.id))
-        .slice(0, limit);
+        .sort((a, b) => a.next_attempt_at.getTime() - b.next_attempt_at.getTime() || Number(a.id) - Number(b.id));
+      const due = inTurns(claimable, (row) => row.origin_sub ?? row.recipient_sub).slice(0, limit);
       for (const row of due) row.next_attempt_at = lease_until;
       return Promise.resolve(
         due.map((row) => ({

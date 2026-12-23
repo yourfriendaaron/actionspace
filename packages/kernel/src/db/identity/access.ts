@@ -97,9 +97,12 @@ export interface AccessStore {
    */
   lockPerson(subject: string): Promise<{ email: string } | undefined>;
   /**
-   * Takes `FOR SHARE` on every person the kernel holds at this lower-cased
-   * address, for the unit's transaction, so an invite made for it waits
-   * behind a removal of that person (`lockPerson`) and reads after it commits.
+   * Locks every person the kernel holds at this lower-cased address as
+   * `lockPerson` does, for the unit's transaction, so an invite made for it
+   * waits behind a removal of that person and reads after it commits.
+   * Exclusive, since a unit may go on to lock the person: two that shared the
+   * row would each wait for the other to let go. In subject order, so two
+   * units locking one address's people never cross.
    */
   lockAddress(email: string): Promise<void>;
   /** The person the kernel holds at this lower-cased address, if any. */
@@ -231,7 +234,7 @@ export function createAccessStore(client: SqlClient): AccessStore {
     },
 
     async lockAddress(email) {
-      await client.query(`SELECT 1 FROM kernel.kernel_user WHERE lower(btrim(email)) = $1 FOR SHARE`, [email]);
+      await client.query(`SELECT 1 FROM kernel.kernel_user WHERE lower(btrim(email)) = $1 ORDER BY subject FOR UPDATE`, [email]);
     },
 
     async listPeople(subject) {

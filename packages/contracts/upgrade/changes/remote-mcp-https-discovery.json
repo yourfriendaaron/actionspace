@@ -1,0 +1,8 @@
+{
+  "steps": [
+    {
+      "when": "an app with a remote MCP connector",
+      "do": "Nothing required where the vendor serves https throughout. An https MCP server whose metadata names an http authorization server, or an http authorization, token or revocation endpoint, is refused with connector_oauth_invalid; disconnecting from it still removes the stored connection. A local server configured over http keeps working."
+    }
+  ]
+}

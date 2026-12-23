@@ -46,8 +46,10 @@
 
 import { AsyncLocalStorage } from "node:async_hooks";
 import type { DomainHandles, Logger, UnitHandle, UnitOfWork } from "@yourfriendaaron/capability";
+import { commitOn } from "./commit.js";
 import { assertIdentifier } from "./identifier.js";
 import { openConnection } from "./pool.js";
+import { UNIT_SAVEPOINT } from "./transaction.js";
 import type { Queryable, RuntimePgConnection } from "./types.js";
 
 export interface PgDomainHandlesConfig {
@@ -181,7 +183,7 @@ export function createPgDomainHandles(config: PgDomainHandlesConfig): PgDomainHa
           // `ended` again once the connection is taken: a unit that ended meanwhile runs nothing more.
           if (ended) throw unitEnded();
           result = await run(held);
-          await held.query("COMMIT");
+          await commitOn(held);
         } catch (error) {
           await held.query("ROLLBACK").catch(() => undefined);
           await held.release();
@@ -281,7 +283,8 @@ export function createPgDomainHandles(config: PgDomainHandlesConfig): PgDomainHa
         }
         const held = connection as RuntimePgConnection;
         try {
-          await held.query(statement);
+          if (statement === "COMMIT") await commitOn(held);
+          else await held.query(statement);
         } catch (error) {
           if (statement === "COMMIT") await held.query("ROLLBACK").catch(() => undefined);
           throw error;
@@ -295,6 +298,32 @@ export function createPgDomainHandles(config: PgDomainHandlesConfig): PgDomainHa
         domain: args.domain,
         read_only: args.read_only,
         handle,
+        savepoint: async (work) => {
+          if (ended) throw unitEnded();
+          // Each statement is its own transaction: a failed one aborts nothing after it.
+          if (releases) return work();
+          // On an unopened unit it waits for the work's first statement, so work that sends none takes no connection (`DATA-14`).
+          const take = { text: UNIT_SAVEPOINT.take, values: undefined };
+          if (opening === undefined) first.push(take);
+          else await handle.query(take.text);
+          const unsent = (): boolean => {
+            if (opening !== undefined) return false;
+            first.splice(first.indexOf(take), 1);
+            return true;
+          };
+          try {
+            const result = await work();
+            if (unsent()) return result;
+            // Refused when `work` caught a failed statement of its own: that is its failure too.
+            await handle.query(UNIT_SAVEPOINT.release);
+            return result;
+          } catch (error) {
+            if (unsent()) throw error;
+            await handle.query(UNIT_SAVEPOINT.rollback);
+            await handle.query(UNIT_SAVEPOINT.release);
+            throw error;
+          }
+        },
         commit: () => end("COMMIT"),
         rollback: () => end("ROLLBACK"),
       };

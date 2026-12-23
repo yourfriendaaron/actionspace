@@ -27,11 +27,12 @@ import { declareAuthorizationCapabilities } from "../../src/capabilities/authori
 import { declareGrantCapabilities } from "../../src/capabilities/grants/grants.js";
 import type { KernelDatabase } from "../../src/db-client.js";
 import { createAccessStore } from "../../src/db/identity/access.js";
-import { createRefreshTokenStore } from "../../src/db/identity/protocol.js";
+import { createAuthorizationCodeStore, createRefreshTokenStore, createServicePrincipalStore } from "../../src/db/identity/protocol.js";
 import { createKernelUserStore, fillMissingDisplayName } from "../../src/db/identity/users.js";
 import { createKernelHandles } from "../../src/db/runtime/units.js";
 import { SESSIONS_ENDED_REASON, endPersonSessions } from "../../src/domain/authorization.js";
 import type { AuthorizationListing, PersonAuthorization } from "../../src/domain/authorization.js";
+import { resumeServicePrincipal, suspendServicePrincipal } from "../../src/domain/principals.js";
 import { sessionEndedFor } from "../../src/identity/session-cutoff.js";
 import { prefixedId } from "../../src/id/ulid.js";
 import { resetKernelIdentity } from "../../src/identity/policy.js";
@@ -41,14 +42,15 @@ import { KERNEL_LOG_EVENTS } from "../../src/log-events.js";
 import { createAssertionFirstSignIn, createInviteRedemptionSink, signedInSink } from "../../src/runtime.js";
 import { APP_AUDIENCE, ISSUER, NOTES_APP, configureFixtureIdentity } from "../identity-fixture.js";
 import { liveDbConfig } from "../../../runtime-pg/test/live/env.js";
+import { runRoles } from "../../../runtime-pg/test/live/run-roles.js";
 import { runtimeDatabase } from "./runtime-database.js";
 
-const ROLES: KernelDatabaseRoles = {
+const ROLES: KernelDatabaseRoles = runRoles({
   owner: "kernel_access_live_owner",
   runtime: "kernel_access_live_runtime",
   operator: "kernel_access_live_operator",
   readOnly: "kernel_access_live_readonly",
-};
+}).roles;
 
 const ADMIN = "usr_01KACCESSLIVEADM1N000000A";
 const APP_ID = "app_01ACCESSLIVENOTES";
@@ -201,7 +203,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   resetKernelIdentity();
-  await db?.close();
+  await db?.close({ dropRoles: Object.values(ROLES) });
 });
 
 const NOTES_USER = (subject: string) => `${subject}:${APP_ID}:${ROLE_ID}`;
@@ -594,6 +596,40 @@ describe("end_person_sessions against a code redemption in flight", () => {
   });
 });
 
+describe("the suspension of an agent client, as the runtime role", () => {
+  it("spends the client's unredeemed codes, at the suspend and again at the resume, and no other client's", async () => {
+    const client = prefixedId("svc");
+    await db.raw(`INSERT INTO kernel.app (id, name, audience, is_agent_client) VALUES ($1, 'helper', 'https://helper.fixture.test', true)`, [client]);
+    await db.raw(`INSERT INTO kernel.service_principal (id, name) VALUES ($1, 'helper')`, [client]);
+    const codes = createAuthorizationCodeStore(kernelDb);
+    const approve = (codeHash: string, clientId: string) =>
+      codes.insert({
+        codeHash,
+        clientId,
+        subject: ADMIN,
+        redirectUri: "https://helper.fixture.test/callback",
+        codeChallenge: "challenge",
+        codeChallengeMethod: "S256",
+        resource: APP_AUDIENCE,
+        grantedScopes: [],
+        issuedAt: now,
+        expiresAt: new Date(now.getTime() + 60_000),
+      });
+    const held = { principals: createServicePrincipalStore(kernelDb), refreshTokens: createRefreshTokenStore(kernelDb) };
+
+    await approve("hash-helper-before", client);
+    await approve("hash-notes-before", APP_ID);
+    await suspendServicePrincipal(held, { id: client, now });
+    // An approval that passed its live check before the suspend committed lands after it.
+    await approve("hash-helper-raced", client);
+    await resumeServicePrincipal(held, { id: client, now });
+
+    expect(await codes.consume("hash-helper-before", now)).toBe(false);
+    expect(await codes.consume("hash-helper-raced", now)).toBe(false);
+    expect(await codes.consume("hash-notes-before", now)).toBe(true);
+  });
+});
+
 describe("end_person_sessions, as the runtime role", () => {
   const state = async (subject: string) => ({
     grants: (await db.raw(`SELECT 1 FROM kernel.user_app_role WHERE user_subject = $1`, [subject])).rows.length,
@@ -829,6 +865,29 @@ describe("remove_all_access, as the runtime role", () => {
     expect(await rolesOf(subject)).toEqual(["notes.user"]);
   });
 
+  it("answers two invites at once to a person the kernel holds, one after the other, leaving one role", async () => {
+    const subject = await signIn("idp-two-invites", "two-invites@fixture.test", "Tia Twice");
+    const holder = await db.connect();
+    let invites: Promise<PromiseSettledResult<unknown>[]> | undefined;
+    try {
+      // Lets a shared lock through and holds an exclusive one, so both invites stand at the person at once.
+      await holder.query("BEGIN");
+      await holder.query(`SELECT 1 FROM kernel.kernel_user WHERE subject = $1 FOR KEY SHARE`, [subject]);
+      invites = Promise.allSettled(
+        ["notes.user", "notes.editor"].map((role) => call("invite_user", { email: "two-invites@fixture.test", app: "notes", role })),
+      );
+      await vi.waitFor(async () => expect(await waitingLocks()).toBe(2), { timeout: 10_000, interval: 50 });
+      await holder.query("COMMIT");
+    } catch (error) {
+      await holder.query("ROLLBACK").catch(() => undefined);
+      throw error;
+    } finally {
+      await holder.release();
+    }
+    expect((await invites).map((result) => (result.status === "fulfilled" ? "ok" : String(result.reason)))).toEqual(["ok", "ok"]);
+    expect(await rolesOf(subject)).toHaveLength(1);
+  });
+
   it("redeems nothing a removal cancelled while the redemption waited on it", async () => {
     const subject = await signIn("idp-late-redeem", "late-redeem@fixture.test", "Lou Late");
     await db.raw(
@@ -875,7 +934,7 @@ describe("remove_all_access, as the runtime role", () => {
     let settled = false;
     try {
       await signingIn.query("BEGIN");
-      await signingIn.query(`SELECT 1 FROM kernel.kernel_user WHERE lower(btrim(email)) = 'role-race@fixture.test' FOR SHARE`);
+      await signingIn.query(`SELECT 1 FROM kernel.kernel_user WHERE lower(btrim(email)) = 'role-race@fixture.test' FOR UPDATE`);
       change = call("set_app_role", { user_subject: subject, app: "notes", role: "notes.editor" }).finally(() => {
         settled = true;
       });
@@ -1093,6 +1152,41 @@ describe("Automatic grants at sign-in (AUTHZ-14), as the runtime role", () => {
     later(60);
     await signIn("idp-auto-revoked", "revoked@auto.test");
     expect(await rolesOf(subject)).toEqual([]);
+  });
+
+  it("marks removed a person whose last two roles are revoked at once, so an automatic grant declared later gives nothing back", async () => {
+    declare([]);
+    try {
+      const subject = await signIn("idp-auto-two-revokes", "two-revokes@auto.test");
+      const grantIds: string[] = [];
+      for (const role of ["notes.user", "notes.editor"]) {
+        const granted = (await call("grant_role", { user_subject: subject, app: "notes", role })) as { grant_id: string };
+        grantIds.push(granted.grant_id);
+      }
+      // Each revoke holds its transaction open until the other has settled too, or waits on it.
+      let settled = 0;
+      const overlapping = new Registry();
+      declareGrantCapabilities(
+        {
+          onGrantChange: async () => {
+            settled += 1;
+            await vi.waitFor(async () => expect(settled === 2 || (await waitingLocks()) > 0).toBe(true), { timeout: 10_000, interval: 50 });
+          },
+        },
+        overlapping,
+      );
+      const revoke = overlapping.get("revoke_role")!;
+      await Promise.all(grantIds.map((grant_id) => invoke(revoke, { grant_id }, admin(), META)));
+      expect(await rolesOf(subject)).toEqual([]);
+
+      declare([DECLARATION]);
+      later(60);
+      await signIn("idp-auto-two-revokes", "two-revokes@auto.test");
+      expect(await rolesOf(subject)).toEqual([]);
+      expect((await listing()).removed.map((row) => row.subject)).toContain(subject);
+    } finally {
+      declare([DECLARATION]);
+    }
   });
 
   it("keeps Remove all access: a sign-in after it grants nothing", async () => {

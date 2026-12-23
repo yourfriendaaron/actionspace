@@ -43,10 +43,9 @@ import { createIsolatedDatabase } from "../../../runtime-pg/src/test-support/ind
 import type { IsolatedDatabase } from "../../../runtime-pg/src/test-support/index.js";
 import { NEEDS_SUPERUSER, canManageRoles } from "../../../runtime-pg/test/live/support.js";
 import { liveDbConfig } from "../../../runtime-pg/test/live/env.js";
-import { AUDIENCE, ORIGIN, applyExample, composeMetrics, rolesOf } from "./metrics-compose.js";
+import { AUDIENCE, ORIGIN, ROLES, applyExample, composeMetrics } from "./metrics-compose.js";
 import type { Composed } from "./metrics-compose.js";
 
-const ROLES = rolesOf(`mjrn${randomBytes(3).toString("hex")}`);
 const APP_CLIENT = "app_billing";
 const APP_SECRET = randomBytes(24).toString("hex");
 const KERNEL = "https://kernel.test";
@@ -72,9 +71,9 @@ beforeAll(async () => {
   db = await createIsolatedDatabase(liveDbConfig, { maxConnections: 8 });
   rolesMade = await canManageRoles(db.raw);
   if (!rolesMade) return;
-  dir = await applyExample(db, ROLES);
+  dir = await applyExample(db);
   await insertSeed((sql, values) => db.raw(sql, [...values]));
-  composed = await composeMetrics(db, { roles: ROLES, now });
+  composed = await composeMetrics(db, { now });
 });
 
 afterAll(async () => {

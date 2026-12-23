@@ -469,36 +469,48 @@ export function outcomeOf(item: InboxItemRow): ConfirmationOutcome {
   };
 }
 
-/** Delivers one resolved item's outcome and records it; a failure waits for the drain's backoff. Never throws. */
+/**
+ * Delivers one resolved item's outcome and records it; a failure waits for the
+ * drain's backoff. Never throws: a delivery the kernel could not record stays
+ * owed, and the drain delivers it again.
+ */
 export async function deliverOutcome(
   deps: Pick<InboxDrainDeps, "transaction" | "delivery" | "logger">,
   item: InboxItemRow,
   now: Date,
 ): Promise<boolean> {
   if (item.onConfirm === undefined) return false;
-  try {
-    await deps.delivery.deliver({
-      app: item.app,
-      on_confirm: item.onConfirm,
-      outcome: outcomeOf(item),
-      correlation_id: item.correlationId,
-    });
-  } catch {
-    const wait = Math.min(
-      INBOX_TIMING.delivery_backoff_base_seconds * 2 ** item.deliveryAttempts,
-      INBOX_TIMING.delivery_backoff_max_seconds,
-    );
-    await deps.transaction(({ store }) => store.markDeliveryFailed(item.id, new Date(now.getTime() + wait * 1000)));
-    // Identifiers only (`SEC-05`); the cause may carry the app's answer.
+  // Identifiers only (`SEC-05`): a refused delivery's cause may carry the app's answer.
+  const failed = (cause: { error_name?: string }): false => {
     deps.logger.internal("inbox_outcome_delivery_failed", {
       inbox_item_id: item.id,
       attempts: item.deliveryAttempts + 1,
       correlation_id: item.correlationId,
+      ...cause,
     });
     return false;
+  };
+  try {
+    try {
+      await deps.delivery.deliver({
+        app: item.app,
+        on_confirm: item.onConfirm,
+        outcome: outcomeOf(item),
+        correlation_id: item.correlationId,
+      });
+    } catch {
+      const wait = Math.min(
+        INBOX_TIMING.delivery_backoff_base_seconds * 2 ** item.deliveryAttempts,
+        INBOX_TIMING.delivery_backoff_max_seconds,
+      );
+      await deps.transaction(({ store }) => store.markDeliveryFailed(item.id, new Date(now.getTime() + wait * 1000)));
+      return failed({});
+    }
+    await deps.transaction(({ store }) => store.markDelivered(item.id, now));
+    return true;
+  } catch (error) {
+    return failed({ error_name: error instanceof Error ? error.name : "unknown" });
   }
-  await deps.transaction(({ store }) => store.markDelivered(item.id, now));
-  return true;
 }
 
 /**

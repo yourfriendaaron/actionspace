@@ -52,6 +52,9 @@
  *   which runs nothing, or in a module
  *   imported beside it, which runs first; a module under the directory is
  *   itself a script and judged as one;
+ * - a `require` of the guard's package with no call after it, and a call whose
+ *   `databases` is an empty list, which `checkLocalOnlyGuardCalled` reports
+ *   under an id of its own;
  * - a guard handed a manifest or database other than the ones the script
  *   uses;
  * - a script outside the directories handed in. `checkRepository` hands in
@@ -69,10 +72,11 @@
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { isAbsolute, join, posix } from "node:path";
 import ts from "typescript";
-import type { Check, LocatedFinding } from "./check.js";
+import type { AppView, Check, LocatedFinding } from "./check.js";
 import { cite } from "./cite.js";
 import { parseSource } from "./module-graph.js";
 import { filesUnder, isScriptFile, repositoryDirectory } from "./repository-tree.js";
+import type { RepositoryTree } from "./repository-tree.js";
 
 /** The guard, the package it is bound from, and the keys its argument names. */
 export const LOCAL_ONLY_GUARD = {
@@ -286,17 +290,12 @@ function leads(source: ts.SourceFile, guards: (statement: ts.Statement) => boole
   return false;
 }
 
-/** Whether the module makes the guard call as its first statement that is not inert. */
-function guarded(source: ts.SourceFile): boolean {
+/** The object literal a statement hands the guard, where the statement is the guard call naming both keys. */
+function guardTargets(source: ts.SourceFile): (statement: ts.Statement) => ts.ObjectLiteralExpression | undefined {
   const { direct, namespaces } = guardBindings(source);
   const { name } = LOCAL_ONLY_GUARD;
-  // The `require` that binds the guard runs where it stands, so it counts only ahead of the script's first act.
-  const binds = (statement: ts.Statement): boolean =>
-    ts.isVariableStatement(statement) &&
-    (statement.declarationList.flags & ts.NodeFlags.Const) !== 0 &&
-    statement.declarationList.declarations.some((declaration) => required(declaration.initializer) === LOCAL_ONLY_GUARD.from);
-  const calls = (statement: ts.Statement): boolean => {
-    if (!ts.isExpressionStatement(statement) || !ts.isCallExpression(statement.expression)) return false;
+  return (statement) => {
+    if (!ts.isExpressionStatement(statement) || !ts.isCallExpression(statement.expression)) return undefined;
     const { expression: callee, arguments: args } = statement.expression;
     const bound =
       (ts.isIdentifier(callee) && direct.has(callee.text)) ||
@@ -305,11 +304,50 @@ function guarded(source: ts.SourceFile): boolean {
         namespaces.has(callee.expression.text) &&
         callee.name.text === name);
     const [target] = args;
-    if (!bound || target === undefined || !ts.isObjectLiteralExpression(target)) return false;
+    if (!bound || target === undefined || !ts.isObjectLiteralExpression(target)) return undefined;
     const named = target.properties.map((property) => (property.name !== undefined && ts.isIdentifier(property.name) ? property.name.text : ""));
-    return LOCAL_ONLY_GUARD.names.every((key) => named.includes(key));
+    return LOCAL_ONLY_GUARD.names.every((key) => named.includes(key)) ? target : undefined;
   };
-  return leads(source, (statement) => binds(statement) || calls(statement));
+}
+
+/** Whether a statement is the `const … = require` of the guard's package. */
+function bindsGuard(statement: ts.Statement): statement is ts.VariableStatement {
+  return (
+    ts.isVariableStatement(statement) &&
+    (statement.declarationList.flags & ts.NodeFlags.Const) !== 0 &&
+    statement.declarationList.declarations.some((declaration) => required(declaration.initializer) === LOCAL_ONLY_GUARD.from)
+  );
+}
+
+/** Whether the module binds the guard by `require` or calls it as its first statement that is not inert. */
+function guarded(source: ts.SourceFile): boolean {
+  const target = guardTargets(source);
+  return leads(source, (statement) => bindsGuard(statement) || target(statement) !== undefined);
+}
+
+/** An expression without the parentheses and type assertions around it. */
+function unwrapped(expression: ts.Expression): ts.Expression {
+  let inner = expression;
+  while (ts.isParenthesizedExpression(inner) || ts.isAsExpression(inner) || ts.isSatisfiesExpression(inner)) inner = inner.expression;
+  return inner;
+}
+
+/** What a module `guarded` passes leaves undone: no call ahead of its first act, or a call that names no database. */
+function guardGap(source: ts.SourceFile): "not_called" | "no_database" | undefined {
+  const targetOf = guardTargets(source);
+  for (const statement of source.statements) {
+    const target = targetOf(statement);
+    if (target !== undefined) {
+      const databases = target.properties.find((property) => property.name !== undefined && ts.isIdentifier(property.name) && property.name.text === "databases");
+      const list = databases !== undefined && ts.isPropertyAssignment(databases) ? unwrapped(databases.initializer) : undefined;
+      return list !== undefined && ts.isArrayLiteralExpression(list) && list.elements.length === 0 ? "no_database" : undefined;
+    }
+    const runsNothing = bindsGuard(statement)
+      ? statement.declarationList.declarations.every((declaration) => required(declaration.initializer) === LOCAL_ONLY_GUARD.from || isInertExpression(declaration.initializer))
+      : isInert(statement);
+    if (!runsNothing) return "not_called";
+  }
+  return "not_called";
 }
 
 /** The `files` keys a relative specifier in `script` may name: itself, and the TypeScript source a `.js` specifier stands for. */
@@ -446,21 +484,74 @@ export function checkLocalOnlyScripts(input: LocalOnlyScriptsInput): LocalOnlyVe
   };
 }
 
-export const localOnlyScriptsCheck: Check<{ scripts?: Omit<LocalOnlyScriptsInput, "files"> }, { scripts?: RepositoryScriptsOptions }> = {
+/**
+ * The guard call itself, in each script and `guardedIn` module that
+ * `checkLocalOnlyScripts` reads as guarded: that check takes the `require`
+ * of the guard's package, or a call naming an empty list of databases.
+ */
+export function checkLocalOnlyGuardCalled(input: Pick<LocalOnlyScriptsInput, "files">): { ok: boolean; findings: LocalOnlyFinding[]; report: string } {
+  const rule = cite("SEC-20");
+  const { name, from } = LOCAL_ONLY_GUARD;
+  const findings: LocalOnlyFinding[] = [];
+  for (const [script, text] of [...input.files].sort(([a], [b]) => (a < b ? -1 : 1))) {
+    if (!MODULE.test(script)) continue;
+    const source = parseSource(script, text);
+    if (!guarded(source)) continue;
+    const gap = guardGap(source);
+    if (gap === undefined) continue;
+    const what =
+      gap === "not_called"
+        ? `loads ${from} by require and does not call ${name} before its first statement that runs anything of its own, so nothing stops it off this machine. Call ${name}({ manifest, databases }) there, or, where the script owes no guard, load the package with an import and list the script with its reason`
+        : `calls ${name} with an empty databases list, which the guard refuses on every run. Name each database URL the script opens, or databases: "none" where it opens none`;
+    findings.push({ kind: "unguarded", rules: ["SEC-20"], script, message: `${script}: ${what}: ${rule}.` });
+  }
+  return { ok: findings.length === 0, findings, report: findings.length === 0 ? `Every script read as guarded calls ${name} and names its databases.` : findings.map((finding) => finding.message).join("\n") };
+}
+
+type ScriptsOwn = { scripts?: Omit<LocalOnlyScriptsInput, "files"> };
+type ScriptsOptions = { scripts?: RepositoryScriptsOptions };
+
+/** The scripts of an app and the modules its `guardedIn` entries name, by path relative to the app. */
+function appScripts(app: AppView<ScriptsOwn, ScriptsOptions>): Map<string, string> {
+  const files = new Map<string, string>();
+  for (const [path, text] of filesUnder(app.tree, `${app.path}/scripts`)) if (isScriptFile(path)) files.set(`scripts/${path}`, text);
+  for (const { module } of app.own.scripts?.guardedIn ?? []) {
+    const text = files.has(module) ? undefined : app.file(module);
+    if (text !== undefined) files.set(module, text);
+  }
+  return files;
+}
+
+/** The scripts under `directories` and the modules the `scripts` option's `guardedIn` entries name, by repository-relative path. */
+function repositoryScripts(tree: RepositoryTree, scripts: RepositoryScriptsOptions, directories: Iterable<string>): Map<string, string> {
+  const files = new Map<string, string>();
+  for (const dir of directories) for (const [path, text] of filesUnder(tree, dir)) if (isScriptFile(path)) files.set(`${dir}/${path}`, text);
+  for (const { module } of scripts.guardedIn ?? []) {
+    const text = files.has(module) ? undefined : tree.files.get(repositoryDirectory(module) ?? module);
+    if (text !== undefined) files.set(module, text);
+  }
+  return files;
+}
+
+export const localOnlyGuardCalledCheck: Check<ScriptsOwn, ScriptsOptions> = {
+  name: "checkLocalOnlyGuardCalled",
+  enforces: ["SEC-20"],
+  description:
+    "A script checkLocalOnlyScripts reads as guarded calls assertLocalOnly before its first act, where a require of the package alone is no call, and names at least one database or \"none\".",
+  run: (app) => checkLocalOnlyGuardCalled({ files: appScripts(app) }).findings,
+  runOnce: ({ tree, options }) => {
+    if (options.scripts === undefined) return [];
+    const directories = options.scripts.directories.flatMap((given) => repositoryDirectory(given) ?? []);
+    return checkLocalOnlyGuardCalled({ files: repositoryScripts(tree, options.scripts, new Set(directories)) }).findings.map(({ rules, message }) => ({ app: "scripts", rules, message }));
+  },
+};
+
+export const localOnlyScriptsCheck: Check<ScriptsOwn, ScriptsOptions> = {
   name: "checkLocalOnlyScripts",
   enforces: ["SEC-20"],
   description:
     "Every script under apps/<app>/scripts makes the assertLocalOnly call before it acts, names the module that does, or is listed, with its reason, as one that seeds no test identity, client or fixture, grants to none and mints no token for a seeded identity.",
-  run: (app) => {
-    const files = new Map<string, string>();
-    for (const [path, text] of filesUnder(app.tree, `${app.path}/scripts`)) if (isScriptFile(path)) files.set(`scripts/${path}`, text);
-    const given = app.own.scripts;
-    for (const { module } of given?.guardedIn ?? []) {
-      const text = files.has(module) ? undefined : app.file(module);
-      if (text !== undefined) files.set(module, text);
-    }
-    return checkLocalOnlyScripts({ ...given, files }).findings;
-  },
+  run: (app) => checkLocalOnlyScripts({ ...app.own.scripts, files: appScripts(app) }).findings,
   // The `scripts` option's directories, beyond each app's `scripts/`.
   runOnce: ({ tree, options }) => {
     const extra = options.scripts;
@@ -487,12 +578,7 @@ export const localOnlyScriptsCheck: Check<{ scripts?: Omit<LocalOnlyScriptsInput
     }
     const entries = [...(extra.notOwed ?? []), ...(extra.guardedIn ?? []), ...(extra.fixture ?? []), ...(extra.fixtureDirs ?? [])];
     if (named.size === 0 && entries.length === 0) return findings;
-    const files = new Map<string, string>();
-    for (const dir of named) for (const [path, text] of filesUnder(tree, dir)) if (isScriptFile(path)) files.set(`${dir}/${path}`, text);
-    for (const { module } of extra.guardedIn ?? []) {
-      const text = files.has(module) ? undefined : tree.files.get(repositoryDirectory(module) ?? module);
-      if (text !== undefined) files.set(module, text);
-    }
+    const files = repositoryScripts(tree, extra, named);
     const { directories: _named, ...given } = extra;
     for (const finding of checkLocalOnlyScripts({ ...given, files }).findings) add(finding.message);
     return findings;

@@ -1,0 +1,8 @@
+{
+  "steps": [
+    {
+      "when": "an app with two or more contact message kinds",
+      "do": "Nothing required. stage_contact_message reads parameters with the named kind's schema alone. A kind whose parameters another kind declared earlier also took was given that kind's defaults, and could be refused for them."
+    }
+  ]
+}

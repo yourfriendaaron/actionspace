@@ -7,14 +7,18 @@
 import { fileURLToPath } from "node:url";
 import type { UnitOfWork } from "@yourfriendaaron/capability";
 
-/** The query shape `pg`'s `Client` and `Pool` both satisfy. */
+/**
+ * The query shape `pg`'s `Client` and `Pool` both satisfy. `command` is the
+ * driver's command tag: an adapter that passes it on lets a commit PostgreSQL
+ * turned into a rollback be refused instead of reported as kept.
+ */
 export interface Queryable {
-  query(text: string, values?: readonly unknown[]): Promise<{ rows: Record<string, unknown>[] }>;
+  query(text: string, values?: readonly unknown[]): Promise<{ rows: Record<string, unknown>[]; command?: string }>;
 }
 
 /** One connection held across a transaction; a pool's `query` may switch sessions. */
 export interface RuntimePgConnection {
-  query(text: string, values?: readonly unknown[]): Promise<{ rows: Record<string, unknown>[] }>;
+  query(text: string, values?: readonly unknown[]): Promise<{ rows: Record<string, unknown>[]; command?: string }>;
   /** Idempotent. */
   release(): Promise<void>;
 }

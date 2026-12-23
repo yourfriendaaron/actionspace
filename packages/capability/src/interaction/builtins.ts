@@ -212,7 +212,11 @@ export const askFields = defineInteraction({
     }),
     answer: Object.fromEntries(input.fields.map((field) => [field.key, field.kind === "boolean" ? false : null])),
   }),
-  answer: (input) => z.strictObject(Object.fromEntries(input.fields.map((field) => [field.key, fieldSchema(field)]))),
+  // A field the action leaves out was left blank. Read by own key: one keyed "constructor" is absent too.
+  answer: (input) => z.preprocess(
+    (given) => ({ ...Object.fromEntries(input.fields.map((field) => [field.key, null])), ...(given as Record<string, unknown>) }),
+    z.strictObject(Object.fromEntries(input.fields.map((field) => [field.key, fieldSchema(field)]))),
+  ),
   resume: (values, input) => {
     const given = values as Record<string, string | number | boolean | null | undefined>;
     return { kind: "fields", values: Object.fromEntries(input.fields.map((field) => [field.key, given[field.key] ?? null])) };

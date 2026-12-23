@@ -281,7 +281,7 @@ export interface ContactsStore {
    * delivery waits and then sees it.
    */
   inboundRecorded(tx: UnitHandle, args: { provider: string; delivery_id: string }): Promise<boolean>;
-  /** `CNT-08`. The contacts holding `address` on `channel`, under the contacts runtime role; never logged. */
+  /** `CNT-08`. The contacts holding `address` on `channel`, an email address in any letter case, under the contacts runtime role; never logged. */
   matchSender(tx: UnitHandle, args: { channel: ContactChannel; address: string }): Promise<readonly string[]>;
   /**
    * `CNT-05`. Records `opted_out` on the channel for every purpose in
@@ -627,6 +627,19 @@ export function afterRateLimits(
   return new Date(clear);
 }
 
+/**
+ * The attempts that count against `row`'s own send: an `indeterminate` row's
+ * last attempt is among those its store answers, and a retry under the same
+ * key is that attempt again. It still counts against every other message.
+ */
+function attemptsOfOthers<Attempt extends { readonly kind: string; readonly at: Date }>(row: ContactMessageRow, attempts: readonly Attempt[]): readonly Attempt[] {
+  if (row.status !== "indeterminate" || row.attempted_at === null) return attempts;
+  const attempted = row.attempted_at.getTime();
+  // Another message's attempt of the same kind at the same instant counts the same, so either may go.
+  const own = attempts.findIndex((attempt) => attempt.kind === row.kind && attempt.at.getTime() === attempted);
+  return own === -1 ? attempts : attempts.filter((_, index) => index !== own);
+}
+
 // --- The effect ---------------------------------------------------------------
 
 /** `CNT-06`. The effect a staged row is dispatched as. */
@@ -758,7 +771,7 @@ export function createContactEffects(config: ContactEffectsConfig): ContactEffec
 
     // `CNT-09`: over a limit or inside quiet hours it waits, never dropped, while its time to live allows.
     const attempts = await messages.attemptsSince({ contact_id: row.contact_id, since: new Date(at.getTime() - 24 * 3_600_000) });
-    let clear = afterRateLimits(at, row.kind, attempts, limits);
+    let clear = afterRateLimits(at, row.kind, attemptsOfOthers(row, attempts), limits);
     clear = afterQuietHours(clear, kind.quiet_hours, view.time_zone);
     if (clear.getTime() > at.getTime()) {
       if (clear.getTime() >= row.expires_at.getTime()) return settle("expired", {}, "contact_message_expired", { reason: "waited_past_ttl" });
@@ -834,7 +847,11 @@ export function createContactEffects(config: ContactEffectsConfig): ContactEffec
         return settle("pending", { next_attempt_at: new Date(at.getTime() + wait) }, "contact_message_retry");
       }
       default:
-        await settle("indeterminate", { next_attempt_at: new Date(at.getTime() + backoff) }, "contact_message_indeterminate");
+        await settle(
+          "indeterminate",
+          { next_attempt_at: new Date(at.getTime() + backoff), ...(result.provider_message_id === undefined ? {} : { provider_message_id: result.provider_message_id }) },
+          "contact_message_indeterminate",
+        );
         throw new Indeterminate({ provider: provider.name, idempotency_key: row.idempotency_key });
     }
   }
@@ -1028,6 +1045,24 @@ const RecordConsentOutput = z.object({
   recorded_by: z.string(),
 });
 
+/**
+ * Parameters some declared kind takes, handed on as they were sent: a union
+ * would answer the first match's own reading of them, its defaults filled
+ * in, which the named kind may refuse. The handler reads them with the named
+ * kind's schema (`CNT-02`).
+ */
+function parametersOfAnyKind(schemas: readonly z.ZodType[]): z.ZodType {
+  const union = z.union(schemas as unknown as readonly [z.ZodType, z.ZodType, ...z.ZodType[]]);
+  const read = union._zod.run;
+  union._zod.run = (payload, ctx) => {
+    const sent = payload.value;
+    const asSent = (done: typeof payload): typeof payload => (done.issues.length === 0 ? Object.assign(done, { value: sent }) : done);
+    const done = read(payload, ctx);
+    return done instanceof Promise ? done.then(asSent) : asSent(done);
+  };
+  return union;
+}
+
 /** The staging input: `parameters` is the declared kinds' own parameter schemas, each bounded as `define()` requires (`SEC-23`). */
 function stageInput(parameters: z.ZodType) {
   return z.strictObject({
@@ -1124,8 +1159,7 @@ export function defineContacts(options: DefineContactsOptions): ContactsCapabili
     .reduce<DataClass>((highest, cls) => (cls !== undefined && atLeast(cls, highest) ? cls : highest), "internal");
   const visibility = { resource: CONTACT_RESOURCE_TYPE, relation: options.relations, list: true as const };
   const kindSchemas = declaredKinds.map((kind) => kind.parameters);
-  const parametersSchema: z.ZodType =
-    kindSchemas.length === 1 ? kindSchemas[0]! : z.union(kindSchemas as unknown as readonly [z.ZodType, z.ZodType, ...z.ZodType[]]);
+  const parametersSchema = kindSchemas.length === 1 ? kindSchemas[0]! : parametersOfAnyKind(kindSchemas);
   const unit = (ctx: InvocationContext): UnitHandle => ({ handle: ctx.db });
   const visible = (ctx: InvocationContext): VisibilityPredicate | undefined => ctx.visible(CONTACT_RESOURCE_TYPE);
   const stale = (): Conflict => new Conflict("stale_version", "The contact changed since you read it; read it again.");
@@ -1303,7 +1337,7 @@ export function defineContacts(options: DefineContactsOptions): ContactsCapabili
           );
         }
         const ceiling = kind.data_class_ceiling[input.channel]!;
-        if (!atLeast(ceiling, stagingClass(kind, input.parameters))) {
+        if (!atLeast(ceiling, stagingClass(kind, parsed.data))) {
           throw new DomainError({ code: code("above_class"), status: 422, detail: `A parameter is above the ${ceiling} class ${input.channel} carries.` });
         }
         if (!contact.channels.includes(input.channel)) {

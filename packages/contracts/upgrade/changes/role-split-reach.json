@@ -1,0 +1,10 @@
+{
+  "goes_red": [
+    {
+      "id": "checkRoleSplitReach",
+      "kind": "conformance",
+      "what": "A role in role-split.sql or the migrations that goes round its table grants is refused: REPLICATION, membership of pg_read_server_files, pg_write_server_files or pg_execute_server_program, a grant WITH GRANT OPTION, SET or ALTER SYSTEM on the parameter session_replication_role, and a role with grants in one domain schema, its own or inherited, that can SET ROLE to another domain's role (DATA-05a). So is UPDATE, TRUNCATE or a second DELETE on an audit table that was renamed, or on a table that INHERITS one (AUD-02a). checkRoleSplit passes each of these.",
+      "silencer": "Take the attribute, membership, option or parameter grant away in role-split.sql. Where one login serves two domains, give the login no table grant, its own or inherited, and make it a member of each domain role WITH INHERIT FALSE. Grant a renamed or inheriting audit table SELECT and INSERT alone, and its DELETE to the one pruning role."
+    }
+  ]
+}

@@ -463,35 +463,22 @@ export function reviewRefOf(row: Pick<MandateRow, "id" | "reviewDueAt">): string
 
 /**
  * The grantor confirms a mandate's review (`IDN-15c`): it records when, sets
- * the next due date one cadence on and closes every open review item for
- * that due date: the grantor's, and the overdue ones posted to the grantor
- * and each covered agent's sponsor. Only the grantor (`forbidden`
- * otherwise), and only an active mandate (`conflict`).
+ * the next due date one cadence on and, in the store's own write, closes
+ * every open review item posted for the mandate, whoever sponsors its agents
+ * now. Only the grantor (`forbidden` otherwise), and only an active mandate
+ * (`conflict`).
  */
 export async function completeMandateReview(
-  stores: Pick<MandateStores, "mandates" | "agents"> & { inbox: InboxStore },
+  stores: Pick<MandateStores, "mandates">,
   input: { id: string; actorSub: string; now: Date; reviewDays: number },
 ): Promise<MandateRow> {
   const row = await stores.mandates.find(input.id);
   if (row === undefined) throw new NotFound("kernel.mandate", input.id);
   if (row.grantorSub !== input.actorSub) throw new Forbidden("business_rule", "Only a mandate's grantor confirms its review.");
   if (effectiveState(row, input.now) !== "active") throw new Conflict("mandate_not_active", "Only an active mandate is reviewed.");
-  const ref = reviewRefOf(row);
-  const recipients = new Set([row.grantorSub]);
-  for (const id of row.agentIds) {
-    const sponsor = (await stores.agents.findAgent(id))?.sponsorSub;
-    if (sponsor !== undefined) recipients.add(sponsor);
-  }
-  const refs = [ref, ...[...recipients].sort().map((recipient) => `${ref}:overdue:${recipient}`)];
-  // One unit's client runs one query at a time: each ref in turn.
-  const items = [];
-  for (const refId of refs) items.push(await stores.inbox.findByRef(MANDATE_NAMES.app, "mandate_review", refId));
   const next = new Date(input.now.getTime() + input.reviewDays * 24 * 3600 * 1000);
   const reviewed = await stores.mandates.completeReview(row.id, input.now, next);
   if (reviewed === undefined) throw new Conflict("mandate_not_active", "Only an active mandate is reviewed.");
-  for (const item of items) {
-    if (item !== undefined && item.status === "open") await stores.inbox.resolve(item.id, "confirmed", input.actorSub, input.now);
-  }
   return reviewed;
 }
 

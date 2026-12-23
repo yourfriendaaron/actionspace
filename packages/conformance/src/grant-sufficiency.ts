@@ -20,11 +20,19 @@
  * - `SELECT ... FOR UPDATE`, `FOR NO KEY UPDATE`, `FOR SHARE` and
  *   `FOR KEY SHARE` need `UPDATE` on at least one column of each table locked:
  *   those its `OF` names, else every table of the `FROM` it closes.
+ * A column written by a hole (`SET ${sets}`, `INSERT INTO t (${columns})`,
+ * `INSERT INTO t ${columns}`) cannot be read: the columns named beside it are
+ * judged, a role that holds the privilege on no column at all is a finding,
+ * and the rest is skipped, never assumed granted. An `UPDATE` or `DELETE`
+ * whose text goes on as no statement can ("Update t set by hand", "Delete
+ * from t is refused") is prose and is not judged, and so is an `INSERT INTO t`
+ * no column list, source or alias follows; prose that parses as a whole
+ * statement ("Delete from t") is still judged.
  * A role holds what `tableReach` and `columnReach` give it with inheritance:
  * its own grants, `PUBLIC`'s and those of each role it inherits.
  *
  * Skipped, and counted by form in the report: a statement whose table is a
- * hole, a table no migration or `role-split.sql` statement names, `MERGE`, `TRUNCATE`, `COPY`, and a lock
+ * hole or whose columns a hole hides, a table no migration or `role-split.sql` statement names, `MERGE`, `TRUNCATE`, `COPY`, and a lock
  * over a subquery or a function. Never read: SQL assembled from more than one
  * literal or at run time, and the `SELECT` privileges a statement's reads,
  * `WHERE` and `RETURNING` need.
@@ -41,7 +49,7 @@ export const GRANT_SUFFICIENCY_RULE = "DATA-05b";
 
 /** The forms the check names and does not judge. */
 export const SKIPPED_FORMS = {
-  hole: "a table named by a template hole (${...})",
+  hole: "a table or column named by a template hole (${...})",
   unknown_table: "a table no migration or role-split.sql statement names",
   merge: "MERGE",
   truncate: "TRUNCATE",
@@ -184,11 +192,17 @@ const TARGET = String.raw`(${HOLE}(?:\s*\.\s*(?:${IDENT}|${HOLE}))?|${QNAME}(?:\
 const INSERT = new RegExp(String.raw`\bINSERT\s+INTO\s+${TARGET}(?:\s+AS\s+${IDENT})?`, "gi");
 const UPDATE = new RegExp(String.raw`\bUPDATE\s+(?:ONLY\s+)?${TARGET}(?:\s*\*)?(?:\s+(?:AS\s+)?(?!SET\b)${IDENT})?\s+SET\b`, "gi");
 const DELETE = new RegExp(String.raw`\bDELETE\s+FROM\s+(?:ONLY\s+)?${TARGET}`, "gi");
+/** What may follow the table of an `INSERT` with no column list, and of a `DELETE`: anything else is prose. */
+const INSERT_GOES_ON = new RegExp(String.raw`^\s*(?:$|\(|${HOLE}|(?:VALUES|SELECT|WITH|TABLE|DEFAULT\s+VALUES|OVERRIDING)\b)`, "i");
+const DELETE_GOES_ON = new RegExp(String.raw`^(?:\s*\*)?(?:\s+(?:AS\s+)?${IDENT})?\s*(?:$|\)|${HOLE}|(?:USING|WHERE|RETURNING)\b)`, "i");
 const LOCK = /\bFOR\s+(?:NO\s+KEY\s+UPDATE|UPDATE|KEY\s+SHARE|SHARE)\b/gi;
 const CLAUSE_END = /\b(?:FROM|WHERE|RETURNING|ON\s+CONFLICT)\b/i;
 const FROM_END = /\b(?:WHERE|GROUP\s+BY|HAVING|WINDOW|ORDER\s+BY|LIMIT|OFFSET|FETCH|FOR|UNION|INTERSECT|EXCEPT)\b/i;
 const JOIN = /\b(?:NATURAL\s+)?(?:(?:LEFT|RIGHT|FULL|INNER|CROSS)\s+)?(?:OUTER\s+)?JOIN\b/i;
 const NOT_ALIAS = /^(?:ON|USING|WHERE|NATURAL|LEFT|RIGHT|FULL|INNER|CROSS|OUTER|JOIN|LATERAL|TABLESAMPLE)$/i;
+
+/** `text` with what its quoted identifiers hold blanked, so a column named `"from"` ends no clause and offsets still line up. */
+const unquotedWords = (text: string): string => text.replace(/"(?:[^"]|"")*"/g, (quoted) => `"${"_".repeat(quoted.length - 2)}"`);
 
 /** `text` with every parenthesized part deeper than its own level blanked, so offsets still line up. */
 function ownLevel(text: string): string {
@@ -237,14 +251,26 @@ function enclosing(text: string, at: number): { start: number; end: number } {
   return { start, end };
 }
 
-/** The column each assignment of a `SET` list names: `a = 1, (b, c) = (...)`. */
-function assignedColumns(list: string): string[] {
-  return splitTop(list, ",").flatMap((item) => {
+/** Columns as a statement writes them: those it names, and whether a hole hides others. */
+interface Columns {
+  columns: string[];
+  hidden: boolean;
+}
+
+/** `names` parted into the columns named and those a hole writes, whole or in part. */
+function columnsOf(names: readonly string[]): Columns {
+  return { columns: names.filter((name) => !name.includes(HOLE)), hidden: names.some((name) => name.includes(HOLE)) };
+}
+
+/** The column each assignment of a `SET` list names: `a = 1, (b, c) = (...)`; a whole item that is a hole is hidden. */
+function assignedColumns(list: string): Columns {
+  return columnsOf(splitTop(list, ",").flatMap((item) => {
     const tuple = /^\(([^)]*)\)\s*=/.exec(item);
     if (tuple?.[1] !== undefined) return tuple[1].split(",").map((name) => unquote(name.trim()));
     const single = new RegExp(`^(${IDENT})(?:\\s*\\.\\s*${IDENT})?\\s*=`).exec(item);
-    return single?.[1] === undefined ? [] : [unquote(single[1])];
-  });
+    if (single?.[1] !== undefined) return [unquote(single[1])];
+    return item.trimStart().startsWith(HOLE) ? [HOLE] : [];
+  }));
 }
 
 /** One privilege a statement needs on one table, as written. */
@@ -254,6 +280,8 @@ interface Need {
   /** Every column named; empty with `any`: at least one. Absent: the whole table. */
   columns?: string[];
   any?: boolean;
+  /** A hole hides a column beside those named. */
+  hidden?: boolean;
   what: string;
 }
 
@@ -297,25 +325,29 @@ function needsOf(statement: string): { needs: Need[]; skipped: SkippedForm[] } {
     const table = match[1] ?? "";
     const rest = statement.slice((match.index ?? 0) + match[0].length);
     const list = /^\s*\(([^()]*)\)/.exec(rest);
-    const columns = list?.[1] === undefined ? undefined : list[1].split(",").map((name) => unquote(name.trim()));
-    needs.push({ table, privilege: "INSERT", ...(columns === undefined ? {} : { columns }), what: "INSERT" });
+    if (!INSERT_GOES_ON.test(rest)) continue;
+    const named = list?.[1]?.split(",").map((name) => unquote(name.trim())) ?? (new RegExp(`^\\s*${HOLE}`).test(rest) ? [HOLE] : undefined);
+    needs.push({ table, privilege: "INSERT", ...(named === undefined ? {} : columnsOf(named)), what: "INSERT" });
     const conflict = /\bON\s+CONFLICT\b[\s\S]*?\bDO\s+UPDATE\s+SET\b/i.exec(rest);
     if (conflict !== null) {
       const after = rest.slice((conflict.index ?? 0) + conflict[0].length);
-      const own = ownLevel(after);
+      const own = ownLevel(unquotedWords(after));
       const stop = /\b(?:WHERE|RETURNING)\b/i.exec(own);
-      needs.push({ table, privilege: "UPDATE", columns: assignedColumns(after.slice(0, stop?.index ?? after.length)), what: "ON CONFLICT DO UPDATE" });
+      needs.push({ table, privilege: "UPDATE", ...assignedColumns(after.slice(0, stop?.index ?? after.length)), what: "ON CONFLICT DO UPDATE" });
     }
   }
   for (const match of statement.matchAll(UPDATE)) {
     const before = statement.slice(0, match.index ?? 0);
     if (/\b(?:DO|FOR|KEY)\s*$/i.test(before)) continue;
     const after = statement.slice((match.index ?? 0) + match[0].length);
-    const own = ownLevel(after);
+    const own = ownLevel(unquotedWords(after));
     const stop = CLAUSE_END.exec(own);
-    needs.push({ table: match[1] ?? "", privilege: "UPDATE", columns: assignedColumns(after.slice(0, stop?.index ?? after.length)), what: "UPDATE" });
+    const list = after.slice(0, stop?.index ?? after.length);
+    if (list.trim() !== "" && !list.includes("=") && !list.includes(HOLE)) continue;
+    needs.push({ table: match[1] ?? "", privilege: "UPDATE", ...assignedColumns(list), what: "UPDATE" });
   }
   for (const match of statement.matchAll(DELETE)) {
+    if (!DELETE_GOES_ON.test(statement.slice((match.index ?? 0) + match[0].length))) continue;
     needs.push({ table: match[1] ?? "", privilege: "DELETE", what: "DELETE" });
   }
   for (const match of statement.matchAll(LOCK)) {
@@ -351,19 +383,23 @@ function rolesFor(input: GrantSufficiencyInput, file: string): readonly string[]
   return typeof input.roles === "function" ? input.roles(file) : input.roles;
 }
 
-/** Whether any of `roles` holds `need` on the table keyed `table`. */
-function holds(model: SqlModel, roles: readonly string[], table: string, need: Need): boolean {
-  return roles.some((role) => {
-    if (tableReach(model, role, true, true).get(table)?.has(need.privilege) === true) return true;
-    if (need.columns === undefined) return false;
+/** Whether any of `roles` holds `need` on the table keyed `table`; `unread` where a hole hides a column and nothing readable is lacking. */
+function judge(model: SqlModel, roles: readonly string[], table: string, need: Need): "held" | "lacking" | "unread" {
+  if (roles.some((role) => tableReach(model, role, true, true).get(table)?.has(need.privilege) === true)) return "held";
+  const named = need.columns;
+  if (named === undefined) return "lacking";
+  const enough = roles.some((role) => {
     const columns = columnReach(model, role, true, table, need.privilege);
-    return need.any === true ? columns.size > 0 : need.columns.length > 0 && need.columns.every((column) => columns.has(column));
+    const some = need.any === true || need.hidden === true ? columns.size > 0 : named.length > 0;
+    return some && named.every((column) => columns.has(column));
   });
+  if (!enough) return "lacking";
+  return need.hidden === true ? "unread" : "held";
 }
 
 function needText(need: Need): string {
   if (need.columns === undefined) return `${need.privilege} on the table`;
-  if (need.any === true) return `${need.privilege} on at least one column`;
+  if (need.any === true || (need.hidden === true && need.columns.length === 0)) return `${need.privilege} on at least one column`;
   return `${need.privilege} on the table or on ${need.columns.join(", ")}`;
 }
 
@@ -409,8 +445,13 @@ export function checkGrantSufficiency(input: GrantSufficiencyInput): GrantSuffic
             skipped.push({ form: "unknown_table", at });
             continue;
           }
+          const verdict = judge(model, roles, table, need);
+          if (verdict === "unread") {
+            skipped.push({ form: "hole", at });
+            continue;
+          }
           checked += 1;
-          if (!holds(model, roles, table, need)) {
+          if (verdict === "lacking") {
             add(
               "insufficient",
               `${source.file}:${literal.line}`,

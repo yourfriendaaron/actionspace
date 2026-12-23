@@ -135,6 +135,17 @@ describe("layers", () => {
     expect(rendered.frame().events).toHaveLength(5);
   });
 
+  // Catches Show all dropping an id the app keeps hidden for a layer it does not list.
+  it("shows every listed layer from Show all and leaves the app's other hidden ids alone", () => {
+    const onHiddenLayersChange = vi.fn();
+    const hiddenLayers = ["archived", ...LAYERS.map((layer) => layer.id)];
+    rendered = renderFeature(layers, { context: withProps({ layers: LAYERS, hiddenLayers, onHiddenLayersChange }), frame: baseFrame(EVENTS) });
+    act(() => {
+      ([...(rendered?.container.querySelectorAll("button") ?? [])].find((each) => each.textContent === "Show all") as Control | undefined)?.click();
+    });
+    expect(onHiddenLayersChange.mock.calls).toEqual([[["archived"]]]);
+  });
+
   // Catches an empty list that draws an empty legend, and a frame rebuilt on a render that changed nothing.
   it("draws no panel for layers: [] and keeps the frame's identity while nothing changes", () => {
     const frame = baseFrame(EVENTS);
@@ -215,6 +226,25 @@ describe("miniMonth", () => {
     rendered.rerender({ context: featureContext({ day: "2027-02-03" }) });
     expect(title()).toBe("February 2027");
     expect(tabStop()?.getAttribute("aria-label")).toBe("Wednesday, February 3, 2027");
+  });
+
+  // Catches a held Next month queueing every month it passed, read out long after the key came up.
+  it("says only the month a held key stopped at, once it comes up", () => {
+    const context = featureContext({ day: "2026-11-18" });
+    rendered = renderFeature(miniMonth, { context });
+    const key = (type: string, repeat = false): void => {
+      act(() => {
+        stepButton("Next month")?.dispatchEvent(new page.KeyboardEvent(type, { key: "Enter", repeat, bubbles: true, cancelable: true }));
+        if (type === "keydown") stepButton("Next month")?.click();
+      });
+    };
+    key("keydown");
+    key("keydown", true);
+    key("keydown", true);
+    expect(context.announce).toHaveBeenCalledTimes(1);
+    key("keyup");
+    expect(context.announce).toHaveBeenCalledTimes(2);
+    expect(context.announce).toHaveBeenLastCalledWith("February 2027");
   });
 
   // Catches a grid that does not walk by the date grid's keys, leaves focus behind, or lets the calendar's own keys see the press.

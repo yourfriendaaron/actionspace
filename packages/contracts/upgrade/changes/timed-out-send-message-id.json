@@ -1,0 +1,15 @@
+{
+  "exports": [
+    {
+      "package": "@yourfriendaaron/capability",
+      "name": "ChannelSendResult",
+      "change": "changed"
+    }
+  ],
+  "steps": [
+    {
+      "when": "an app with its own ChannelProvider",
+      "do": "Nothing required. A send that timed out after the vendor gave its message id may answer { outcome: \"timeout\", provider_message_id }: the contact drain then asks status for that id before it sends again. Without the id the message is retried under its key."
+    }
+  ]
+}

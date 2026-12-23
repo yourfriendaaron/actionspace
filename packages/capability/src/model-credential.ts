@@ -71,7 +71,7 @@ export interface ModelCredentialRead {
 export interface ModelCredentialReader {
   /** The cached value while it is younger than the TTL; otherwise the store's, read now. */
   get(): Promise<string>;
-  /** The store's value read now, whatever the cache holds: the provider refused the cached one. */
+  /** The store's value read now, whatever the cache holds and whatever `get()` is reading: the provider refused the cached one. Concurrent refreshes share one read. */
   refresh(): Promise<string>;
 }
 
@@ -86,7 +86,8 @@ export interface ModelCredentialReaderOptions {
   /** Milliseconds since the epoch; `Date.now` when absent. */
   now?: () => number;
   /**
-   * Called after each read from the store, never with the value. A fresh
+   * Called after each read from the store that a later `refresh()` did not
+   * overtake, never with the value. A fresh
    * `get()` or `refresh()` resolves once the report settles, so a host frozen
    * when its handler returns loses none (`ARCH-21a`); the wait is bounded by
    * `DEFAULT_KERNEL_FETCH_TIMEOUT_MS` (`ARCH-21b`). A report that fails or
@@ -102,21 +103,38 @@ export function createModelCredentialReader(options: ModelCredentialReaderOption
   const ttlMs = options.ttlMs ?? DEFAULT_MODEL_CREDENTIAL_TTL_MS;
   const now = options.now ?? Date.now;
   let cached: { value: string; readAt: number } | undefined;
-  let reading: Promise<string> | undefined;
+  /** The newest store read, while its answer is outstanding. */
+  let reading: { readonly refresh: boolean; readonly answer: Promise<string> } | undefined;
+  /** Counts the reads started: only the newest one's answer is kept. */
+  let started = 0;
 
-  function load(): Promise<string> {
-    // Concurrent callers share one store read.
-    reading ??= options.store
-      .read(options.name)
-      .then(async (read) => {
-        cached = { value: read.value, readAt: now() };
-        await report({ name: options.name, ...(read.version === undefined ? {} : { version: read.version }) });
-        return read.value;
-      })
-      .finally(() => {
-        reading = undefined;
-      });
-    return reading;
+  function load(refresh: boolean): Promise<string> {
+    // Concurrent callers share one store read, but a refresh joins only another
+    // refresh: a read begun before it may answer the value the provider refused.
+    if (reading !== undefined && (reading.refresh || !refresh)) return reading.answer;
+    started += 1;
+    const turn = started;
+    const answered = (): void => {
+      if (turn === started) reading = undefined;
+    };
+    const answer = (async () => {
+      let read: ModelCredentialValue;
+      try {
+        // The inner function turns a store's synchronous throw into a rejection, so this read is on record before it fails.
+        read = await (async () => options.store.read(options.name))();
+      } catch (error) {
+        answered();
+        throw error;
+      }
+      // A refresh overtook this read: its answer serves its own callers, and is neither cached nor reported as the value this app holds.
+      if (turn !== started) return read.value;
+      answered();
+      cached = { value: read.value, readAt: now() };
+      await report({ name: options.name, ...(read.version === undefined ? {} : { version: read.version }) });
+      return read.value;
+    })();
+    reading = { refresh, answer };
+    return answer;
   }
 
   /** Settles when the report does or at the bound, whichever is first, and never rejects. */
@@ -144,11 +162,11 @@ export function createModelCredentialReader(options: ModelCredentialReaderOption
   return {
     async get() {
       if (cached !== undefined && now() - cached.readAt < ttlMs) return cached.value;
-      return load();
+      return load(false);
     },
     async refresh() {
       cached = undefined;
-      return load();
+      return load(true);
     },
   };
 }

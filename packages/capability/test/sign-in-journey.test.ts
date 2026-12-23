@@ -45,7 +45,7 @@ function webApp(deps: SignInJourneyDeps, fake: ReturnType<typeof fakeKernelOAuth
 
 /** The demo app, its answers passed through `breakIt` to make an app that breaks one rule. */
 function target(breakIt?: (request: Request, response: Response) => Response | Promise<Response>): SignInJourneyTarget {
-  const fake = fakeKernelOAuth();
+  const fake = fakeKernelOAuth({ redirectUris: [`${ORIGIN}/auth/callback`] });
   return {
     app: "demo",
     origin: ORIGIN,
@@ -67,7 +67,7 @@ type Fake = ReturnType<typeof fakeKernelOAuth>;
 
 /** An app that answers some requests itself and hands the rest to the demo app. */
 function around(handle: (request: Request, app: Hono, deps: SignInJourneyDeps, fake: Fake) => Response | Promise<Response>): { target: SignInJourneyTarget; fake: Fake } {
-  const fake = fakeKernelOAuth();
+  const fake = fakeKernelOAuth({ redirectUris: [`${ORIGIN}/auth/callback`] });
   return {
     fake,
     target: {
@@ -138,7 +138,7 @@ describe("signInJourney", () => {
   });
 
   it("fails no_leak for an app that writes the raw refresh token into a cookie", async () => {
-    const fake = fakeKernelOAuth();
+    const fake = fakeKernelOAuth({ redirectUris: [`${ORIGIN}/auth/callback`] });
     const broken: SignInJourneyTarget = {
       ...target(),
       kernel: { fetch: fake.fetch, approve: (url) => fake.approve(url) },
@@ -185,7 +185,7 @@ describe("signInJourney", () => {
   });
 
   it("fails forged_state for an app that spends the code before it compares the state", async () => {
-    const fake = fakeKernelOAuth();
+    const fake = fakeKernelOAuth({ redirectUris: [`${ORIGIN}/auth/callback`] });
     const broken: SignInJourneyTarget = {
       ...target(),
       kernel: { fetch: fake.fetch, approve: (url) => fake.approve(url) },

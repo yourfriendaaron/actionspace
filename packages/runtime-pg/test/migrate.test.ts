@@ -8,7 +8,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { applyMigrations, applyRoleSplit, MigrationError, readRoleSplit, roleCreatedBy, splitOnSemicolons } from "../src/index.js";
+import { applyMigrations, applyRoleSplit, MigrationError, readRoleSplit, roleCreatedBy, splitOnBreakpoints, splitOnSemicolons } from "../src/index.js";
 import type { Queryable } from "../src/index.js";
 
 const made: string[] = [];
@@ -87,6 +87,29 @@ describe("splitOnSemicolons", () => {
     ]);
     // Outside an E'' string a backslash is a plain character and the quote closes.
     expect(splitOnSemicolons("SELECT 'a\\'; -- real; comment\nSELECT 1;")).toEqual(["SELECT 'a\\'", "SELECT 1"]);
+  });
+});
+
+// Catches: a splitter reading line by line, which drops a `--` line or a blank line from the text a migration stores.
+describe.each([
+  ["splitOnBreakpoints", splitOnBreakpoints, "\n--> statement-breakpoint\n"],
+  ["splitOnSemicolons", splitOnSemicolons, ";\n"],
+])("%s leaves a literal and a block comment as written", (_name, split, separator) => {
+  it.each([
+    ["a quoted literal", "INSERT INTO t VALUES ('first\n-- it''s; second\n\nthird')"],
+    ["an E'' literal", "INSERT INTO t VALUES (E'first\\'\n-- second; \\\\\n\nthird')"],
+    ["a dollar-quoted body", "DO $$\nBEGIN\n  -- it's a note; kept\n\n  PERFORM 1;\nEND\n$$"],
+    ["a tagged dollar body holding another", "SELECT $a$\n-- one $$ two; $b$\n$a$"],
+    ["a quoted identifier", 'SELECT 1 AS "one\n-- two; three"'],
+    ["a nested block comment", "SELECT 1 /* it's /* inner\n-- note; */\n-- still; inside\n*/ + 1"],
+  ])("%s", (_what, statement) => {
+    // The comment line's own quote, dollar and slash open nothing.
+    const comment = "-- it's a $$ comment /* of its own\n";
+    expect(split(`${comment}${statement}${separator}${comment}SELECT 2`)).toEqual([statement, "SELECT 2"]);
+  });
+
+  it("opens no dollar quote inside an identifier or at a parameter", () => {
+    expect(split(`SELECT a$b$, $1\n-- dropped\nFROM t${separator}SELECT c$b$`)).toEqual(["SELECT a$b$, $1\nFROM t", "SELECT c$b$"]);
   });
 });
 

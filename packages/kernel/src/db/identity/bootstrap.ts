@@ -95,6 +95,7 @@ export async function reconcileRoles(
   const now = options.now ?? new Date();
   const apps: ReconcileReport["apps"] = [];
   const reportedApps = new Set<string>();
+  let audienceMoved = false;
   const roles: ReconcileReport["roles"] = [];
 
   const known = new Map<string, RoleRow>();
@@ -104,6 +105,7 @@ export async function reconcileRoles(
 
   for (const definition of definitions) {
     const existingApp = await store.findAppByName(definition.app);
+    if (existingApp !== undefined && existingApp.audience !== definition.audience) audienceMoved = true;
     const app = await store.upsertApp({
       // A bare ULID: the identifier prefixes name subjects, principals, tokens
       // and envelopes. The agent connector is the exception — not created here,
@@ -151,7 +153,7 @@ export async function reconcileRoles(
   return {
     apps,
     roles,
-    noop: apps.every((app) => !app.created) && roles.every((role) => role.action === "unchanged"),
+    noop: !audienceMoved && apps.every((app) => !app.created) && roles.every((role) => role.action === "unchanged"),
     runAt: now.toISOString(),
   };
 }

@@ -30,6 +30,7 @@ import {
   type DraftStorage,
 } from "../src/live/drafts.js";
 import * as live from "../src/live/index.js";
+import { onReadAgain, onSessionEnd, readStopped } from "../src/live/resources.js";
 import { CHUNK_RELOAD_COOLDOWN_MS, LIVE_IDLE_MS, LIVE_RELOAD_JITTER_MS } from "../src/live/reload.js";
 
 const BUILD = "7f3a.20260101.9";
@@ -380,6 +381,52 @@ describe("the change read", () => {
     client.stop();
   });
 
+  // Catches a write between the screens' first reads and a horizon taken late, which no cursor reports.
+  it.each(["the page opened hidden", "the first read failed", "the start read was refused until a role was granted"] as const)("reads the watched screens again when %s", async (why) => {
+    const queries = [query(["billing.invoices"]), query(["work.projects"], false)];
+    const queryClient = fakeQueryClient(queries);
+    const server = changeServer("10");
+    const documentTarget = new FakeTarget();
+    let visible = why !== "the page opened hidden";
+    let answers = why === "the page opened hidden";
+    const client = createLiveClient({
+      queryClient: queryClient.client,
+      fetch: async (input, init) => (answers ? server.fetch(input, init) : new Response(null, { status: why === "the first read failed" ? 503 : 403 })),
+      build: BUILD,
+      compat: COMPAT,
+      resourceTypes: ["billing.invoices", "work.projects"],
+      storage: memoryStorage(),
+      random: () => 0,
+      isVisible: () => visible,
+      documentTarget,
+      windowTarget: new FakeTarget(),
+    });
+    client.start();
+    await settle();
+    server.commit("billing.invoices");
+    visible = true;
+    answers = true;
+    documentTarget.dispatch("visibilitychange");
+    await vi.advanceTimersByTimeAsync(LIVE_REFUSED_RETRY_MS + LIVE_POLL_MS);
+    await settle();
+    expect(queryClient.invalidated.map((one) => one.queryKey)).toEqual([["billing.invoices"]]);
+    client.stop();
+  });
+
+  // Catches a page that opens as it should reading every screen twice, StrictMode's second start included.
+  it("reads nothing again when the horizon answers as the page opens, after a start undone at once too", async () => {
+    const parts = setup({ initialCursor: null, queries: [query(["billing.invoices"])], replies: [{ body: { cursor: "11", changed: [] } }] });
+    parts.client.start();
+    parts.client.stop();
+    parts.client.start();
+    await settle();
+    await vi.advanceTimersByTimeAsync(LIVE_POLL_MS);
+    await settle();
+    parts.client.stop();
+    expect(parts.fetcher.calls.at(-1)?.url).toContain("cursor=11");
+    expect(parts.queryClient.invalidated).toEqual([]);
+  });
+
   // Catches a burst of writes costing a refetch per write (DSN-18): 5,000 marks of one type are one refetch per poll.
   it("refetches a type once per poll however many of its writes land between two reads", async () => {
     const queries = [query(["billing.invoices"]), query(["billing.invoices", "1"]), query(["work.projects"])];
@@ -557,6 +604,85 @@ describe("the change read", () => {
       "/v1/changes?types=billing.invoices,work.projects,work.reports",
       "/v1/changes?types=billing.invoices,work.projects,work.reports",
     ]);
+  });
+
+  /** An app whose change read and list each answer the status given, and the change reads it was sent. */
+  function sessionServer(queries: FakeQuery[]): { client: ReturnType<typeof createLiveClient>; status: { changes: number; list: number }; changeReads: () => number } {
+    const status = { changes: 401, list: 401 };
+    let reads = 0;
+    const client = createLiveClient({
+      queryClient: fakeQueryClient(queries).client,
+      fetch: async (input) => {
+        const changes = String(input).startsWith("/v1/changes");
+        if (changes) reads += 1;
+        return new Response(JSON.stringify({ cursor: "11", changed: [] }), { status: changes ? status.changes : status.list });
+      },
+      build: BUILD,
+      compat: COMPAT,
+      resourceTypes: ["billing.invoices", "work.projects"],
+      reload: () => {},
+      storage: memoryStorage(),
+      random: () => 1,
+      isVisible: () => true,
+      documentTarget: new FakeTarget(),
+      windowTarget: new FakeTarget(),
+    });
+    return { client, status, changeReads: () => reads };
+  }
+
+  it("reads changes at once when a page refused with 401 gains a session and its first watched list answers", async () => {
+    const queries: FakeQuery[] = [];
+    const page = sessionServer(queries);
+    page.client.start();
+    // At the top roll the reads are 20, 40, 80, 160 and then 300 s apart.
+    await vi.advanceTimersByTimeAsync(700_000);
+    const refused = page.changeReads();
+    page.status.changes = 200;
+    page.status.list = 200;
+    // An answer with no watched query mounted says nothing about the list's session.
+    await page.client.fetch("/api/display/session");
+    await settle();
+    expect(page.changeReads()).toBe(refused);
+    queries.push(query(["billing.invoices"]));
+    await page.client.fetch("/v1/invoices");
+    await settle();
+    expect(page.changeReads()).toBe(refused + 1);
+    // The answered read returns the poll to its interval.
+    await vi.advanceTimersByTimeAsync(LIVE_POLL_MS + LIVE_POLL_JITTER_MS);
+    page.client.stop();
+    expect(page.changeReads()).toBe(refused + 2);
+  });
+
+  it("asks once per watched query while lists answer and the change read is still refused with 401", async () => {
+    const queries = [query(["billing.invoices"])];
+    const page = sessionServer(queries);
+    page.status.list = 200;
+    page.client.start();
+    await settle();
+    expect(page.changeReads()).toBe(1);
+    for (let read = 0; read < 5; read += 1) {
+      await page.client.fetch("/v1/invoices");
+      await settle();
+    }
+    expect(page.changeReads()).toBe(2);
+    queries.push(query(["work.projects"]));
+    await page.client.fetch("/v1/projects");
+    await page.client.fetch("/v1/projects");
+    await settle();
+    page.client.stop();
+    expect(page.changeReads()).toBe(3);
+  });
+
+  it("keeps a signed-out page's backoff: a list answered 401 asks for no change read", async () => {
+    const page = sessionServer([query(["billing.invoices"])]);
+    page.client.start();
+    await settle();
+    await page.client.fetch("/v1/invoices");
+    await vi.advanceTimersByTimeAsync(19_999);
+    expect(page.changeReads()).toBe(1);
+    await vi.advanceTimersByTimeAsync(1);
+    page.client.stop();
+    expect(page.changeReads()).toBe(2);
   });
 
   it("backs off with full jitter on failure, waits out a 429's Retry-After, and returns to the interval (DSN-20)", async () => {
@@ -1070,6 +1196,25 @@ describe("the client and draft rescue together", () => {
     expect(parts.storage.getItem(`${DRAFT_KEY_PREFIX}invoice`)).toBeNull();
   });
 
+  // Catches one form element shown for another record judged against the first record's values: a clean form read as unsaved, holding every build reload.
+  it("takes a form reused for another record as clean, and a form attached again as it was left", () => {
+    const form = formWithTitle(new Window(), "Invoice A");
+    const drafts = createDraftRegistry({ storage: memoryStorage() });
+    const leave = drafts.register("invoice:a", form);
+    setTitle(form, "Half written");
+    // StrictMode detaches and attaches the same form; its typing stays unsaved.
+    leave();
+    const leaveAgain = drafts.register("invoice:a", form);
+    expect(drafts.isDirty()).toBe(true);
+
+    leaveAgain();
+    setTitle(form, "Invoice B");
+    drafts.register("invoice:b", form);
+    expect(drafts.isDirty()).toBe(false);
+    setTitle(form, "Half written");
+    expect(drafts.isDirty()).toBe(true);
+  });
+
   it("runs a pending build reload when the dirty draft is saved", async () => {
     const page = new Window();
     const parts = setup({
@@ -1507,6 +1652,79 @@ describe("one read asked several times at once", () => {
     await settle();
     expect(readsOf(parts.held, "/v1/invoices")).toHaveLength(2);
     parts.client.stop();
+  });
+
+  // Catches the next person's screen shown the answer to a read sent under the session that ended.
+  it("never joins a read sent before the session ended", async () => {
+    const parts = heldSetup([]);
+    parts.client.start();
+    void parts.client.fetch("/v1/invoices");
+    await settle();
+    live.endSession();
+    void parts.client.fetch("/v1/invoices");
+    await settle();
+    expect(readsOf(parts.held, "/v1/invoices")).toHaveLength(2);
+    parts.client.stop();
+  });
+
+  // Catches a client that was not started as the session ended handing the next person the read from before.
+  it("sends its own reads when the session ended before it started, or while it was stopped", async () => {
+    const parts = heldSetup([]);
+    void parts.client.fetch("/v1/invoices");
+    await settle();
+    live.endSession();
+    parts.client.start();
+    void parts.client.fetch("/v1/invoices");
+    await settle();
+    expect(readsOf(parts.held, "/v1/invoices")).toHaveLength(2);
+    parts.client.stop();
+    live.endSession();
+    parts.client.start();
+    void parts.client.fetch("/v1/invoices");
+    await settle();
+    expect(readsOf(parts.held, "/v1/invoices")).toHaveLength(3);
+    parts.client.stop();
+  });
+
+  // Catches a rescued draft that names no person left for whoever signs in next.
+  it("removes the drafts that name no person when the session ends", () => {
+    const { sessionStorage } = new Window();
+    sessionStorage.setItem("as-live:draft:invoice", JSON.stringify([{ name: "payee", value: "Marsh Lane Ltd" }]));
+    const client = createLiveClient({ fetch: heldFetch().fetch, build: BUILD, compat: COMPAT, resourceTypes: [], storage: sessionStorage, documentTarget: new FakeTarget(), windowTarget: new FakeTarget() });
+    client.start();
+    expect(sessionStorage.length).toBe(1);
+    live.endSession();
+    client.stop();
+    expect(sessionStorage.length).toBe(0);
+  });
+
+  // Catches a reader that starts to listen after its read may run again waiting for good.
+  it("tells a late listener at once that a stopped read may run", () => {
+    const heard = vi.fn();
+    live.endSession();
+    onReadAgain(heard)();
+    expect(heard).not.toHaveBeenCalled();
+    readStopped();
+    onReadAgain(heard)();
+    expect(heard).toHaveBeenCalledOnce();
+  });
+
+  // Catches one app cache that throws at the session's end keeping every holder after it from letting go.
+  it("tells every listener of the end when one throws", () => {
+    const reported = vi.fn();
+    vi.stubGlobal("reportError", reported);
+    const heard = vi.fn();
+    const leave = [
+      onSessionEnd(() => {
+        throw new Error("adapter");
+      }),
+      onSessionEnd(heard),
+    ];
+    live.endSession();
+    for (const each of leave) each();
+    vi.unstubAllGlobals();
+    expect(heard).toHaveBeenCalledOnce();
+    expect(reported).toHaveBeenCalledOnce();
   });
 
   /** A started client past its first change read, whose query client re-reads `/v1/invoices` on each invalidation. */
@@ -1949,6 +2167,46 @@ describe("a superseded change read (DSN-20)", () => {
     await settle();
     expect(queryClient.invalidated).toHaveLength(1);
     client.stop();
+  });
+
+  // Catches the poll hearing the page's own window beside the client: it aborts the horizon read, or sends a second change read.
+  it("reads once when the network returns to a page on its own window", async () => {
+    const page = new FakeTarget();
+    vi.stubGlobal("window", page);
+    try {
+      const held = heldFetch();
+      const client = createLiveClient({
+        queryClient: fakeQueryClient([query(["billing.invoices"])]).client,
+        fetch: held.fetch,
+        build: BUILD,
+        compat: COMPAT,
+        resourceTypes: ["billing.invoices"],
+        storage: memoryStorage(),
+        random: () => 0,
+        isVisible: () => true,
+        documentTarget: new FakeTarget(),
+      });
+      client.start();
+      await settle();
+      page.dispatch("online");
+      await settle();
+      expect(held.calls).toHaveLength(1);
+      expect(held.calls[0]?.signal?.aborted).toBe(false);
+
+      held.calls[0]?.answer({ cursor: "11", changed: [] });
+      await settle();
+      held.calls[1]?.answer({ cursor: "11", changed: [] });
+      await settle();
+      expect(held.calls).toHaveLength(2);
+
+      page.dispatch("online");
+      await settle();
+      expect(held.calls).toHaveLength(3);
+      client.stop();
+      expect(page.count("online")).toBe(0);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it("is aborted when the page is hidden or the client stops", async () => {

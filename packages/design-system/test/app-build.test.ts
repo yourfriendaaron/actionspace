@@ -11,17 +11,53 @@
  */
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { promisify } from "node:util";
 import { brotliDecompressSync, gunzipSync } from "node:zlib";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import type * as Zlib from "node:zlib";
+import type * as Sass from "sass";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { uiAsset, uiAssetPaths } from "@yourfriendaaron/capability/ui-shell";
 import { buildAppUi } from "../src/build/index.js";
 import { firstLoad } from "../src/testing/bundle.js";
 
 const packageDir = join(dirname(fileURLToPath(import.meta.url)), "..");
+
+// Sass compiles each of the design system's own stylesheets once per set of inputs: the sheet, and the Carbon packages
+// its load paths reach, by real path. The compile is two seconds of the same answer in every case. An app's own
+// stylesheet, and a sheet whose load paths reach another Carbon or none, is compiled every time.
+vi.mock("sass", async (importOriginal) => {
+  const sass = await importOriginal<typeof Sass>();
+  const compiled = new Map<string, Sass.CompileResult>();
+  const compile = (path: string, options?: Sass.Options<"sync">): Sass.CompileResult => {
+    if (dirname(path) !== packageDir) return sass.compile(path, options);
+    const { loadPaths = [], importers, ...rest } = options ?? {};
+    const reached = loadPaths.map((root) =>
+      ["@carbon/styles", "@carbon/react"].map((name) => (existsSync(join(root, name)) ? realpathSync(join(root, name)) : null)),
+    );
+    const key = JSON.stringify([path, reached, importers?.length, rest]);
+    const result = compiled.get(key) ?? sass.compile(path, options);
+    compiled.set(key, result);
+    return result;
+  };
+  return { ...sass, compile };
+});
+
+// Brotli at the build's quality takes over a second on the system's stylesheet: the same bytes at the same settings are compressed once.
+vi.mock("node:zlib", async (importOriginal) => {
+  const zlib = await importOriginal<typeof Zlib>();
+  const compressed = new Map<string, Promise<Buffer>>();
+  const brotliCompress = (bytes: Buffer, options: Zlib.BrotliOptions, done: (error: Error | null, result?: Buffer) => void): void => {
+    const key = `${createHash("sha256").update(bytes).digest("hex")} ${JSON.stringify(options)}`;
+    const result = compressed.get(key) ?? promisify(zlib.brotliCompress)(bytes, options);
+    compressed.set(key, result);
+    result.then((buffer) => done(null, buffer), done);
+  };
+  return { ...zlib, brotliCompress };
+});
 
 let scratch = "";
 
@@ -358,6 +394,48 @@ describe("buildAppUi", () => {
     }
     rmSync(linked, { force: true });
     expect(existsSync(join(app, "ui", "main.tsx"))).toBe(true);
+  });
+
+  // Catches a build that succeeds by deleting its own source: the bundle is in place and main.tsx is gone.
+  it("refuses an outDir holding a file the build reads, however it is named, and deletes nothing", { timeout: 60_000 }, async () => {
+    const app = scratchApp("acme-source", ["@carbon/styles", "@carbon/react", "esbuild"]);
+    const shared = join(scratch, "acme-shared");
+    const files: Record<string, string> = {
+      [join(app, "ui", "main.tsx")]: 'import { name } from "./screens/home.js";\nimport { linked } from "../links/shared.js";\nimport { other } from "acme-shared/other.js";\ndocument.body.append(name, linked, other);\n',
+      [join(app, "ui", "screens", "home.ts")]: 'export const name = "acme-ready";\n',
+      [join(app, "ui", "styles.scss")]: '@use "../theme/colors";\n.acme-app { color: colors.$ink; }\n',
+      [join(app, "theme", "_colors.scss")]: "$ink: #161616;\n",
+      [join(shared, "linked.ts")]: 'export const linked = "linked";\n',
+      [join(shared, "other.ts")]: 'export const other = "other";\n',
+      [join(shared, "package.json")]: '{ "name": "acme-shared", "type": "module" }\n',
+    };
+    for (const [file, text] of Object.entries(files)) {
+      mkdirSync(dirname(file), { recursive: true });
+      writeFileSync(file, text);
+    }
+    mkdirSync(join(app, "links"));
+    symlinkSync(join(shared, "linked.ts"), join(app, "links", "shared.ts"));
+    symlinkSync(shared, join(app, "node_modules", "acme-shared"), "dir");
+    symlinkSync(join(app, "ui"), join(app, "client"), "dir");
+    const holding = {
+      "the entry": join(app, "ui"),
+      "a module the entry imports": join(app, "ui", "screens"),
+      "a stylesheet the app's own uses": join(app, "theme"),
+      "a package the app links": shared,
+      "a link the entry imports through": join(app, "links"),
+      "the entry, by a link to its directory": join(app, "client"),
+    };
+    for (const [what, outDir] of Object.entries(holding)) {
+      await expect(buildAppUi({ appDir: pathToFileURL(app), outDir: pathToFileURL(outDir), charts: false }), what).rejects.toThrow("the build reads");
+    }
+    for (const [file, text] of Object.entries(files)) expect(readFileSync(file, "utf8"), file).toBe(text);
+    expect(readdirSync(app).sort()).toEqual(["client", "links", "node_modules", "package.json", "theme", "ui"]);
+
+    // Beside the source, or inside it where nothing is read, a build is a build, and so is the next one over it.
+    for (const outDir of [join(app, "dist"), join(app, "ui", "dist")]) {
+      for (let build = 0; build < 2; build += 1) await buildAppUi({ appDir: pathToFileURL(app), outDir: pathToFileURL(outDir), charts: false });
+      expect(built(outDir, "js")).toContain("acme-ready");
+    }
   });
 
   // A child Node with an empty environment, so no NODE_PATH (a pnpm-run test inherits one, which Node also searches): only the app's own node_modules.

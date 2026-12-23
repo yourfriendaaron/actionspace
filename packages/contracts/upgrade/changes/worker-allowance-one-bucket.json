@@ -1,0 +1,8 @@
+{
+  "fixtures": [
+    {
+      "what": "open_worker_envelope holds an orchestrator task to one allowance bucket per currency, whatever UTC day its workers open. A worker opened after midnight shares what is left of the allowance the task's first worker opened, where it was granted a fresh one its rounds were then refused under; an allowance asked above the first one's answers invalid_input. A task that already holds a bucket for each of two days keeps both, and its next worker is held to the one with less room.",
+      "grep": "open_worker_envelope|start_worker_task"
+    }
+  ]
+}

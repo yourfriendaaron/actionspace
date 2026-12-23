@@ -2,9 +2,9 @@
  * No transport, scope, audit, clock or global connection here. A retry's
  * identity is (invoice, version, approver), valid while approval is terminal.
  */
-import { Conflict, DomainError, NotFound, resourceTypes } from "../../index.js";
+import { Conflict, DomainError, NotFound, fitNotificationLabel, resourceTypes } from "../../index.js";
 import type { NotificationStagingPort } from "../../index.js";
-import { invoiceAwaitsApproval } from "./notifications.js";
+import { SUBMITTER_NAME_MAX, invoiceAwaitsApproval } from "./notifications.js";
 import { invoiceTransaction, submissionTransaction } from "./persistence.js";
 import type { ApprovedInvoice, RecordedApprover, SubmittedInvoice } from "./persistence.js";
 
@@ -135,7 +135,7 @@ export async function submitDraftInvoice(
     kind: invoiceAwaitsApproval,
     recipient_sub: approver.sub,
     record: { type: resourceTypes("billing", "invoice").invoice, id: submitted.id },
-    parameters: { submitter_name: (await invoices.personName(effectiveSub)) ?? UNNAMED_SUBMITTER },
+    parameters: { submitter_name: fitNotificationLabel(await invoices.personName(effectiveSub), SUBMITTER_NAME_MAX, UNNAMED_SUBMITTER) },
     idempotency_key: `${submitted.id}:${String(input.expected_version)}`,
   });
   return { invoice: submitted, approver };

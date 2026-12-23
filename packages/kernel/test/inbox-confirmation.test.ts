@@ -276,7 +276,7 @@ function standInManifest(): EnvironmentManifest {
   ) as EnvironmentManifest;
 }
 
-async function harness(options: { stepUp?: StepUpConfig | null; omitAcr?: boolean; verifierFault?: boolean } = {}): Promise<Harness> {
+async function harness(options: { stepUp?: StepUpConfig | null; omitAcr?: boolean; verifierFault?: boolean; appDown?: boolean } = {}): Promise<Harness> {
   configureFixtureIdentity({
     apps: [NOTES_APP, GRANTS_APP],
     manifest: () => ({ ...MANIFEST, apps: [...MANIFEST.apps, { name: "grants", base_url: GRANTS_BASE }] }) as EnvironmentManifest,
@@ -360,13 +360,18 @@ async function harness(options: { stepUp?: StepUpConfig | null; omitAcr?: boolea
     confirmation: createInboxConfirmation({
       transaction,
       directory: DIRECTORY,
-      delivery: { deliver: async (args) => void delivered.push(args) },
+      delivery: {
+        deliver: async (args) => {
+          if (options.appDown === true) throw new Error("app down");
+          delivered.push(args);
+        },
+      },
       verifyProviderToken: () => verify,
       acceptedAcr: () => protocol.provider?.stepUp?.acceptedAcr,
       users,
       app: "kernel",
       build_stamp: "test.build.stamp",
-      logger: createKernelLogger({ write: () => undefined }),
+      logger: createKernelLogger({ write: (line) => void logs.push(line) }),
       now: () => clock.now,
     }),
     listCapability: INBOX_NAMES.list_capability,
@@ -667,6 +672,15 @@ describe("the inbox holds a staged act as a pointer for its confirmer", () => {
 
 // The kernel's inbox reads no mode: a mandated staged act names the grantor as its requester, standing on the
 // mandate they granted rather than a request record, and meets the same refusals (as-8wp.5, `AUTHZ-15b`).
+const drainDeps = (h: Harness) => ({
+  transaction: h.transaction,
+  directory: DIRECTORY,
+  delivery: { deliver: async (args: Parameters<OutcomeDelivery["deliver"]>[0]) => void h.delivered.push(args) },
+  logger: createKernelLogger({ write: () => undefined }),
+  app: "kernel",
+  build_stamp: "test.build.stamp",
+});
+
 describe.each([
   ["on request, the requester founding it", "request"],
   ["mandated, the grantor as requester", "mandate"],
@@ -837,6 +851,35 @@ describe.each([
     expect(h.delivered).toHaveLength(0);
   });
 
+  it("answers a recorded decision as recorded when recording its delivery fails, and leaves it to the drain", async () => {
+    for (const marker of ["markDelivered", "markDeliveryFailed"] as const) {
+      const h = await harness({ appDown: marker === "markDeliveryFailed" });
+      const id = await post(h);
+      const form = await formOf(h, id);
+      const working = h.inbox.store[marker];
+      h.inbox.store[marker] = async () => {
+        throw new TypeError("the store is down");
+      };
+      const { response } = await confirmWithStepUp(h, id, form);
+      expect(response.status).toBe(200);
+      expect(await response.text()).not.toContain("Nothing was confirmed");
+      expect(h.inbox.items.get(id)).toMatchObject({ status: "confirmed", outcomeDeliveredAt: undefined });
+      const lines = h.logs.map((line) => JSON.parse(line) as Record<string, unknown>).filter((line) => line["event"] === "inbox_outcome_delivery_failed");
+      expect(lines).toEqual([expect.objectContaining({ inbox_item_id: id, attempts: 1, error_name: "TypeError" })]);
+
+      h.inbox.store[marker] = working;
+      const redelivered: unknown[] = [];
+      const drain = {
+        ...drainDeps(h),
+        delivery: { deliver: async (input: { outcome: unknown }) => void redelivered.push(input.outcome) },
+      };
+      const at = h.inbox.items.get(id)!.resolvedAt!;
+      expect(await runInboxDrain(drain, at)).toMatchObject({ delivered: 1, delivery_failed: 0 });
+      expect(redelivered).toEqual([expect.objectContaining({ outcome: "confirmed", staged_act_id: "hold_12" })]);
+      expect(await runInboxDrain(drain, at)).toMatchObject({ delivered: 0 });
+    }
+  });
+
   it("declines under the session alone, spending the challenge", async () => {
     const h = await harness();
     const id = await post(h);
@@ -940,15 +983,6 @@ describe.each([
 });
 
 describe("a lapsed staged act becomes a handoff", () => {
-  const drainDeps = (h: Harness) => ({
-    transaction: h.transaction,
-    directory: DIRECTORY,
-    delivery: { deliver: async (args: Parameters<OutcomeDelivery["deliver"]>[0]) => void h.delivered.push(args) },
-    logger: createKernelLogger({ write: () => undefined }),
-    app: "kernel",
-    build_stamp: "test.build.stamp",
-  });
-
   it("hands the record to the accountable person with a notification, an audit row and the lapsed outcome", async () => {
     const h = await harness();
     const postedAt = new Date("2026-11-02T09:00:00.000Z");
@@ -1008,6 +1042,32 @@ describe("a lapsed staged act becomes a handoff", () => {
     expect((await runInboxDrain(drainDeps(h), at)).delivered).toBe(0);
     const later = new Date(at.getTime() + INBOX_TIMING.delivery_backoff_base_seconds * 1000);
     expect((await runInboxDrain(drainDeps(h), later)).delivered).toBe(1);
+  });
+
+  it.each(["markDelivered", "markDeliveryFailed"] as const)("delivers the rest of a run when one act's %s fails, and owes that act to the next", async (marker) => {
+    const h = await harness();
+    const postedAt = new Date("2026-11-02T09:00:00.000Z");
+    const first = await post(h, stagedAct(), postedAt);
+    const second = await post(h, stagedAct({ ref_id: "hold_13" }), postedAt);
+    const at = new Date(postedAt.getTime() + INBOX_TIMING.challenge_seconds * 1000);
+    const working = h.inbox.store[marker];
+    h.inbox.store[marker] = async (id, when) => {
+      if (id === first) throw new TypeError("the store is down");
+      return working(id, when);
+    };
+    const refusing = {
+      ...drainDeps(h),
+      delivery: {
+        deliver: async (args: Parameters<OutcomeDelivery["deliver"]>[0]) => {
+          if (marker === "markDeliveryFailed" && args.outcome.staged_act_id === "hold_12") throw new Error("app down");
+        },
+      },
+    };
+    expect(await runInboxDrain(refusing, at)).toMatchObject({ lapsed: 2, delivered: 1, delivery_failed: 1 });
+    expect(h.inbox.items.get(second)?.outcomeDeliveredAt).toEqual(at);
+    expect(h.inbox.items.get(first)?.outcomeDeliveredAt).toBeUndefined();
+    h.inbox.store[marker] = working;
+    expect((await runInboxDrain(drainDeps(h), at)).delivered).toBe(1);
   });
 
   it("holds its timing relations (ARCH-22a, ARCH-22d)", () => {

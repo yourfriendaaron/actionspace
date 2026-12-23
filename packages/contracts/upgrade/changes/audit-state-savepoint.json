@@ -1,0 +1,12 @@
+{
+  "steps": [
+    {
+      "when": "an app has its own DomainHandles, or wraps a unit createPgDomainHandles issued, and a capability of its declares audit_state",
+      "do": "Add the optional UnitOfWork.savepoint (run the work, and on a throw undo it and leave the unit usable), or forward the wrapped unit's. Without it a failed statement in an audit_state reader still aborts the transaction and fails the write. Units from createPgDomainHandles have it."
+    },
+    {
+      "when": "a test pins the statements of a call whose capability declares audit_state",
+      "do": "Expect SAVEPOINT unit_part and RELEASE SAVEPOINT unit_part around each declared reader that sends a statement. A capability that declares none sends what it sent."
+    }
+  ]
+}

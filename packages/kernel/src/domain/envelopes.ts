@@ -587,9 +587,9 @@ export async function openMitigationEnvelope(
 export interface WorkerAllowanceLedger {
   /** What is left today of the agent's UTC-day model budget in `currency`; `undefined` with no budget set. */
   agentDayRemaining(input: { agentSub: string; currency: string; now: Date }): Promise<number | undefined>;
-  /** The limit of the app's orchestrator task's UTC-day bucket in `currency`; `undefined` while none is open. */
+  /** The limit of the app's orchestrator task's bucket in `currency`, whatever day it opened; `undefined` while none is open. */
   taskBucketLimit(input: { app: string; taskId: string; currency: string; now: Date }): Promise<number | undefined>;
-  /** Opens the app's orchestrator task's UTC-day bucket at `limitMicro`: `app` is the caller's, never the input's. */
+  /** Opens the app's orchestrator task's one bucket at `limitMicro`, unless it holds one: `app` is the caller's, never the input's. */
   openTaskBucket(input: { app: string; taskId: string; currency: string; limitMicro: number; now: Date }): Promise<void>;
 }
 
@@ -622,7 +622,7 @@ export interface OpenWorkerEnvelopeInput {
  * them in place of the orchestrator's. Its remaining ledger allowance is the
  * orchestrator task's bucket, which every worker's reservation also books:
  * the first worker opens it within what is left of the agent's day, and no
- * later worker widens it. A field asked wider than the orchestrator's
+ * later worker, on that day or another, widens it. A field asked wider than the orchestrator's
  * refuses the whole request `invalid_input`, naming the field, and opens
  * nothing.
  */

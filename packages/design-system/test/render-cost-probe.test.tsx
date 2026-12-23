@@ -12,7 +12,7 @@ import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import type { Window } from "happy-dom";
 
 import { createFieldStore, useFieldValue, type FieldStore } from "../src/field-store.js";
-import { fieldLabelled, renderCostProbe, typeInto } from "../src/testing/index.js";
+import { fieldLabelled, renderCostProbe, typeInto, type TextField } from "../src/testing/index.js";
 
 (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -243,5 +243,42 @@ describe("fieldLabelled", () => {
     expect(fieldLabelled(container, "Subject")).toBe(container.querySelector("#subject"));
     expect(fieldLabelled(container, "Body")).toBe(container.querySelector("textarea"));
     expect(() => fieldLabelled(container, "Title")).toThrow('no field labelled "Title" rendered');
+  });
+
+  it("finds a field by the text its aria-labelledby names, which wins over its other labels", () => {
+    const container = document.createElement("div");
+    // eslint-disable-next-line actionspace/no-unsanitized-html -- the markup is a literal in this file, never ingested input
+    container.innerHTML =
+      `<h2 id="group">Shipping</h2><span id="part">City</span>` +
+      `<input aria-labelledby="group part" aria-label="Town"><input aria-labelledby="gone" aria-label="Street">`;
+    const [city, street] = [...container.querySelectorAll("input")];
+    expect(fieldLabelled(container, "Shipping City")).toBe(city);
+    expect(() => fieldLabelled(container, "Town")).toThrow('no field labelled "Town" rendered');
+    expect(fieldLabelled(container, "Street")).toBe(street);
+  });
+});
+
+describe("typeInto", () => {
+  it("refuses a field that takes no keystroke: disabled, read-only, or in a disabled fieldset", async () => {
+    const container = document.createElement("div");
+    // eslint-disable-next-line actionspace/no-unsanitized-html -- the markup is a literal in this file, never ingested input
+    container.innerHTML =
+      `<input disabled><input readonly>` +
+      `<fieldset disabled><legend><input value="open"></legend><textarea></textarea>` +
+      `<legend><input></legend><fieldset><legend><input></legend></fieldset></fieldset>`;
+    const [disabled, readOnly, inLegend, inSecondLegend, inNestedLegend] = [...container.querySelectorAll("input")] as unknown as [
+      TextField,
+      TextField,
+      TextField,
+      TextField,
+      TextField,
+    ];
+    const inFieldset = container.querySelector("textarea") as unknown as TextField;
+    for (const field of [disabled, readOnly, inFieldset, inSecondLegend, inNestedLegend]) {
+      await expect(typeInto(field, "x")).rejects.toThrow("takes no keystroke");
+      expect(field.value).toBe("");
+    }
+    await typeInto(inLegend, "!");
+    expect(inLegend.value).toBe("open!");
   });
 });

@@ -1,0 +1,34 @@
+{
+  "steps": [
+    {
+      "when": "scripts/ holds a copy of templates/probe-default-routes.mjs",
+      "do": "copy the template again and pass the sign-in page's URL prefix as its third argument in place of PROBE_SIGNIN_PREFIX, which it no longer reads. Drop any no-raw-env exemption written for the copy."
+    }
+  ],
+  "traps": [
+    {
+      "what": "no-foreign-framework-idiom no longer refuses a res bound to an awaited or built web Response, or the body of a parameter typed with the global Request. An Express handler's req and res, typed or not, stay refused. Remove any disable you wrote for the web forms."
+    },
+    {
+      "what": "cookie-carries-flags reads a flag through a cast: sameSite: \"lax\" as const is accepted, and \"none\" as const stays refused."
+    },
+    {
+      "what": "require-noindex accepts a root layout whose <meta name=\"robots\" content=\"...\"> says noindex, and a robots object written with a cast."
+    },
+    {
+      "what": "check-docs reads a citation whose path ends one line and whose quoted heading starts the next against the file it names, and closes a fence only on a run at least as long as the one that opened it. Text after a longer fence that held a shorter one is now checked, so a broken link or citation there can surface."
+    },
+    {
+      "what": "upgrade-manifest refuses a flag its subcommand does not take and names the ones it does. A script that passed a stray or misspelled flag exits 1: remove the flag or spell it as named."
+    },
+    {
+      "what": "checkGrantSufficiency no longer refuses a statement whose columns a template hole writes (UPDATE t SET ${sets}, INSERT INTO t (${columns})) where a role the file runs as holds the privilege on some column: it judges the columns named and counts the statement as skipped in its report. A role that holds the privilege on no column of the table is still refused. A sentence that opens like a statement (Delete from t is refused) is not read as SQL. An assignment list is now read past a quoted column named like a clause word (SET \"from\" = $1, note = $2), where it stopped before: the columns after it are judged too, so a missing UPDATE grant on one of them is refused. Grant the column."
+    },
+    {
+      "what": "checkAuditDrain reads an outbox in the composition root from a name, a string key, an import path, an INSERT's table or a string that is only a table's name, and no longer from the word in a message or other string. A read-only app that only mentions an outbox in text owes no drain job."
+    },
+    {
+      "what": "AuthzContextSchema accepts every field the verifier's AuthzContext carries: envelope_id, token.iat and acting_for.email join the ones it read. A field the context does not have is still refused."
+    }
+  ]
+}

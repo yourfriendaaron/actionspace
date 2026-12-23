@@ -261,6 +261,30 @@ describe("the consent page", () => {
   });
 });
 
+describe("the person's own window at /authorize (CAP-17)", () => {
+  it("is spent per client and person by the page and by its answer, and refuses both once spent", async () => {
+    const limiter = countingLimiter(2);
+    const logger = captureLogger();
+    const app = await surface(limiter, { logger });
+    const url = authorizeUrl(host.url("/agent.json"));
+    const page = await (await app.request(url, signedIn())).text();
+    const answer = () =>
+      app.request("/authorize", {
+        method: "POST",
+        headers: { ...signedIn().headers, "sec-fetch-site": "same-origin", "content-type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams({ ...consentFormFields(page), decision: "approve" }).toString(),
+      });
+    expect((await answer()).status).toBe(200);
+    expect([...limiter.taken.values()]).toEqual([2]);
+    for (const refused of [await app.request(url, signedIn()), await answer()]) {
+      expect(refused.status).toBe(429);
+      expect(refused.headers.get("retry-after")).toBe("42");
+      expect(refused.headers.get("location")).toBeNull();
+    }
+    expect(submitted).toHaveLength(1);
+  });
+});
+
 /** Approves the consent page for `url` as the person, so the stored approval covers its scopes. */
 async function approve(app: Awaited<ReturnType<typeof surface>>, url: string): Promise<void> {
   const page = await (await app.request(url, signedIn())).text();

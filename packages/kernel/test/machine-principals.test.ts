@@ -293,6 +293,17 @@ describe("suspend and resume", () => {
     expect([...stores.refreshTokens.rows.values()].every((row) => row.revokedReason === "suspended")).toBe(true);
   });
 
+  it.each([
+    ["suspend_service_principal", () => suspendServicePrincipal(stopStores(), { id: AGENT.id })],
+    ["suspend_agent_clients", () => suspendAgentClients(stopStores())],
+  ])("burns, at %s, a code approved before it, so the client signs in again after the resume", async (_name, suspend) => {
+    const approved = await approvedCode(AGENT, "notes:read");
+    await suspend();
+    await resumeServicePrincipal(stopStores(), { id: AGENT.id });
+    expect(await refusal(redeem(AGENT, approved))).toMatchObject({ code: "invalid_grant" });
+    expect((await redeem(AGENT, await approvedCode(AGENT, "notes:read"))).scope).toBe("notes:read");
+  });
+
   it("refuses a revoked principal both ways, and names an unknown one", async () => {
     principals.set(SERVICE.id, { ...SERVICE, revokedAt: new Date() });
     const deps = { principals: stores.servicePrincipals, refreshTokens: stores.refreshTokens };

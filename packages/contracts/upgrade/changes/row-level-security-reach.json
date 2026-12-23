@@ -1,0 +1,10 @@
+{
+  "goes_red": [
+    {
+      "id": "checkRowLevelSecurityReach",
+      "kind": "conformance",
+      "what": "A read past row-level security is refused: a granted view with its owner's rights over a table under row-level security (runtime-pg's search read views, for the search runtime role, aside), a granted table that CREATE TABLE AS filled from one and that has no row-level security of its own, a granted materialized view that reads one through another view or a copy (DATA-21), and a role with table grants, its own or inherited, that can SET ROLE to one holding BYPASSRLS or SUPERUSER (DATA-21a). checkRowLevelSecurity passes each of these.",
+      "silencer": "In a new migration, ALTER VIEW the view SET (security_invoker = true), which needs PostgreSQL 15 and the caller's own grant on the table, or enable row-level security on the copied table with a policy of its own. Replace the materialized view with a regular table under forced row-level security that a job refreshes. Take the membership or the BYPASSRLS attribute away in role-split.sql."
+    }
+  ]
+}

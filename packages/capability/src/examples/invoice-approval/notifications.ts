@@ -51,9 +51,12 @@ export function approvalWindowHolds(timing: ApprovalWindowTiming = APPROVAL_WIND
   return timing.window_seconds >= approvalNoticeLagSeconds(timing) + timing.reaction_seconds;
 }
 
+/** The most of a submitter's name the notice carries; the user record sets no bound of its own. */
+export const SUBMITTER_NAME_MAX = 200;
+
 const NoticeParameters = z.strictObject({
   /** The submitter's name from the app's user record: a label, never an id (`DSN-07`). */
-  submitter_name: z.string().min(1).max(200),
+  submitter_name: z.string().min(1).max(SUBMITTER_NAME_MAX),
 });
 
 /** `NTF-02`. Tells the approver a submitter named that an invoice waits for them. */

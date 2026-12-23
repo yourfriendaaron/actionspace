@@ -1,0 +1,20 @@
+{
+  "steps": [
+    {
+      "when": "an app that runs the money outcome drain",
+      "do": "Nothing required. A pass takes the watches of each kind in turns by accountable_sub, the longest unpolled first within each (ARCH-22k), so one person's backlog no longer holds back everyone else's."
+    },
+    {
+      "when": "an app with its own MoneyStore, not createPgMoneyStore or createMemoryMoneyStore",
+      "do": "Take the same turns by accountable_sub in dueOutcomes."
+    },
+    {
+      "when": "an app that runs the reconciliation drain",
+      "do": "Nothing required. A run asks after kept intents in turns by the actor each was staged for, oldest first within each (ARCH-22k)."
+    },
+    {
+      "when": "an app with its own EffectsPort that implements dueReconcile",
+      "do": "Take the same turns by the staging actor in dueReconcile."
+    }
+  ]
+}

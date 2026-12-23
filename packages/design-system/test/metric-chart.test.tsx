@@ -7,7 +7,7 @@
 import type { MetricResult } from "@yourfriendaaron/capability";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
-import { MetricChart, axisTick, fittingTicks, metricChartData, monthTicks, toneScale, wholeTicks, type MetricChartProps } from "../src/metric-chart.js";
+import { MetricChart, axisTick, fittingTicks, metricChartData, monthTicks, tickWriter, toneScale, wholeTicks, type MetricChartProps } from "../src/metric-chart.js";
 import { formatBucket, formatMetricValue, metricRows } from "../src/metric-rows.js";
 import { DesignSystemRefusal } from "../src/refusals.js";
 import { ScreenState } from "../src/states.js";
@@ -73,6 +73,28 @@ describe("the table view", () => {
         datum.group,
         formatMetricValue(datum.value, "en-GB"),
       ]);
+    });
+  });
+
+  it("numbers a label two values share, so neither view reads two groups as one", () => {
+    const shared: MetricResult = {
+      ...BY_REGION,
+      series: [
+        { bucket: "2026-04-01", dimension: "apac", value: 5 },
+        { bucket: "2026-04-01", dimension: "latam", value: 7 },
+        { bucket: "2026-07-01", dimension: "latam", value: 9 },
+      ],
+    };
+    const rows = metricRows("MetricChart", shared, "quarter", DIMENSION, "en-GB");
+    expect(metricChartData(shared, rows)).toEqual([
+      { group: "Other region", key: "Q2 2026", value: 5 },
+      { group: "Other region (2)", key: "Q2 2026", value: 7 },
+      { group: "Other region (2)", key: "Q3 2026", value: 9 },
+    ]);
+    const toned = { ...DIMENSION, tone: (value: string | null) => (value === "apac" ? "error" : "success") } as const;
+    expect(toneScale(shared, toned)).toEqual({
+      "Other region": "var(--cds-support-error)",
+      "Other region (2)": "var(--cds-support-success)",
     });
   });
 
@@ -232,6 +254,34 @@ describe("the left axis's ticks", () => {
     expect(wholeTicks([12, 31, null])).toEqual([0, 10, 20, 30]);
     expect(wholeTicks([null])).toEqual([0]);
     expect(wholeTicks([-4, 6])).toEqual([-4, -2, 0, 2, 4, 6]);
+    // Zero is never the "-0" a number format prints.
+    expect(wholeTicks([-1, 9])).toEqual([0, 2, 4, 6, 8]);
+  });
+
+  it("are tenths or finer where the whole range is under one, as a rate's is", () => {
+    expect(wholeTicks([0.12, 0.42])).toEqual([0, 0.1, 0.2, 0.3, 0.4]);
+    expect(wholeTicks([-0.3, 0.1])).toEqual([-0.3, -0.2, -0.1, 0, 0.1]);
+    expect(wholeTicks([0.004])).toEqual([0, 0.001, 0.002, 0.003, 0.004]);
+  });
+});
+
+describe("the left axis's labels", () => {
+  const labels = (values: number[], format?: Intl.NumberFormatOptions): string[] => {
+    const ticks = wholeTicks(values);
+    return ticks.map(tickWriter(ticks, "en-US", format));
+  };
+
+  // Catches ticks finer than the format prints, each rounded to its neighbour's label: 0, 0.01, 0.01, 0.02, 0.02.
+  it("take the digits that tell each tick from the next, where the caller names none", () => {
+    expect(labels([0.02])).toEqual(["0", "0.005", "0.01", "0.015", "0.02"]);
+    expect(labels([0.004], { style: "percent" })).toEqual(["0%", "0.1%", "0.2%", "0.3%", "0.4%"]);
+    expect(labels([0.42])).toEqual(["0", "0.1", "0.2", "0.3", "0.4"]);
+    expect(labels([31])).toEqual(["0", "10", "20", "30"]);
+  });
+
+  it("keep the digits the caller names", () => {
+    expect(labels([0.42], { style: "percent", maximumFractionDigits: 0 })).toEqual(["0%", "10%", "20%", "30%", "40%"]);
+    expect(labels([0.004], { maximumFractionDigits: 3 })).toEqual(["0", "0.001", "0.002", "0.003", "0.004"]);
   });
 });
 

@@ -101,6 +101,64 @@ describe("DATA-05b, writes", () => {
   });
 });
 
+describe("DATA-05b, columns a hole hides", () => {
+  /** `INVOCATION` holds `UPDATE` on this table's `amount` alone. */
+  const set = (list: string) => `const q = ${BACKTICK}UPDATE runtime.budget_spend SET ${list} WHERE capability = $1${BACKTICK};`;
+
+  it("skips and counts a statement whose columns it cannot read, where the role holds the privilege on some column", () => {
+    for (const list of ["${sets}", "${column} = $2", "amount = $2, ${more}", "(${columns}) = ($2, $3)"]) {
+      const verdict = run(set(list), [INVOCATION]);
+      expect(verdict.findings, list).toEqual([]);
+      expect(verdict.skipped, list).toEqual([{ form: "hole", at: "src/db/billing/store.ts:1" }]);
+      expect(verdict.checked, list).toBe(0);
+    }
+  });
+
+  it("judges the same statement held where the role holds the privilege on the table", () => {
+    const body = ["const a = `UPDATE billing.invoices SET ${sets} WHERE id = $1`;", "const b = `INSERT INTO billing.invoices (${columns}) VALUES (${values})`;", "const c = `INSERT INTO billing.invoices ${columns} VALUES ${rows}`;"].join("\n");
+    const verdict = run(body, [RUNTIME]);
+    expect(verdict.findings).toEqual([]);
+    expect(verdict.checked).toBe(3);
+    expect(verdict.skipped).toEqual([]);
+  });
+
+  it("still refuses a readable column the role lacks beside a hole, and a role that holds no column at all", () => {
+    const beside = run(set("currency = $2, ${more}"), [INVOCATION]);
+    expect(beside.findings.map((finding) => finding.message)).toEqual([expect.stringContaining("UPDATE on runtime.budget_spend needs UPDATE on the table or on currency")]);
+    const body = ["const a = `UPDATE billing.invoices SET ${sets} WHERE id = $1`;", "const b = `INSERT INTO billing.invoices (${columns}) VALUES (${values})`;", 'const c = "UPDATE billing.invoices SET " + sets;'].join("\n");
+    expect(run(body, [READER]).findings.map((finding) => finding.file)).toEqual(["src/db/billing/store.ts:1", "src/db/billing/store.ts:2", "src/db/billing/store.ts:3"]);
+  });
+
+  it("reads a quoted column named as a clause word as a column", () => {
+    for (const sql of [
+      'UPDATE runtime.budget_spend SET "from" = $1 WHERE capability = $2',
+      'UPDATE runtime.budget_spend SET amount = $1, "where" = $2 WHERE capability = $3',
+      'INSERT INTO runtime.budget_spend (capability) VALUES ($1) ON CONFLICT (capability) DO UPDATE SET amount = $2, "returning" = $3',
+    ]) {
+      const messages = run(`const q = ${BACKTICK}${sql}${BACKTICK};`, [INVOCATION]).findings.map((finding) => finding.message);
+      expect(messages, sql).toContainEqual(expect.stringMatching(/needs UPDATE on the table or on (?:amount, |amount and )?(?:from|where|returning)/));
+    }
+  });
+
+  it("reads a sentence that opens like a statement as prose, and the statement beside it as SQL", () => {
+    const prose = ["Update billing.invoices set by hand", "Delete from billing.invoices is refused", "Insert into billing.invoices only through the importer"].map((text, at) => `const p${at} = "${text}";`).join("\n");
+    expect(run(prose, [READER])).toMatchObject({ ok: true, checked: 0 });
+    for (const sql of [
+      "DELETE FROM billing.invoices",
+      "DELETE FROM billing.invoices i USING purchasing.purchase_orders p WHERE p.id = i.id",
+      "DELETE FROM billing.invoices AS i WHERE i.id = $1",
+      "DELETE FROM billing.invoices RETURNING id",
+      "WITH gone AS (DELETE FROM billing.invoices) SELECT 1",
+      "UPDATE billing.invoices SET total=1",
+      "INSERT INTO billing.invoices VALUES ($1)",
+      "INSERT INTO billing.invoices AS i SELECT 1",
+      "INSERT INTO billing.invoices DEFAULT VALUES",
+    ]) {
+      expect(run(`const q = "${sql}";`, [READER]).findings, sql).toHaveLength(1);
+    }
+  });
+});
+
 describe("DATA-05b, the forms the check does not judge", () => {
   it("the skipped statement forms are named in the report", () => {
     const body = [

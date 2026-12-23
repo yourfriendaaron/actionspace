@@ -43,7 +43,7 @@ import type { ReactNode } from "react";
 import { appLabel } from "./admin-labels.js";
 import { ADMIN_AGENTS_PATH, adminDocument } from "./admin-shell.js";
 import type { AdminNavItem } from "./admin-shell.js";
-import { formatUsd } from "./spend-page.js";
+import { formatUsd, microDecimal } from "./spend-page.js";
 import { EmptySection, SectionTile } from "./admin-section.js";
 
 /** The page's one path; the sign-in callback may return here. */
@@ -156,12 +156,9 @@ function Hidden({ name, value }: { name: string; value: string }) {
   return <input type="hidden" name={name} value={value} />;
 }
 
-/** Settled micro-units as money: dollars and cents for USD, else the amount beside its currency code. */
+/** Settled micro-units as money, exact: a dollar sign for USD, else the amount beside its currency code. */
 export function formatMicro(currency: string, micro: number): string {
-  const whole = BigInt(Math.trunc(micro));
-  const decimal = `${(whole / 1_000_000n).toString()}.${(whole % 1_000_000n).toString().padStart(6, "0")}`;
-  const usd = formatUsd(decimal);
-  return currency === "USD" ? usd : `${usd.slice(1)} ${currency}`;
+  return currency === "USD" ? `$${microDecimal(micro)}` : `${microDecimal(micro)} ${currency}`;
 }
 
 /** An agent's state in the reader's words. */

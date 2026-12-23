@@ -79,7 +79,8 @@ import type { AgentAdmission } from "./agent-admission.js";
 import { finishMandatedAct, finishModelRound, reserveMandatedAct, reserveModelRound } from "./agent-reservation.js";
 import type { MandatedAct, ModelRound } from "./agent-reservation.js";
 import { runAgentSandbox } from "./agent-sandbox.js";
-import { checkDispatch, holdEffect } from "./dispatch.js";
+import { askStore, askToHold, checkDispatch } from "./dispatch.js";
+import type { StoreAnswer } from "./dispatch.js";
 import { PayeeRefused, moneyEffectRefusal, payableOf } from "./money.js";
 import type { MoneyChecks } from "./money.js";
 import { PAYMENT_PROVIDER_NAME } from "./payment-provider.js";
@@ -393,19 +394,24 @@ export function createInvoker(ports: CapabilityRuntimePorts, options: InvokerOpt
 
     const stateDeclaration = cap.audit_state;
 
-    /** `AUD-16`: a throwing or malformed reader omits the digest, never fails the call. */
+    /**
+     * `AUD-16`: a throwing or malformed reader omits the digest, never fails the call.
+     * The unit's savepoint undoes a statement of the reader's that failed, so the write stands.
+     */
     const supplyStateSide = async (
       side: "before" | "after",
+      on: UnitOfWork | undefined,
       read: () => unknown,
     ): Promise<AuditStateSide | undefined> => {
       let supplied: unknown;
       try {
-        supplied = await read();
-      } catch {
+        supplied = on?.savepoint === undefined ? await read() : await on.savepoint(async () => read());
+      } catch (err) {
         ports.logger.internal("audit_state_side_failed", {
           capability: cap.name,
           correlation_id: meta.correlation_id,
           side,
+          ...errorLogFields(err),
         });
         return undefined;
       }
@@ -551,8 +557,8 @@ export function createInvoker(ports: CapabilityRuntimePorts, options: InvokerOpt
       effect: ExternalEffect,
       outcome: EffectOutcome,
       result?: EffectResult,
-    ): Promise<boolean> => {
-      try {
+    ): Promise<StoreAnswer> =>
+      askStore(async () => {
         // Absent, not `{}`: "returns nothing" differs from "returned empty".
         await ports.effects!.record({
           effect,
@@ -560,10 +566,7 @@ export function createInvoker(ports: CapabilityRuntimePorts, options: InvokerOpt
           ...(result === undefined ? {} : { result }),
         });
         return true;
-      } catch {
-        return false;
-      }
-    };
+      });
 
     /**
      * A failure after the work took effect (`CAP-35`): its own row, then the
@@ -1634,7 +1637,7 @@ export function createInvoker(ports: CapabilityRuntimePorts, options: InvokerOpt
     const beforeReader = stateDeclaration?.before;
     const beforeSide = beforeReader === undefined
       ? undefined
-      : await supplyStateSide("before", () =>
+      : await supplyStateSide("before", unit, () =>
           beforeReader({ input: parsedIn.data, ctx: invocationCtx }),
         );
 
@@ -1926,7 +1929,7 @@ export function createInvoker(ports: CapabilityRuntimePorts, options: InvokerOpt
         const afterReader = stateDeclaration?.after;
         const afterSide = afterReader === undefined
           ? undefined
-          : await supplyStateSide("after", () =>
+          : await supplyStateSide("after", unit, () =>
               afterReader({ input: parsedIn.data, output: parsedOut.data, ctx: invocationCtx }),
             );
         const before = await digestStateSide("before", beforeSide);
@@ -1975,12 +1978,13 @@ export function createInvoker(ports: CapabilityRuntimePorts, options: InvokerOpt
         if (verdict.kind === "refused") {
           // `CAP-30g`: failed for good, never held or re-checked; the act's task hands off at once.
           const recorded = await recordEffectOutcome(effect, "failed");
-          if (!recorded) {
+          if (!recorded.done) {
             ports.logger.internal("effect_outcome_record_failed", {
               capability: cap.name,
               correlation_id: meta.correlation_id,
               provider: effect.provider,
               outcome: "failed",
+              ...recorded.error_fields,
             });
           }
           effectRefused = true;
@@ -1996,7 +2000,7 @@ export function createInvoker(ports: CapabilityRuntimePorts, options: InvokerOpt
             provider: effect.provider,
             reason: verdict.reason,
           });
-          const kept = await holdEffect({
+          const kept = await askToHold({
             ports,
             cap,
             admission: agentAdmission,
@@ -2007,12 +2011,13 @@ export function createInvoker(ports: CapabilityRuntimePorts, options: InvokerOpt
             correlation_id: meta.correlation_id,
           });
           const heldRecorded = await recordEffectOutcome(effect, "held");
-          if (!kept || !heldRecorded) {
+          if (!kept.done || !heldRecorded.done) {
             ports.logger.internal("effect_outcome_record_failed", {
               capability: cap.name,
               correlation_id: meta.correlation_id,
               provider: effect.provider,
               outcome: "held",
+              ...(kept.error_fields ?? heldRecorded.error_fields),
             });
           }
           answers.push({ effect, held: true });

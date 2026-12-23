@@ -73,14 +73,16 @@ export interface ChannelSendOptions {
  * the content (`400`, `413`, `422`: `reason: "content"`) or anything else
  * that cannot succeed as sent, a missing address among them (`"other"`);
  * `unavailable` is the path (network, `429`, `5xx`), proven not acted on;
- * `timeout` is a result that went unobserved, so the send may have happened.
+ * `timeout` is a result that went unobserved, so the send may have happened;
+ * with the vendor's message id, when the vendor gave one first, the drain asks
+ * `status` for it before it sends again.
  * A throw is read as `timeout`.
  */
 export type ChannelSendResult =
   | { readonly outcome: "sent"; readonly provider_message_id: string }
   | { readonly outcome: "refused"; readonly reason: "content" | "other"; readonly status?: number }
   | { readonly outcome: "unavailable"; readonly status?: number; readonly retry_after_seconds?: number }
-  | { readonly outcome: "timeout" };
+  | { readonly outcome: "timeout"; readonly provider_message_id?: string };
 
 /** `CNT-07`. The vendor's answer for a sent message: `pending` awaits a receipt, `unknown` cannot tell. */
 export type ChannelDeliveryStatus = "delivered" | "undelivered" | "pending" | "unknown";

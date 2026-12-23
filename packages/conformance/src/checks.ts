@@ -27,7 +27,7 @@ import type { EnvironmentManifestInput } from "./environment-manifest.js";
 import { faultInjectionCoverageCheck } from "./fault-injection-coverage.js";
 import { grantSufficiencyCheck } from "./grant-sufficiency.js";
 import { historyShapeCheck } from "./history-shape.js";
-import { localOnlyScriptsCheck } from "./local-only-scripts.js";
+import { localOnlyGuardCalledCheck, localOnlyScriptsCheck } from "./local-only-scripts.js";
 import type { LocalOnlyScriptsInput, RepositoryScriptsOptions } from "./local-only-scripts.js";
 import { metricVisibilityCheck } from "./metric-visibility.js";
 import { migrationsCheck } from "./migrations.js";
@@ -39,9 +39,12 @@ import { pageSpecAxeCheck, viewportMetaCheck } from "./page-checks.js";
 import { pipelineOrderCheck } from "./pipeline-order.js";
 import { cacheBreakpointFindingsCheck, prefixDeterminismFindingsCheck } from "./prompt-prefix.js";
 import { compatibilityLevelCheck } from "./registry-delta/breaking.js";
+import { auditRegistryDeltaReachCheck } from "./registry-delta/reach.js";
 import { auditRegistryDeltaCheck } from "./registry-delta/report.js";
 import { repositoryCheck } from "./repository-shape.js";
 import { roleSplitCheck } from "./role-split.js";
+import { roleSplitReachCheck } from "./role-split-reach.js";
+import { rowLevelSecurityReachCheck } from "./row-level-security-reach.js";
 import { screenshotRendererCheck } from "./screenshot-renderer.js";
 import { rowLevelSecurityCheck } from "./row-level-security.js";
 import { searchDeclarationsCheck } from "./search-declarations.js";
@@ -50,7 +53,7 @@ import { severityFloorCheck } from "./severity.js";
 import type { WarnFirstExempt } from "./severity.js";
 import { signInJourneyCheck } from "./sign-in-journey.js";
 import { compareSnapshotCheck } from "./snapshot.js";
-import { dispatchReachCheck, sourceReachCheck } from "./source-reach.js";
+import { dispatchReachCheck, sourceReachCheck, sourceReachExportsCheck } from "./source-reach.js";
 import type { SourceReachOptions } from "./source-reach.js";
 import type { RoleSplitOwn } from "./sql-model.js";
 import { surfaceRecordCheck } from "./surface-record.js";
@@ -157,6 +160,8 @@ export interface RepositoryOptions extends RepositoryBaseOptions {
   appNames?: AppNamesOptions;
   /** Extra directories of scripts, and their `notOwed`, `guardedIn` and `signals`; none when absent. */
   scripts?: RepositoryScriptsOptions;
+  /** Read by `readRepository` alone: the base `auditRegistryDeltaReach` compares each app's snapshot with. */
+  snapshotBase?: string | undefined;
 }
 
 /** The tools of the repository that hold a rule, each with the test file that proves it. */
@@ -187,6 +192,7 @@ export const CHECKS: readonly Check<RepositoryAppOptions, RepositoryOptions>[] =
   compatibilityLevelCheck,
   buildHeadersCheck,
   auditRegistryDeltaCheck,
+  auditRegistryDeltaReachCheck,
   attestationsCheck,
   visibilityOptionCheck,
   metricVisibilityCheck,
@@ -195,6 +201,7 @@ export const CHECKS: readonly Check<RepositoryAppOptions, RepositoryOptions>[] =
   cacheBreakpointFindingsCheck,
   prefixDeterminismFindingsCheck,
   sourceReachCheck,
+  sourceReachExportsCheck,
   dispatchReachCheck,
   contactKindsListedCheck,
   disclosureLabelCheck,
@@ -212,9 +219,12 @@ export const CHECKS: readonly Check<RepositoryAppOptions, RepositoryOptions>[] =
   searchDeclarationsCheck,
   migrationsCheck,
   roleSplitCheck,
+  roleSplitReachCheck,
   grantSufficiencyCheck,
   rowLevelSecurityCheck,
+  rowLevelSecurityReachCheck,
   localOnlyScriptsCheck,
+  localOnlyGuardCalledCheck,
   auditCapsCheck,
   automaticGrantAddendaCheck,
   mustLogTestsCheck,

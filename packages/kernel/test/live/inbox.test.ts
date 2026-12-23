@@ -18,6 +18,7 @@ import { createCaptureMessageProvider } from "@yourfriendaaron/capability/testin
 import { createPgNotificationDrainStore, notificationsTables, pruneNotifications } from "@yourfriendaaron/runtime-pg";
 import { migrateKernel } from "../../src/commands/migrate.js";
 import type { KernelDatabaseRoles } from "../../src/commands/role-split.js";
+import { inTransaction } from "../../src/db-client.js";
 import type { SqlClient } from "../../src/db-client.js";
 import { createAuditStore } from "../../src/db/audit/store.js";
 import { createKernelAddressLookup } from "../../src/db/identity/addresses.js";
@@ -25,19 +26,22 @@ import { appendAuditEntry, fitOwnRow } from "../../src/domain/audit.js";
 import { createInboxStore } from "../../src/db/inbox/inbox.js";
 import { INBOX_TIMING, postInboxItem, runInboxDrain } from "../../src/domain/inbox.js";
 import type { CloudAgentDirectory, InboxTransaction } from "../../src/domain/inbox.js";
+import { ConfirmationRefused, decideStagedAct } from "../../src/domain/confirmations.js";
 import { drainKernelNotifications } from "../../src/domain/kernel-notifications.js";
 import type { KernelAppDefinition } from "../../src/identity/app-definition.js";
 import { resetKernelIdentity } from "../../src/identity/policy.js";
 import { createKernelLogger } from "../../src/log-events.js";
 import { APP_AUDIENCE, configureFixtureIdentity } from "../identity-fixture.js";
 import { liveDbConfig } from "../../../runtime-pg/test/live/env.js";
+import { runRoles } from "../../../runtime-pg/test/live/run-roles.js";
+import { runtimeDatabase } from "./runtime-database.js";
 
-const ROLES: KernelDatabaseRoles = {
+const ROLES: KernelDatabaseRoles = runRoles({
   owner: "kernel_inbox_live_owner",
   runtime: "kernel_inbox_live_runtime",
   operator: "kernel_inbox_live_operator",
   readOnly: "kernel_inbox_live_readonly",
-};
+}).roles;
 
 const MANAGER = "usr_01INBOXLIVEMANAGER";
 const OFFICER = "usr_01INBOXLIVEOFFICER";
@@ -113,7 +117,7 @@ afterAll(async () => {
   resetKernelIdentity();
   await runtime?.query("RESET ROLE").catch(() => undefined);
   await runtime?.release();
-  await db?.close();
+  await db?.close({ dropRoles: Object.values(ROLES) });
 });
 
 describe("the inbox store on PostgreSQL", () => {
@@ -202,6 +206,45 @@ describe("the inbox store on PostgreSQL", () => {
     });
     expect(JSON.stringify(audited.rows[0])).not.toContain("officer@fixture.test");
     expect(JSON.stringify(audited.rows[0])).not.toContain(OFFICER);
+  });
+
+  it("refuses a confirmation that races a repost, which stands, without a deadlock (SEC-21e)", async () => {
+    const pool = runtimeDatabase(db, ROLES.runtime);
+    const raced = { ...item("c"), ref_id: "publish_race" };
+    const { inbox_item_id: id } = await postInboxItem(createInboxStore(handle), DIRECTORY, { serviceId: SERVICE, item: raced, now: postedAt });
+    const challenge = await createInboxStore(handle).liveChallenge(id);
+    const at = new Date(postedAt.getTime() + 1000);
+    let confirming: Promise<unknown> | undefined;
+    let settled = false;
+    await inTransaction(pool, async (tx) => {
+      const store = createInboxStore(tx);
+      await postInboxItem(
+        {
+          ...store,
+          // The confirmation runs while the repost holds the item and has not reached the challenge.
+          voidChallenges: async (...args) => {
+            confirming = decideStagedAct(
+              (work) => inTransaction(pool, (other) => work({ store: createInboxStore(other), audit: async () => undefined })),
+              DIRECTORY,
+              { inboxItemId: id, challengeId: challenge!.id, displayedHash: "c".repeat(64), subject: MANAGER, decision: "confirmed", now: at, correlationId: "cor_race" },
+              { app: "kernel", build_stamp: "live" },
+            )
+              .catch((error: unknown) => error)
+              .finally(() => {
+                settled = true;
+              });
+            await expect
+              .poll(async () => settled || (await handle.query(`SELECT 1 FROM pg_locks l JOIN pg_stat_activity a ON a.pid = l.pid WHERE NOT l.granted AND l.locktype IN ('transactionid', 'tuple') AND a.datname = current_database()`)).rows.length > 0)
+              .toBe(true);
+            await store.voidChallenges(...args);
+          },
+        },
+        DIRECTORY,
+        { serviceId: SERVICE, item: { ...raced, payload_hash: "d".repeat(64) }, now: at },
+      );
+    });
+    expect(await confirming).toBeInstanceOf(ConfirmationRefused);
+    expect(await createInboxStore(handle).find(id)).toMatchObject({ status: "open", payloadHash: "d".repeat(64) });
   });
 
   it("holds a contact item as a pointer, and refuses one carrying a payload or handoff and any other new kind", async () => {

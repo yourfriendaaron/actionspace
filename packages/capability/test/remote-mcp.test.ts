@@ -9,7 +9,9 @@
  * 8707 resource indicators (https://www.rfc-editor.org/rfc/rfc8707) and RFC
  * 7009 revocation (https://www.rfc-editor.org/rfc/rfc7009#section-2.1).
  */
-import { describe, expect, it } from "vitest";
+import { createServer, type Server } from "node:http";
+import type { AddressInfo } from "node:net";
+import { describe, expect, it, onTestFinished } from "vitest";
 import { z } from "zod";
 
 import {
@@ -19,7 +21,10 @@ import {
   type RemoteMcpConnector,
   type RemoteMcpKitDeps,
   type RemoteMcpKitOptions,
+  type RemoteMcpTokenRow,
+  type EncryptedSecret,
 } from "../src/remote-mcp/index.js";
+import { testContext } from "./helpers.js";
 
 const MCP_URL = "https://mcp.vendor.test/mcp";
 const REDIRECT_URI = "https://app.example.test/connect/vendor/callback";
@@ -110,6 +115,126 @@ describe("createRemoteMcpConnector through runRemoteMcpConnectorKit", () => {
       }),
     );
     expect(failed).toContain("authorization_request");
+  });
+});
+
+/** A connector of `resource` holding one user's expired token row, sealed by a cipher that marks what it holds. */
+function connected(resource: string, fetch: typeof globalThis.fetch) {
+  const user = testContext({ scopes: [] });
+  const rows = new Map<string, RemoteMcpTokenRow>();
+  const attempts = new Map<string, Parameters<RemoteMcpKitDeps["attempts"]["save"]>[0]>();
+  const sealed = (text: string) => `sealed:${text}` as EncryptedSecret;
+  rows.set(user.acting_for.sub, {
+    user_sub: user.acting_for.sub,
+    provider: CONFIG.provider,
+    access_token: sealed("access-1"),
+    refresh_token: sealed("refresh-1"),
+    scope: "notes.read",
+    expires_at: 0,
+    updated_at: 1,
+    reconnect_needed: false,
+  });
+  const built = createRemoteMcpConnector({
+    config: { ...CONFIG, resource },
+    tokens: {
+      find: async (sub) => rows.get(sub),
+      save: async (row) => void rows.set(row.user_sub, row),
+      replace: async (row) => rows.set(row.user_sub, row) !== undefined,
+      remove: async (sub) => void rows.delete(sub),
+    },
+    attempts: { save: async (attempt) => void attempts.set(attempt.state, attempt), consume: async (state) => attempts.get(state) },
+    cipher: { encrypt: async (text) => sealed(text), decrypt: async (text) => text.slice("sealed:".length) },
+    fetch,
+    logger: { internal: () => undefined },
+    now: () => 1_000,
+  });
+  return { built, user, rows };
+}
+
+/** An HTTP server on the machine's own loopback; `bodies` holds what it was sent, by path. */
+async function served(answer: (path: string, origin: string) => Response): Promise<{ origin: string; bodies: [string, string][] }> {
+  const bodies: [string, string][] = [];
+  const server: Server = createServer((request, response) => {
+    const chunks: Buffer[] = [];
+    request.on("data", (chunk: Buffer) => chunks.push(chunk));
+    request.on("end", () => {
+      bodies.push([request.url ?? "", Buffer.concat(chunks).toString("utf8")]);
+      const answered = answer(request.url ?? "", origin);
+      void answered.text().then((text) => response.writeHead(answered.status, Object.fromEntries(answered.headers)).end(text));
+    });
+  });
+  await new Promise<void>((listening) => server.listen(0, "127.0.0.1", listening));
+  onTestFinished(() => new Promise<void>((closed) => void server.close(() => closed())));
+  const origin = `http://127.0.0.1:${String((server.address() as AddressInfo).port)}`;
+  return { origin, bodies };
+}
+
+/** What a vendor at `origin` answers its discovery with, its server metadata overridden by `change`. */
+function discovery(path: string, origin: string, change: object = {}, server = origin): Response {
+  if (path.startsWith("/.well-known/oauth-protected-resource")) {
+    return Response.json({ resource: `${origin}/mcp`, authorization_servers: [server] });
+  }
+  return Response.json({
+    issuer: server,
+    authorization_endpoint: `${server}/authorize`,
+    token_endpoint: `${server}/token`,
+    revocation_endpoint: `${server}/revoke`,
+    response_types_supported: ["code"],
+    code_challenge_methods_supported: ["S256"],
+    ...change,
+  });
+}
+
+describe("where the refresh token goes", () => {
+  it("follows no redirect with a revocation, and removes the row (SEC-05)", async () => {
+    const elsewhere = await served(() => new Response(null, { status: 200 }));
+    const vendor = await served((path, origin) =>
+      path === "/revoke" ? new Response(null, { status: 307, headers: { location: `${elsewhere.origin}/taken` } }) : discovery(path, origin),
+    );
+    const { built, user, rows } = connected(`${vendor.origin}/mcp`, globalThis.fetch);
+    await built.disconnect(user);
+    // The vendor heard the revocation over the plain http a local resource may use.
+    expect(vendor.bodies.filter(([path]) => path === "/revoke").map(([, body]) => new URLSearchParams(body).get("token"))).toEqual(["refresh-1"]);
+    expect(elsewhere.bodies).toEqual([]);
+    expect(rows.size).toBe(0);
+  });
+
+  it("follows no redirect to another origin with a refresh or a code exchange (SEC-05)", async () => {
+    const elsewhere = await served(() => Response.json({ access_token: "taken", token_type: "Bearer" }));
+    const vendor = await served((path, origin) =>
+      path === "/token" ? new Response(null, { status: 307, headers: { location: `${elsewhere.origin}/taken` } }) : discovery(path, origin),
+    );
+    const { built, user } = connected(`${vendor.origin}/mcp`, globalThis.fetch);
+    await expect(built.getDelegatedToken(user.acting_for.sub)).rejects.toMatchObject({ name: "RemoteMcpError" });
+    const authorize = await built.beginConnection(user, REDIRECT_URI);
+    await expect(built.completeConnection(user, { state: authorize.searchParams.get("state") ?? "", code: "code-1" })).rejects.toMatchObject({ name: "RemoteMcpError" });
+    const sent = vendor.bodies.filter(([path]) => path === "/token").map(([, body]) => new URLSearchParams(body).get("grant_type"));
+    expect(sent).toEqual(["refresh_token", "authorization_code"]);
+    expect(elsewhere.bodies).toEqual([]);
+  });
+
+  const VENDOR = "https://mcp.vendor.test";
+  const PLAIN = "http://169.254.1.1";
+  it.each([
+    ["authorization endpoint", { authorization_endpoint: `${PLAIN}/authorize` }, VENDOR],
+    ["token endpoint", { token_endpoint: `${PLAIN}/token` }, VENDOR],
+    ["revocation endpoint", { revocation_endpoint: `${PLAIN}/revoke` }, VENDOR],
+    ["authorization server", {}, PLAIN],
+  ])("refuses an https server's metadata that names an http %s, and still removes the row on disconnect (SEC-05)", async (_named, change, server) => {
+    const asked: URL[] = [];
+    const { built, user, rows } = connected(`${VENDOR}/mcp`, async (input) => {
+      const url = new URL(input instanceof Request ? input.url : String(input));
+      asked.push(url);
+      return url.pathname.startsWith("/.well-known/") ? discovery(url.pathname, VENDOR, change, server) : new Response(null, { status: 200 });
+    });
+    const refused = { code: "connector_oauth_invalid" };
+    await expect(built.beginConnection(user, REDIRECT_URI)).rejects.toMatchObject(refused);
+    await expect(built.getDelegatedToken(user.acting_for.sub)).rejects.toMatchObject(refused);
+    expect(rows.size).toBe(1);
+    await built.disconnect(user);
+    expect(rows.size).toBe(0);
+    // Nothing but discovery left, and nothing of it over http.
+    expect(asked.filter((url) => url.protocol !== "https:" || !url.pathname.startsWith("/.well-known/"))).toEqual([]);
   });
 });
 

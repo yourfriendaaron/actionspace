@@ -28,6 +28,7 @@
  * (`CONN-22e`): a payee holds the vendor's instrument reference.
  */
 
+import { inTurns } from "./in-turns.js";
 import { onMemoryHandleCommit } from "./memory-ports.js";
 import { isPaymentRail } from "./payment-provider.js";
 import type { MoneyState, PaymentRail } from "./payment-provider.js";
@@ -87,6 +88,7 @@ export interface PaymentRecord {
   readonly currency: string;
   /** The gross amount the vendor reported succeeded. */
   readonly collected_minor: number;
+  /** The amount under dispute or lost to one, which no refund may take. */
   readonly disputed_minor: number;
   readonly state: MoneyState;
   readonly vendor_ref?: string;
@@ -132,6 +134,9 @@ export type RefundRefusal = "not_found" | "disputed" | "exceeds_remainder" | "du
 /** What a money outcome watch follows (`CONN-22d`): a sent movement's row, or a collected payment after it. */
 export const MONEY_OUTCOME_KINDS = ["collection", "payout", "refund", "payment"] as const;
 export type MoneyOutcomeKind = (typeof MONEY_OUTCOME_KINDS)[number];
+
+/** How many movements without an outcome a claim takes for each collected payment it takes (`MoneyStore.dueOutcomes`). */
+const UNSETTLED_PER_PAYMENT_WATCH = 4;
 
 /**
  * `CONN-22d`, `DATA-14`. One movement the money outcome drain polls until its
@@ -192,7 +197,12 @@ export interface MoneyStore {
   payment(tx: UnitHandle, payment_id: string): Promise<PaymentRecord | undefined>;
   /** The payment the payable record's collection took in, if any. */
   paymentFor(tx: UnitHandle, payable: PayableRef): Promise<PaymentRecord | undefined>;
-  /** Records the vendor's state for the payment; `disputed_minor` with `disputed`, the whole collected amount when absent. */
+  /**
+   * Records the vendor's state for the payment, and `disputed_minor` as the
+   * amount no refund may take. Absent, `disputed` records the whole collected
+   * amount and any other state keeps what the row holds, so a dispute's end
+   * frees the amount only when the caller passes 0.
+   */
   recordPaymentState(tx: UnitHandle, args: { payment_id: string; state: MoneyState; disputed_minor?: number }): Promise<PaymentRecord | "not_found">;
 
   /** `CAP-34d`. Locks the payment's row for the rest of `tx` and reads its remainder. */
@@ -241,9 +251,13 @@ export interface MoneyStore {
    */
   markSent(tx: UnitHandle, args: { kind: Exclude<MoneyOutcomeKind, "payment">; row_id: string; vendor_ref?: string }): Promise<boolean>;
   /**
-   * `CONN-22d`. Claims up to `limit` open watches whose next poll has come,
-   * the longest unpolled first, and moves each one's next poll `poll_seconds`
-   * on, so overlapping runs never poll one twice.
+   * `CONN-22d`. Claims up to `limit` open watches whose next poll has come
+   * and moves each one's next poll `poll_seconds` on, so overlapping runs
+   * never poll one twice. Movements still without an outcome come first, and
+   * after every four of them one collected payment, watched for a later
+   * refund or dispute, so neither holds the other back; within each, in turns
+   * by `accountable_sub`, the longest unpolled first (`ARCH-22k`). Answers
+   * them in that order.
    */
   dueOutcomes(tx: UnitHandle, args: { now: Date; limit: number; poll_seconds: number }): Promise<readonly MoneyOutcomeWatch[]>;
   /** Records the overdue item's post, or ends the watch once its outcome is final. */
@@ -451,7 +465,7 @@ export function createMemoryMoneyStore(options: { readonly logger: Logger }): Me
     async recordPaymentState(tx, { payment_id, state, disputed_minor }) {
       const found = payments.get(payment_id);
       if (found === undefined) return "not_found";
-      const disputed = state === "disputed" ? (disputed_minor ?? found.collected_minor) : found.disputed_minor;
+      const disputed = disputed_minor ?? (state === "disputed" ? found.collected_minor : found.disputed_minor);
       assertMoney(disputed, found.currency, 0, "a disputed amount");
       return bump(tx, found, { state, disputed_minor: disputed });
     },
@@ -552,10 +566,19 @@ export function createMemoryMoneyStore(options: { readonly logger: Logger }): Me
       return true;
     },
     async dueOutcomes(tx, { now, limit, poll_seconds }) {
-      const due = [...outcomes.entries()]
+      let unsettled_due = 0;
+      let payments_due = 0;
+      const unpolled = [...outcomes.entries()]
         .filter(([, row]) => row.ended_at === undefined && row.next_poll_at.getTime() <= now.getTime())
-        .sort(([, a], [, b]) => a.next_poll_at.getTime() - b.next_poll_at.getTime())
-        .slice(0, limit);
+        .sort(([, a], [, b]) => a.next_poll_at.getTime() - b.next_poll_at.getTime());
+      const due = inTurns(unpolled, ([, { watch }]) => JSON.stringify([watch.kind === "payment", watch.accountable_sub]))
+        .map((entry) => {
+          const settled = entry[1].watch.kind === "payment";
+          return { entry, settled, rank: settled ? (payments_due += 1) * UNSETTLED_PER_PAYMENT_WATCH : (unsettled_due += 1) };
+        })
+        .sort((a, b) => a.rank - b.rank || Number(a.settled) - Number(b.settled))
+        .slice(0, limit)
+        .map(({ entry }) => entry);
       for (const [key, row] of due) put(tx, outcomes, key, { ...row, next_poll_at: new Date(now.getTime() + poll_seconds * 1000) });
       return due.map(([, row]) => row.watch);
     },

@@ -13,8 +13,11 @@ import {
   checkContactDispatchPath,
   checkOneDispatchPath,
   checkSourceReach,
+  moduleGraph,
   readPackageSource,
   readSourceTree,
+  sourceReachCheck,
+  sourceReachExportsCheck,
   type SourceReachFinding,
   type SourceReachRow,
 } from "../src/source-reach.js";
@@ -38,6 +41,55 @@ function only(findings: readonly SourceReachFinding[], rule: string): SourceReac
 }
 
 const LIST = { properties: { items: { type: "array" }, page: {}, page_size: {}, total_items: {} } };
+
+describe("checkSourceReachExportsAndBuilders holds what checkSourceReach does not follow (CAP-08)", () => {
+  const remove = 'async function remove(tx, id) { await tx.query("DELETE FROM crm.firm WHERE id = $1", [id]); }';
+  const block = (head: string, body: string): string =>
+    `${head}\nexport const closeFirm = define({ name: "close_firm", handler: async (ctx, input) => { ${body} } });`;
+  const WRITE = [{ name: "close_firm", side_effects: ["write"], surfaces: ["mcp"], output: {} }] as unknown as SourceReachRow[];
+  const both = async (capability: string, rest: Record<string, string>, reach = {}): Promise<{ first: string[]; second: string[] }> => {
+    const source = new Map(Object.entries({ "capabilities/firm/close.ts": capability, ...rest }));
+    const app = { rows: WRITE, hasSource: true, own: { reach }, source, moduleGraph: async () => moduleGraph(source) };
+    const facts = async (check: typeof sourceReachCheck): Promise<string[]> =>
+      ((await check.run?.(app as unknown as Parameters<NonNullable<typeof check.run>>[0])) as SourceReachFinding[]).map((finding) => `${finding.kind} ${finding.fact}`);
+    return { first: await facts(sourceReachCheck), second: await facts(sourceReachExportsCheck) };
+  };
+  const RENAMED = [
+    block('import { removeFirm } from "../../domain/firm.js";', "await removeFirm(ctx.tx, input.id);"),
+    { "domain/firm.ts": `${remove}\nexport { remove as removeFirm };` },
+  ] as const;
+  const SCHEMA = { "db/schema.ts": 'export const firm = pgTable("firm", {});\nexport const note = crm.table("note", {}).enableRLS();' };
+
+  it.each<[string, string, Record<string, string>]>([
+    ["an export list that renames", ...RENAMED],
+    [
+      "a barrel that imports and then exports",
+      block('import { remove } from "../../domain/index.js";', "await remove(ctx.tx, input.id);"),
+      { "domain/index.ts": 'import { remove } from "./firm.js";\nexport { remove };', "domain/firm.ts": `export ${remove}` },
+    ],
+    ["a query builder's delete", block('import { firm } from "../../db/schema.js";', "await ctx.tx.delete(firm).where(eq(firm.id, input.id));"), SCHEMA],
+    ["a builder's delete of a schema's table through a namespace", block('import * as schema from "../../db/schema.js";', "await ctx.tx.delete(schema.note);"), SCHEMA],
+  ])("owes destructive for %s", async (_name, capability, rest) => {
+    expect(await both(capability, rest)).toEqual({ first: [], second: ["undeclared destructive"] });
+  });
+
+  it("reads no delete of a Map, a Set, parameters, headers, storage or an HTTP client", async () => {
+    const body = "seen.delete(input.id); params.delete(key); headers.delete(name); await storage.delete(path); await http.delete(url); cache.delete(firm.id);";
+    const head = 'import { firm } from "../../db/schema.js";\nimport { url, path } from "../../paths.js";\nconst seen = new Map();';
+    expect(await both(block(head, body), { ...SCHEMA, "paths.ts": 'export const url = "https://api.acme.test/firm";\nexport const path = "firm/logo";' })).toEqual({ first: [], second: [] });
+  });
+
+  it("leaves to checkSourceReach what checkSourceReach reports", async () => {
+    const capability = block(`import { firm } from "../../db/schema.js";\n${remove}`, "await remove(ctx.tx, input.id); await ctx.tx.delete(firm);");
+    expect(await both(capability, SCHEMA)).toEqual({ first: ["undeclared destructive"], second: [] });
+  });
+
+  it("takes one notOwed entry for either walk, and still calls one neither matches stale", async () => {
+    const owed = { capability: "close_firm", fact: "destructive", reason: "the row is a draft" };
+    expect(await both(...RENAMED, { notOwed: [owed] })).toEqual({ first: [], second: [] });
+    expect(await both(...RENAMED, { notOwed: [{ ...owed, fact: "external" }] })).toEqual({ first: ["stale_exemption external"], second: ["undeclared destructive"] });
+  });
+});
 
 describe("external is owed for what a capability reaches (CAP-08)", () => {
   it("fails a capability declaring read that composes one declaring external", () => {

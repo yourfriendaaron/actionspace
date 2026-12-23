@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
-import { LOCAL_ONLY_GUARD, checkLocalOnlyScripts, readScripts } from "../src/local-only-scripts.js";
+import { LOCAL_ONLY_GUARD, checkLocalOnlyGuardCalled, checkLocalOnlyScripts, readScripts } from "../src/local-only-scripts.js";
 import type { LocalOnlyScriptsInput } from "../src/local-only-scripts.js";
 import * as devStack from "../../dev-stack/src/index.js";
 import * as pack from "../src/index.js";
@@ -380,5 +380,46 @@ describe("readScripts", () => {
     ]);
     expect([...readScripts(`${join(scratch, "scripts")}/`).keys()].sort()).toEqual(["local/run.sh", "seed.mjs"]);
     expect(readScripts(join(scratch, "absent")).size).toBe(0);
+  });
+});
+
+describe("checkLocalOnlyGuardCalled", () => {
+  const REQUIRE = 'const { assertLocalOnly } = require("@yourfriendaaron/dev-stack");';
+  const called = (text: string, script = "scripts/seed.cjs"): string[] =>
+    checkLocalOnlyGuardCalled({ files: new Map([[script, text]]) }).findings.map((finding) => finding.message);
+
+  it.each([
+    ["never calls it", `${REQUIRE}\n${SEEDS}`],
+    ["calls it after the first act", `${REQUIRE}\n${SEEDS}\n${CALL}`],
+    ["binds the whole package and calls nothing", `const devStack = require("@yourfriendaaron/dev-stack");\n${SEEDS}`],
+    ["acts in the declaration that binds it", `const { assertLocalOnly } = require("@yourfriendaaron/dev-stack"), pool = connect();\n${CALL}\n${SEEDS}`],
+  ])("fails a script that requires the guard's package and %s", (label, text) => {
+    expect(check({ "scripts/seed.cjs": text }).ok).toBe(true);
+    const [message, ...rest] = called(text);
+    expect(rest).toEqual([]);
+    expect(message).toContain("does not call assertLocalOnly before its first statement");
+    expectCites(message ?? "", label, ["SEC-20"]);
+  });
+
+  it.each(["[]", "([])", "[] as const"])("fails a guard call whose databases is %s, which the guard refuses at run time", (databases) => {
+    const messages = called(`${IMPORT}\nassertLocalOnly({ manifest, databases: ${databases} });\n${SEEDS}`, "scripts/seed.mts");
+    expect(messages).toHaveLength(1);
+    expect(messages[0]).toContain("calls assertLocalOnly with an empty databases list");
+  });
+
+  it.each([
+    ["the call after the require", `${REQUIRE}\n${CALL}\n${SEEDS}`],
+    ["a script that opens no database", `${REQUIRE}\nassertLocalOnly({ manifest, databases: "none" });\n${MINTS}`],
+    ["a list held in a variable", `${REQUIRE}\nassertLocalOnly({ manifest, databases });\n${SEEDS}`],
+    ["a script checkLocalOnlyScripts already fails", SEEDS],
+  ])("says nothing of %s", (_label, text) => {
+    expect(called(text)).toEqual([]);
+  });
+
+  it("reads an app's scripts and each directory the scripts option names", async () => {
+    const text = `${REQUIRE}\n${SEEDS}`;
+    const tree = pack.repositoryTree({ "apps/desk/scripts/seed.cjs": text, "tools/seed.cjs": text });
+    const verdict = await pack.checkRepository(tree, { today: "2026-10-11", scripts: { directories: ["tools"] } });
+    expect(verdict.findings.filter((finding) => finding.check === "checkLocalOnlyGuardCalled").map((finding) => finding.app)).toEqual(["desk", "scripts"]);
   });
 });

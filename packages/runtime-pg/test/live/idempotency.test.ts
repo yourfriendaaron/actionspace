@@ -140,6 +140,14 @@ describe("API-13, complete and the retention window", () => {
     });
   });
 
+  // Catches: a completion jsonb refuses, which rolls back the write its output describes.
+  it("completes a claim whose output holds a NUL or half a surrogate pair", async () => {
+    const { store: idem } = store();
+    const claim_token = tokenOf(await idem.claim(args));
+    await idem.complete({ ...args, claim_token, output: { subject: "a\u0000b\ud83d" } });
+    expect(await idem.claim(args)).toMatchObject({ status: "completed", output: { subject: "a\ufffdb\ufffd" } });
+  });
+
   it("keeps an unobserved mark with the response and returns it to a retry (AUD-17)", async () => {
     const { store: idem } = store();
     const unobserved = { provider: "stripe", idempotency_key: "inv_01:capture:3" };

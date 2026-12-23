@@ -15,15 +15,16 @@ import type { SqlClient } from "../../src/db-client.js";
 import { createAuditStore } from "../../src/db/audit/store.js";
 import { createFeedStore } from "../../src/db/audit/feed.js";
 import { appendAuditEntry, fitOwnRow } from "../../src/domain/audit.js";
-import { readFeed } from "../../src/domain/audit-feed.js";
+import { readBackgroundCounts, readFeed } from "../../src/domain/audit-feed.js";
 import { liveDbConfig } from "../../../runtime-pg/test/live/env.js";
+import { runRoles } from "../../../runtime-pg/test/live/run-roles.js";
 
-const ROLES: KernelDatabaseRoles = {
+const ROLES: KernelDatabaseRoles = runRoles({
   owner: "kernel_feed_live_owner",
   runtime: "kernel_feed_live_runtime",
   operator: "kernel_feed_live_operator",
   readOnly: "kernel_feed_live_readonly",
-};
+}).roles;
 
 const ADMIN = "usr_01FEEDLIVEADMIN";
 
@@ -74,7 +75,7 @@ beforeAll(async () => {
 afterAll(async () => {
   await runtime?.query("RESET ROLE").catch(() => undefined);
   await runtime?.release();
-  await db?.close();
+  await db?.close({ dropRoles: Object.values(ROLES) });
 });
 
 describe("the activity feed on PostgreSQL", () => {
@@ -88,6 +89,18 @@ describe("the activity feed on PostgreSQL", () => {
         ["kernel.grant_role", "success"],
       ]);
     }
+  });
+
+  it("counts a cloud agent's work beside a service's, and lists neither with the people's", async () => {
+    const audit = createAuditStore(handle);
+    for (const [type, sub] of [["service", "svc_01FEEDLIVEWORKER"], ["agent", "agt_01FEEDLIVEHELPER"]] as const) {
+      const row = { ...envelope("notes.create_note", "success"), app: "notes", ts: "2026-11-18T10:00:00Z" };
+      row.principal = { sub, type, jti: `jti_feed_live_${type}` };
+      await appendAuditEntry(audit, await fitOwnRow(row));
+    }
+    const store = createFeedStore(handle);
+    expect((await readBackgroundCounts(store, "2026-11-18")).jobs).toEqual([{ app: "notes", action: "notes.create_note", total: 2, failed: 0 }]);
+    expect((await readFeed(store, { view: "people" })).rows.map((row) => row.action)).not.toContain("notes.create_note");
   });
 
   it("keeps every read in the chain", async () => {

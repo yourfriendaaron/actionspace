@@ -38,7 +38,6 @@
  * meets the roles another live file creates.
  */
 // real time: the measurement times a real seed and real reads against a real server.
-import { randomBytes } from "node:crypto";
 import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { cpus, tmpdir, totalmem } from "node:os";
 import { join } from "node:path";
@@ -72,6 +71,7 @@ import type { PgSearch, Queryable, VectorIndexKind } from "../../../runtime-pg/s
 import { createIsolatedDatabase } from "../../../runtime-pg/src/test-support/index.js";
 import type { IsolatedDatabase } from "../../../runtime-pg/src/test-support/index.js";
 import { liveDbConfig } from "../../../runtime-pg/test/live/env.js";
+import { runRoles } from "../../../runtime-pg/test/live/run-roles.js";
 import { canManageRoles, NEEDS_SUPERUSER, queryAs } from "../../../runtime-pg/test/live/support.js";
 import { AT_SCALE_ENTRIES, LIVE_AT_SCALE_ENV, liveAtScaleEntries } from "./env.js";
 
@@ -157,24 +157,12 @@ const GUARD: Size = {
 
 const SIZE: Size = liveAtScaleEntries === undefined ? GUARD : atScale(liveAtScaleEntries);
 
-/** The example's role names with a suffix of this run's, so no other live file's roles are met or dropped. */
-function suffixedRoles(suffix: string): { [K in keyof typeof ROLES]: string } {
-  return Object.fromEntries(Object.entries(ROLES).map(([key, name]) => [key, `${name}_${suffix}`])) as {
-    [K in keyof typeof ROLES]: string;
-  };
-}
-
 /**
  * The example's migrations directory as an adopter lays it out, the search
  * table rendered at `WIDTH` and every role renamed to its suffixed name.
  */
-function layout(roles: Readonly<Record<string, string>>): string {
+function layout(rename: (sql: string) => string): string {
   const made = mkdtempSync(join(tmpdir(), "actionspace-briefing-at-scale-"));
-  const renames = Object.entries(ROLES)
-    .map(([key, name]) => [name, roles[key] ?? name] as const)
-    .sort(([a], [b]) => b.length - a.length);
-  const rename = (text: string): string =>
-    renames.reduce((out, [from, to]) => out.replace(new RegExp(`(?<![A-Za-z0-9_])${from}(?![A-Za-z0-9_])`, "g"), to), text);
   for (const name of readdirSync(join(example, "migrations"))) {
     let text = readFileSync(join(example, "migrations", name), "utf8");
     if (name === "0001_search.sql") {
@@ -297,13 +285,12 @@ function ranges(total: number, lanes: number): [number, number][] {
 
 async function measure(ctx: TestContext, size: Size): Promise<void> {
   const db: IsolatedDatabase = await createIsolatedDatabase(liveDbConfig, { maxConnections: size.seedLanes + 4 });
-  const suffix = randomBytes(4).toString("hex");
-  const roles = suffixedRoles(suffix);
+  const { roles, rename } = runRoles(ROLES);
   let dir: string | undefined;
   let rolesMade = false;
   try {
     if (!(await canManageRoles(db.raw))) ctx.skip(NEEDS_SUPERUSER);
-    dir = layout(roles);
+    dir = layout(rename);
     const migrationsDir = dir;
     rolesMade = true;
     const runner = await db.connect();

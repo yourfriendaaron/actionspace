@@ -25,9 +25,12 @@ import type { AllowFunc, DateSelectInfo, EventDisplayInfo, EventDropInfo, EventR
 import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { Toast, isThenable } from "../../announce.js";
 import { errorCodes } from "../../error-codes.js";
-import { addCalendarDays, teamDate } from "../../app/team-zone.js";
+import { addCalendarDays, instantOf, offsetAt, teamDate } from "../../app/team-zone.js";
+import { sessionEnds } from "../../live/resources.js";
+import { useSessionEnd } from "../../live/use-session-end.js";
 import { formatInZone } from "../../zone.js";
 import { LOCALE, isAllDay, keyOf, type CalendarEvent, type CalendarEventChange, type CalendarSlot, type CalendarView } from "../days.js";
+import { useHeldKeyAnnounce } from "../held-key.js";
 import type { CalendarFeature, CalendarShortcut, FeatureContext, FeatureProps, PopupAction } from "./types.js";
 
 /** The class FullCalendar's event box carries while its change is pending. */
@@ -160,29 +163,10 @@ function report(error: unknown): void {
   reportError?.(error instanceof Error ? error : new Error("Calendar: onEventChange failed.", { cause: error }));
 }
 
-/** How far `timeZone`'s clock is ahead of UTC at `instant`, in milliseconds. */
-function offsetAt(instant: number, timeZone: string): number {
-  const shown = formatInZone(new Date(instant), {
-    timeZone,
-    locale: "en-CA",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-    second: "2-digit",
-    hourCycle: "h23",
-  });
-  const [year = 0, month = 1, day = 1, hour = 0, minute = 0, second = 0] = (shown.match(/\d+/g) ?? []).map(Number);
-  return Date.UTC(year, month - 1, day, hour, minute, second) - Math.floor(instant / 1000) * 1000;
-}
-
 /** The instant the team clock shows `minutes` past the start of `day`; past the day's end it runs on into the next. */
 function instantAt(day: string, minutes: number, timeZone: string): number {
   const [year = 0, month = 1, date = 1] = day.split("-").map(Number);
-  const wall = Date.UTC(year, month - 1, date) + minutes * MINUTE_MS;
-  const guess = wall - offsetAt(wall, timeZone);
-  return wall - offsetAt(guess, timeZone);
+  return instantOf(Date.UTC(year, month - 1, date) + minutes * MINUTE_MS, timeZone);
 }
 
 /** The team day and wall-clock minutes of an instant. */
@@ -248,8 +232,9 @@ function stepped(place: Place, mode: Handle["mode"], days: number, minutes: numb
     const next = end + minutes * MINUTE_MS;
     return next - start < SNAP_MINUTES * MINUTE_MS ? place : { ...place, end: isoAt(next, timeZone) };
   }
+  // A step of minutes is time passing, so each goes the way it was asked over a clock change; a move of days keeps the clock time.
   const wall = wallOf(start, timeZone);
-  const moved = instantAt(addCalendarDays(wall.day, days), wall.minutes + minutes, timeZone);
+  const moved = days === 0 ? start + minutes * MINUTE_MS : instantAt(addCalendarDays(wall.day, days), wall.minutes + minutes, timeZone);
   return { start: isoAt(moved, timeZone), end: isoAt(moved + end - start, timeZone), allDay: false };
 }
 
@@ -334,6 +319,14 @@ function Editing({ context, frame, next }: FeatureProps): ReactNode {
   const [handle, setHandle] = useState<Handle | null>(null);
   const [asking, setAsking] = useState<Asking | null>(null);
   const [focusTo, setFocusTo] = useState<{ from: Drawn | null; key: string } | null>(null);
+  // Each names an event read under the session that ended, and is drawn whether or not the grid is.
+  useSessionEnd(() => {
+    setOverrides(new Map());
+    setHandle(null);
+    setAsking(null);
+    setToast(null);
+    setDrawnToast(null);
+  });
 
   // An accepted change stays drawn until the app's events change, which then say where the event is;
   // one settled while the app's events were drawn holds against those.
@@ -355,6 +348,7 @@ function Editing({ context, frame, next }: FeatureProps): ReactNode {
   );
 
   const { days } = context;
+  const announcePlace = useHeldKeyAnnounce(context.announce);
   const say = useMemo(() => wording({ timeZone, view, days }), [timeZone, view, days]);
 
   const actions = useStableActions(buildActions());
@@ -391,9 +385,18 @@ function Editing({ context, frame, next }: FeatureProps): ReactNode {
       began.current.set(key, turn);
       // Settling after a newer change to the event began, it leaves the newer one's place and busy mark.
       const newest = (): boolean => began.current.get(key) === turn;
+      const session = sessionEnds();
+      /** Settled after the session it began under ended, a change says and draws nothing: its title is the last person's. */
+      const outlived = (): boolean => {
+        if (sessionEnds() === session) return false;
+        if (newest()) settleBusy(key, false);
+        undo?.done();
+        return true;
+      };
       place(key, { place: placed });
       const refuse = (error?: { error: unknown }): void => {
         if (error !== undefined) report(error.error);
+        if (outlived()) return;
         if (newest()) {
           place(key, prior);
           settleBusy(key, false);
@@ -404,6 +407,7 @@ function Editing({ context, frame, next }: FeatureProps): ReactNode {
       };
       // Accepted at once, it holds against the events drawn now; accepted later, against those drawn when it settles.
       const accept = (now: boolean): void => {
+        if (outlived()) return;
         if (newest()) {
           place(key, now ? { place: placed, seen: drawnEvents } : { place: placed, settled: true });
           settleBusy(key, false);
@@ -478,6 +482,8 @@ function Editing({ context, frame, next }: FeatureProps): ReactNode {
       setHandle(null);
       setFocusTo({ from, key: handle.key });
       place(handle.key, handle.prior);
+      // Said through the held key's own, so a key still down says nothing of the place given up.
+      if (!drop && !samePlace(handle.place, handle.origin)) announcePlace(`${handle.event.title}, ${say.place(handle.origin)}`);
       if (drop) begin(handle.event, handle.place, handle.mode === "move" ? "move" : "resize", handle.prior, from);
     };
 
@@ -525,7 +531,7 @@ function Editing({ context, frame, next }: FeatureProps): ReactNode {
         if (samePlace(moved, handle.place)) return;
         setHandle({ ...handle, place: moved });
         place(handle.key, { place: moved });
-        context.announce(`${handle.event.title}, ${say.place(moved)}`);
+        announcePlace(`${handle.event.title}, ${say.place(moved)}`);
         // A move off the drawn days takes the calendar along, so the event stays in sight.
         const day = moved.allDay ? moved.start : teamDate(new Date(Date.parse(moved.start)), timeZone);
         if (!context.days.includes(day)) context.navigate(view, day);
@@ -569,7 +575,7 @@ function Editing({ context, frame, next }: FeatureProps): ReactNode {
         const onCreate = props.onCreate;
         if (onCreate === undefined) return;
         const [hours = 9, minutes = 0] = context.workingHours.start.split(":").map(Number);
-        const startMinutes = context.day === context.today ? (Math.floor(wallOf(context.now.getTime(), timeZone).minutes / 60) + 1) * 60 : hours * 60 + minutes;
+        const startMinutes = context.day === context.today ? (Math.floor(wallOf((props.now ?? new Date()).getTime(), timeZone).minutes / 60) + 1) * 60 : hours * 60 + minutes;
         const start = instantAt(context.day, startMinutes, timeZone);
         onCreate({ start: isoAt(start, timeZone), end: isoAt(start + HOUR_MS, timeZone), allDay: false });
       },

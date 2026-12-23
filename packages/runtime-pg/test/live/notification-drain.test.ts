@@ -89,16 +89,16 @@ function needsRoles(ctx: TestContext): void {
 }
 
 /** `count` rows for `recipient` in one statement, as the staging call would leave them. */
-async function stage(count: number, over: { recipient?: string; status?: string; outcome_at?: Date | null; next_attempt_at?: Date; key?: string } = {}): Promise<void> {
+async function stage(count: number, over: { recipient?: string; origin?: string; status?: string; outcome_at?: Date | null; next_attempt_at?: Date; key?: string } = {}): Promise<void> {
   await db.raw(
     `INSERT INTO notifications.notifications
        (recipient_sub, kind, staging_capability, origin_sub, principal_sub, correlation_id, record_type, record_id,
         parameters, idempotency_key, staged_at, expires_at, status, outcome_at)
-     SELECT $2, 'billing.invoice_awaits_approval', 'submit_invoice', 'usr_ada', 'usr_ada', 'cor_' || g,
+     SELECT $2, 'billing.invoice_awaits_approval', 'submit_invoice', $7, $7, 'cor_' || g,
             'billing.invoice', 'inv_' || g, '{"submitter_name": "Ada Lovelace"}', $3 || g, $4::timestamptz,
             $4::timestamptz + interval '7 days', $5, $6::timestamptz
        FROM generate_series(1, $1::int) AS g`,
-    [count, over.recipient ?? "usr_bob", over.key ?? `k_${randomBytes(3).toString("hex")}_`, NOW, over.status ?? "pending", over.outcome_at ?? null],
+    [count, over.recipient ?? "usr_bob", over.key ?? `k_${randomBytes(3).toString("hex")}_`, NOW, over.status ?? "pending", over.outcome_at ?? null, over.origin ?? "usr_ada"],
   );
   if (over.next_attempt_at !== undefined) {
     await db.raw("UPDATE notifications.notifications SET next_attempt_at = $1 WHERE status IN ('pending', 'indeterminate') AND idempotency_key LIKE $2", [
@@ -176,6 +176,17 @@ describe("the drain role's store", () => {
     expect(new Set(ids).size).toBe(ids.length);
     expect(ids).toHaveLength(40);
     expect(await store.claimDue(NOW, lease, 30)).toEqual([]);
+  });
+
+  it("claims in turns by the person each row was staged for, oldest first within each (ARCH-22k)", async (ctx) => {
+    needsRoles(ctx);
+    await reset();
+    await stage(6, { key: "ada_" });
+    await stage(1, { key: "bea_", origin: "usr_bea", next_attempt_at: new Date(NOW.getTime() + 1000) });
+    const at = new Date(NOW.getTime() + 2000);
+    const store = createPgNotificationDrainStore({ client: async () => as("drain") });
+    const claimed = await store.claimDue(at, new Date(at.getTime() + 300_000), 4);
+    expect(claimed.map((row) => row.idempotency_key).sort()).toEqual(["ada_1", "ada_2", "ada_3", "bea_1"]);
   });
 
   it("re-drives a quarantined row a day later back to the drain, and lists it by ids alone", async (ctx) => {

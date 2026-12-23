@@ -1,0 +1,12 @@
+{
+  "steps": [
+    {
+      "when": "a test of yours calls lifetimeWithinCeiling from @yourfriendaaron/conformance",
+      "do": "It now returns false for an exp before the iat, whose negative lifetime is under every ceiling (JWT-05). The verifier refuses such a token and the kernel issues none, so only a hand-written fixture can go red: set its exp at or after its iat."
+    },
+    {
+      "when": "a test of yours parses a token with KernelJwtClaimsSchema from @yourfriendaaron/conformance",
+      "do": "It now refuses an envelope_id on a user token (JWT-04a), as the verifier does. The kernel issues none, so only a hand-written fixture can go red: drop the claim, or give the token the principal_type it stands for."
+    }
+  ]
+}

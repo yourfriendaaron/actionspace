@@ -12,7 +12,7 @@ import { mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it, vi } from "vitest";
-import { auditBaseRegistryDelta, classifyRegistryDelta, markerFor, readBaseSnapshot, stableStringify } from "../src/index.js";
+import { auditBaseRegistryDelta, checkRepository, classifyRegistryDelta, classifyRegistryReach, markerFor, readBaseSnapshot, readRepository, stableStringify } from "../src/index.js";
 import type { ApprovalMarker } from "../src/index.js";
 
 const PATH = "apps/example/capability-snapshot.json";
@@ -280,5 +280,41 @@ describe("auditBaseRegistryDelta", () => {
     expect(verdict.base?.commit).toBe(sha);
     expect(verdict.ok).toBe(false);
     expect(verdict.unapproved.map((finding) => finding.kind)).toEqual(["scope_widened"]);
+  });
+});
+
+describe("checkRepository reads the same base (auditRegistryDeltaReach)", () => {
+  const scoped = [{ name: "list_invoices", required_scope: "example:invoice.read", input: { type: "object" } }];
+  const open = [{ ...scoped[0], required_scope: null }];
+  const reach = async (root: string, options: { snapshotBase?: string } = {}): Promise<string[]> => {
+    const verdict = await checkRepository(readRepository(root, options), options);
+    return [...verdict.findings, ...verdict.warnings].filter((finding) => finding.message.includes("scope_dropped")).map((finding) => finding.message);
+  };
+
+  it("reports a loosening regenerated into the branch's snapshot until the branch adds its marker", async () => {
+    const root = repository();
+    writeFileSync(join(root, PATH), JSON.stringify(scoped));
+    commit(root, "base");
+    git(root, "checkout", "-q", "-b", "feature");
+    expect(await reach(root)).toEqual([]);
+
+    writeFileSync(join(root, PATH), JSON.stringify(open));
+    commit(root, "regenerate");
+    expect(await reach(root)).toEqual([expect.stringContaining("apps/example/capability-snapshot.json: unapproved [scope_dropped]")]);
+
+    const marker = classifyRegistryReach(scoped, open).map((finding) => markerFor(finding, { approved_on: "2026-01-05", note: "approved in the change's review" }));
+    writeFileSync(join(root, MARKERS), stableStringify(marker));
+    expect(await reach(root)).toEqual([]);
+  });
+
+  it("compares with the base snapshotBase names, and with none where git gives none", async () => {
+    const root = repository("trunk");
+    writeFileSync(join(root, PATH), JSON.stringify(scoped));
+    commit(root, "base");
+    git(root, "checkout", "-q", "-b", "feature");
+    writeFileSync(join(root, PATH), JSON.stringify(open));
+
+    expect(readRepository(root).bases?.size).toBe(0);
+    expect(await reach(root, { snapshotBase: "trunk" })).toHaveLength(1);
   });
 });

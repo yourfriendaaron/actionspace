@@ -266,6 +266,9 @@ class MemoryDisplayStore implements DisplayStore {
   }
 
   async revokeDisplayFamilies(displayId: string, reason: string, now: Date): Promise<number> {
+    for (const code of this.codes.values()) {
+      if (code.boundDisplayId === displayId) code.consumedAt ??= now;
+    }
     const families = new Set(
       [...this.refresh.values()].filter((row) => row.displayId === displayId && row.revokedAt === undefined).map((row) => row.familyId),
     );
@@ -486,6 +489,60 @@ describe("the device-code grant", () => {
     expect(await (await poll(pair.device_code)).json()).toMatchObject({ error: "invalid_grant" });
   });
 
+  it("keeps an approved code redeemable when the mint fails", async () => {
+    const pair = await authorizeDevice();
+    const display = await enroll(pair.user_code);
+    await grantDisplayRole(store, { displayId: display.id, roleName: ROLE.name, grantedBy: PERSON, now });
+    const working = deps.token.activeSigningKey;
+    deps.token.activeSigningKey = async () => {
+      throw new Error("the key store is down");
+    };
+    expect(await (await poll(pair.device_code)).json()).toMatchObject({ error: "server_error" });
+    expect(store.refresh.size).toBe(0);
+    deps.token.activeSigningKey = working;
+    now = new Date(now.getTime() + 5000);
+    expect((await tokens(pair.device_code)).scope).toBe("notes:read");
+  });
+
+  it("keeps an approved code redeemable when the refresh row fails to write", async () => {
+    const pair = await authorizeDevice();
+    await enroll(pair.user_code);
+    const insert = store.insertRefresh.bind(store);
+    store.insertRefresh = async () => {
+      throw new Error("the store is down");
+    };
+    expect(await (await poll(pair.device_code)).json()).toMatchObject({ error: "server_error" });
+    store.insertRefresh = insert;
+    now = new Date(now.getTime() + 5000);
+    expect((await poll(pair.device_code)).status).toBe(200);
+  });
+
+  it("hands nothing to a poll that loses the code to another", async () => {
+    const pair = await authorizeDevice();
+    await enroll(pair.user_code);
+    const consume = store.consumeCode.bind(store);
+    store.consumeCode = async (id, at) => {
+      await consume(id, at);
+      return consume(id, at);
+    };
+    const lost = await poll(pair.device_code);
+    expect(lost.status).toBe(400);
+    expect(await lost.json()).toEqual({ error: "invalid_grant", error_description: "The device code has already been redeemed." });
+    expect([...store.refresh.values()].filter((row) => row.revokedAt === undefined)).toEqual([]);
+  });
+
+  it("logs a failure behind /device_authorization once, with its class (OBS-06)", async () => {
+    store.insertCode = async () => {
+      throw new TypeError(`no row for ${CLIENT_ID}`);
+    };
+    const response = await post("/device_authorization", { client_id: CLIENT_ID });
+    expect(await response.json()).toMatchObject({ error: "server_error" });
+    expect(log.events("surface_error").map((line) => line.fields)).toEqual([
+      expect.objectContaining({ surface: "protocol", status: 500, error_name: "TypeError", error_message: "no row for [REDACTED]" }),
+    ]);
+    expect(log.events("kernel.protocol.refused")).toHaveLength(1);
+  });
+
   it("answers expired_token after ten minutes", async () => {
     const pair = await authorizeDevice();
     now = new Date(now.getTime() + 600_001);
@@ -612,6 +669,28 @@ describe("suspend, resume and revoke", () => {
       currentDate: now,
     });
     expect(payload).toMatchObject({ sub: display.id, scopes: ["notes:read"] });
+  });
+
+  it("lets no earlier bound code found a second session when a fresh code binds the same display (JWT-17)", async () => {
+    const first = await authorizeDevice();
+    const display = await enroll(first.user_code);
+    await grantDisplayRole(store, { displayId: display.id, roleName: ROLE.name, grantedBy: PERSON, now });
+    // The first screen has not polled since it was approved; its replacement binds and signs in.
+    const second = await authorizeDevice();
+    await enroll(second.user_code, "Lobby", display.id);
+    now = new Date(now.getTime() + 5000);
+    await tokens(second.device_code);
+    expect((await poll(first.device_code)).status).toBe(400);
+  });
+
+  it("lets no code bound before a suspend mint once the display is resumed", async () => {
+    const pair = await authorizeDevice();
+    const display = await enroll(pair.user_code);
+    await grantDisplayRole(store, { displayId: display.id, roleName: ROLE.name, grantedBy: PERSON, now });
+    await suspendDisplay(store, { displayId: display.id, now });
+    await resumeDisplay(store, { displayId: display.id });
+    now = new Date(now.getTime() + 5000);
+    expect((await poll(pair.device_code)).status).toBe(400);
   });
 
   it("renames, grants and revokes a role", async () => {
@@ -771,6 +850,22 @@ describe("the two device windows", () => {
     expect(await real.json()).toMatchObject({ error: "authorization_pending" });
   });
 
+  it("bounds a caller whose authentication is refused before its client is read", async () => {
+    useLimiter(windowedLimiter());
+    const refused = await spentAtAddress(
+      () =>
+        Promise.resolve(
+          app.request("/token", {
+            method: "POST",
+            headers: { "content-type": "application/x-www-form-urlencoded", authorization: "Basic !!!", "x-forwarded-for": "203.0.113.9" },
+            body: new URLSearchParams({ grant_type: "urn:ietf:params:oauth:grant-type:device_code", device_code: "not-a-code" }).toString(),
+          }),
+        ),
+      401,
+    );
+    expect(refused.status).toBe(429);
+  });
+
   it("bounds a consumed code at the source address, not its own bucket", async () => {
     useLimiter(windowedLimiter());
     const pair = await authorizeDevice();
@@ -805,12 +900,17 @@ describe("the two device windows", () => {
 });
 
 describe("the issuer's display lifetime", () => {
-  it("defaults to 300 seconds and refuses a longer one", () => {
+  it("defaults to 300 seconds and refuses a longer one or one that is no positive whole number", () => {
     configureFixtureIdentity({ apps: [DISPLAY_APP] });
     expect(kernelIdentity().displayAccessTokenLifetimeSeconds).toBe(300);
     expect(() =>
       configureFixtureIdentity({ apps: [DISPLAY_APP], displayAccessTokenLifetimeSeconds: 301 }),
     ).toThrow(/displayAccessTokenLifetimeSeconds/);
+    for (const wrong of [0, -60, 59.5, Number.NaN]) {
+      expect(() => configureFixtureIdentity({ apps: [DISPLAY_APP], displayAccessTokenLifetimeSeconds: wrong }), String(wrong)).toThrow(
+        /displayAccessTokenLifetimeSeconds/,
+      );
+    }
     configureFixtureIdentity({ apps: [DISPLAY_APP], displayAccessTokenLifetimeSeconds: 30 });
     expect(kernelIdentity().displayAccessTokenLifetimeSeconds).toBe(30);
   });
@@ -839,6 +939,62 @@ describe("a display's read scopes against the registry", () => {
         capabilitySnapshots: { notes: NOTES_SNAPSHOT },
       }),
     ).toThrow(/side_effects/);
+  });
+
+  it("refuses a capability declared with another scope than the registry's", () => {
+    // The registry's shared write, declared under the scope an ordinary write carries.
+    const capabilities = (DISPLAY_APP.capabilities ?? []).map((capability) =>
+      capability.name === "write_shared_note" ? { ...capability, requiredScope: "notes:write" } : capability,
+    );
+    expect(() =>
+      configureFixtureIdentity({ apps: [{ ...DISPLAY_APP, capabilities }], capabilitySnapshots: { notes: NOTES_SNAPSHOT } }),
+    ).toThrow(/"write_shared_note" has required_scope "notes:write", and the registry lists "notes:shared"/);
+  });
+
+  it("refuses a listed capability the registry does not name", () => {
+    expect(() =>
+      configureFixtureIdentity({
+        apps: [DISPLAY_APP],
+        capabilitySnapshots: { notes: NOTES_SNAPSHOT.filter((row) => row.name !== "read_shared_note") },
+      }),
+    ).toThrow(/does not name "read_shared_note", which the app lists/);
+  });
+
+  it("refuses a capability that leaves out the side effects the registry lists", () => {
+    const capabilities = (DISPLAY_APP.capabilities ?? []).map((capability) => {
+      if (capability.name !== "list_notes") return capability;
+      const { sideEffects: _undeclared, ...rest } = capability;
+      return rest;
+    });
+    expect(() =>
+      configureFixtureIdentity({ apps: [{ ...DISPLAY_APP, capabilities }], capabilitySnapshots: { notes: NOTES_SNAPSHOT } }),
+    ).toThrow(/"list_notes" has side_effects \[\], and the registry lists \["read"\]/);
+  });
+
+  it.each([["an object", {}], ["a row with no name", [...NOTES_SNAPSHOT, { required_scope: "notes:read" }]], ["text that is not JSON", "{"]])(
+    "refuses a snapshot that is %s",
+    (_what, snapshot) => {
+      expect(() => configureFixtureIdentity({ apps: [DISPLAY_APP], capabilitySnapshots: { notes: snapshot } })).toThrow(
+        /is not a serialized registry/,
+      );
+    },
+  );
+
+  it("keeps a scope only a person may hold off a display, though its one capability reads", () => {
+    configureFixtureIdentity({
+      apps: [
+        {
+          ...DISPLAY_APP,
+          capabilities: [
+            ...(DISPLAY_APP.capabilities ?? []),
+            { name: "read_owner_note", title: "Read an owner's note", action: "notes.read_owner_note", requiredScope: "notes:owner", sideEffects: ["read"] },
+          ],
+        },
+      ],
+      capabilitySnapshots: { notes: [...NOTES_SNAPSHOT, { name: "read_owner_note", required_scope: "notes:owner", side_effects: ["read"] }] },
+    });
+    expect(kernelIdentity().displayScopes("notes")).toEqual(["notes:read"]);
+    expect(kernelIdentity().displayScopes("notes", [ROLE_GRANT])).toEqual(["notes:read"]);
   });
 
   it("refuses an empty snapshot, and the display keeps no scope", () => {
@@ -962,8 +1118,10 @@ describe("the display mint refuses a stopped principal", () => {
     expect(await (await poll(pair.device_code)).json()).toMatchObject({ error: "invalid_grant" });
 
     await resumeDisplay(store, { displayId: display.id });
+    const fresh = await authorizeDevice();
+    await enroll(fresh.user_code, "Lobby", display.id);
     now = new Date(now.getTime() + 5000);
-    const issued = await tokens(pair.device_code);
+    const issued = await tokens(fresh.device_code);
     await revokeDisplay(store, { displayId: display.id, now });
     now = new Date(now.getTime() + 5000);
     expect(await (await refresh(issued.refresh_token)).json()).toMatchObject({ error: "invalid_grant" });

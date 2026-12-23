@@ -18,7 +18,9 @@
  * ends any keep. `keep` marks an `indeterminate` row for the reconciliation
  * drain; `dueReconcile` claims kept rows whose next ask has come with `FOR
  * UPDATE SKIP LOCKED` and moves the next ask on, so two overlapping runs
- * never ask one provider twice for one key.
+ * never ask one provider twice for one key. It takes them in turns by the
+ * actor each was staged for (`ARCH-22k`); a delegated caller's actor is the
+ * service, so the people one service acts for share its turns.
  *
  * `payload` and `result` are the effect's content and the vendor's answer:
  * no audit row or log line carries either (`SEC-05`), and the row keeps the
@@ -30,6 +32,7 @@ import { asDate } from "./columns.js";
 import { assertIdentifier, assertTableName } from "./identifier.js";
 import { pruneBatchSql, pruneInBatches } from "./prune.js";
 import type { PruneBatchOptions } from "./prune.js";
+import { storedJson } from "./stored-json.js";
 import type { Queryable } from "./types.js";
 import { clockOf, RUNTIME_PG_TABLES } from "./types.js";
 
@@ -110,7 +113,7 @@ export function effectIntentGrants(roles: EffectIntentRoles, table: string = RUN
   ];
 }
 
-const json = (value: unknown): string | null => (value === undefined ? null : JSON.stringify(value));
+const json = (value: unknown): string | null => storedJson(value) ?? null;
 const present = (value: unknown): boolean => value !== null && value !== undefined;
 
 function intentOf(row: Record<string, unknown>): EffectIntent {
@@ -202,36 +205,48 @@ export function createPgEffectIntents(config: PgEffectIntentsConfig): PgEffectIn
       if (!Number.isInteger(limit) || limit <= 0) return [];
       const db = await config.client();
       const claimed = await db.query(
-        `WITH picked AS (
-           SELECT provider, idempotency_key
+        // `ARCH-22k`: in turns by the actor each row was staged for, oldest first within each.
+        `WITH owed AS (
+           SELECT provider, idempotency_key,
+                  row_number() OVER (PARTITION BY actor_sub ORDER BY kept_at, provider, idempotency_key) AS turn
              FROM ${table}
             WHERE next_ask_at IS NOT NULL AND next_ask_at <= $1::timestamptz
-            ORDER BY kept_at, provider, idempotency_key
+         ), picked AS (
+           SELECT i.provider, i.idempotency_key, owed.turn
+             FROM ${table} AS i
+             JOIN owed ON owed.provider = i.provider AND owed.idempotency_key = i.idempotency_key
+            WHERE i.next_ask_at <= $1::timestamptz
+            ORDER BY owed.turn, i.kept_at, i.provider, i.idempotency_key
             LIMIT $3::int
-              FOR UPDATE SKIP LOCKED
+              FOR UPDATE OF i SKIP LOCKED
          )
          UPDATE ${table} AS i SET next_ask_at = $2::timestamptz
            FROM picked
           WHERE i.provider = picked.provider AND i.idempotency_key = picked.idempotency_key AND i.next_ask_at <= $1::timestamptz
-         RETURNING i.provider, i.idempotency_key, i.target, i.capability, i.correlation_id, i.kept_at, i.reconcile_until`,
+         RETURNING picked.turn, i.provider, i.idempotency_key, i.target, i.capability, i.correlation_id, i.kept_at, i.reconcile_until`,
         [now, new Date(now.getTime() + retry_seconds * 1000), limit],
       );
       return claimed.rows
         .map(
-          (row): KeptIntent => ({
-            capability: String(row["capability"]),
-            effect: { provider: String(row["provider"]), target: String(row["target"]), idempotency_key: String(row["idempotency_key"]) },
-            correlation_id: String(row["correlation_id"]),
-            kept_at: asDate(row["kept_at"]),
-            reconcile_until: asDate(row["reconcile_until"]),
+          (row): { turn: number; intent: KeptIntent } => ({
+            turn: Number(row["turn"]),
+            intent: {
+              capability: String(row["capability"]),
+              effect: { provider: String(row["provider"]), target: String(row["target"]), idempotency_key: String(row["idempotency_key"]) },
+              correlation_id: String(row["correlation_id"]),
+              kept_at: asDate(row["kept_at"]),
+              reconcile_until: asDate(row["reconcile_until"]),
+            },
           }),
         )
         .sort(
           (a, b) =>
-            a.kept_at.getTime() - b.kept_at.getTime() ||
-            a.effect.provider.localeCompare(b.effect.provider) ||
-            a.effect.idempotency_key.localeCompare(b.effect.idempotency_key),
-        );
+            a.turn - b.turn ||
+            a.intent.kept_at.getTime() - b.intent.kept_at.getTime() ||
+            a.intent.effect.provider.localeCompare(b.intent.effect.provider) ||
+            a.intent.effect.idempotency_key.localeCompare(b.intent.effect.idempotency_key),
+        )
+        .map(({ intent }) => intent);
     },
   };
 }

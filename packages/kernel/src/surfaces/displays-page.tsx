@@ -359,7 +359,7 @@ function DisplaysTable({ input, displays }: { input: DisplaysPageInput; displays
         </TableHead>
         <TableBody>
           {displays.map((display) => {
-            const confirming = input.confirm === display.display_id;
+            const confirming = input.confirm === display.display_id && display.revoked_at === null;
             return (
               <TableRow key={display.display_id} data-display-id={display.display_id}>
                 <TableCell>

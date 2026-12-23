@@ -10,9 +10,12 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
   DELTA_KINDS,
+  REACH_KINDS,
   auditRegistryDelta,
+  auditRegistryDeltaReach,
   classifyBreakingDelta,
   classifyRegistryDelta,
+  classifyRegistryReach,
   deltaDigest,
   markerFor,
   walkSchemas,
@@ -1067,6 +1070,106 @@ describe("a metric's meaning moved at the same version (CAP-06)", () => {
     const shaped = (text: string) => metric({ definition: { text, owner: "Finance operations", version: 1 } });
     expect(kindsOf([shaped("Unpaid past due.")], [shaped("Unpaid past due.")])).toEqual([]);
     expect(kindsOf([shaped("Unpaid past due.")], [shaped("Paid or not.")])).toEqual(["metric_meaning_moved"]);
+  });
+});
+
+describe("the loosenings auditRegistryDelta leaves quiet (CAP-14)", () => {
+  const team = { resource: "crm.team", relation: ["member"], id: "team_id" };
+  const search = (type: Record<string, unknown>) => ({
+    search: { resource_types: [{ resource_type: "crm.firm", read_scope: "crm:firm.read", data_class: "restricted", external_text: null, key_kinds: [], visibility: { resource: "crm.team" }, ...type }] },
+  });
+  const fileKind = (fields: Record<string, unknown>) => ({
+    file_kind: { name: "deck", resource_type: "crm.deck", max_bytes: 10, content_types: ["application/pdf"], scan: { scanner: "a" }, data_class: "internal", ...fields },
+  });
+  const field = (schema: unknown) => ({ type: "object", properties: { note: schema } });
+  const short = { type: "string", maxLength: 10 };
+  const none = { type: "null" };
+
+  const CASES: [string, Record<string, unknown>, Record<string, unknown>, string[]][] = [
+    ["required_scope gone", {}, { required_scope: null }, ["scope_dropped required_scope"]],
+    ["agent_reachable: false gone", { agent_reachable: false }, {}, ["agent_reach_added agent_reachable"]],
+    ["another visibility resource", { visibility: team }, { visibility: { ...team, resource: "crm.org" } }, ["visibility_repointed visibility"]],
+    ["another visibility id", { visibility: team }, { visibility: { ...team, id: "other_id" } }, ["visibility_repointed visibility"]],
+    ["one record's visibility made a list's", { visibility: team }, { visibility: { resource: "crm.team", relation: ["member"], list: true } }, ["visibility_repointed visibility"]],
+    ["a relation form made an owner form", { visibility: team }, { visibility: { owner: "creator_sub" } }, ["visibility_repointed visibility"]],
+    ["an owner form made a list", { visibility: { owner: "sub" } }, { visibility: { owner: "sub", list: true } }, ["owner_list_added visibility"]],
+    ["a search class lowered", search({}), search({ data_class: "public" }), ["search_data_class_lowered search.resource_types.crm.firm.data_class"]],
+    ["a search visibility repointed", search({}), search({ visibility: { resource: "crm.org" } }), ["search_visibility_repointed search.resource_types.crm.firm.visibility"]],
+    [
+      "a scanner and a resource type moved beside a raised size",
+      fileKind({}),
+      fileKind({ max_bytes: 20, scan: { scanner: "b" }, resource_type: "crm.memo" }),
+      ["file_kind_moved_beside file_kind.resource_type", "file_kind_moved_beside file_kind.scan"],
+    ],
+    ["an output union that gained a member", { output: field({ anyOf: [short] }) }, { output: field({ anyOf: [short, { type: "object" }] }) }, ["union_widened output#/properties/note/anyOf"]],
+    ["a union member's bound raised", { input: field({ anyOf: [short, none] }) }, { input: field({ anyOf: [{ type: "string", maxLength: 99 }, none] }) }, ["union_widened input#/properties/note/anyOf"]],
+    ["a union gone", { input: field({ anyOf: [short, none] }) }, { input: field({ type: ["string", "null"] }) }, ["union_widened input#/properties/note/anyOf"]],
+    ["a union gone for a schema wider than each member", { input: field({ anyOf: [short, none] }) }, { input: field({ type: "string", maxLength: 11 }) }, ["union_widened input#/properties/note/anyOf"]],
+    ["a union gone for a reference no member is compared through", { input: { ...field({ anyOf: [{ type: "object", properties: { a: { $ref: "#/$defs/note" } } }, none] }), $defs: { note: short } } }, { input: { ...field({ type: "object", properties: { a: { $ref: "#/$defs/note" } } }), $defs: { note: { type: "string", maxLength: 11 } } } }, ["union_widened input#/properties/note/anyOf"]],
+    ["an allOf that lost a member", { input: field({ allOf: [short, { pattern: "^a" }] }) }, { input: field({ allOf: [short] }) }, ["union_widened input#/properties/note/allOf"]],
+    [
+      "a union widened beside a loosened constraint",
+      { input: field({ anyOf: [short, none], minLength: 2 }) },
+      { input: field({ anyOf: [short, none, { type: "object" }], minLength: 1 }) },
+      ["union_widened input#/properties/note/anyOf"],
+    ],
+  ];
+
+  it.each(CASES)("reports %s, which classifyRegistryDelta does not name", (_name, before, after, expected) => {
+    const [previous, current] = [[capability(before)], [capability(after)]];
+    const found = classifyRegistryReach(previous, current).map((finding) => `${finding.kind} ${finding.path}`).sort();
+    expect(found).toEqual(expected);
+    const named = classifyRegistryDelta(previous, current).map((finding) => finding.path);
+    for (const one of found) expect(named).not.toContain(one.split(" ")[1]);
+  });
+
+  it("fires every kind", () => {
+    const fired = CASES.flatMap(([, before, after]) => classifyRegistryReach([capability(before)], [capability(after)]).map((finding) => finding.kind));
+    expect([...new Set(fired)].sort()).toEqual(Object.keys(REACH_KINDS).sort());
+  });
+
+  it.each<[string, Record<string, unknown>, Record<string, unknown>]>([
+    ["the reverse of a scope gone", { required_scope: null }, {}],
+    ["agent_reachable: false first declared", {}, { agent_reachable: false }],
+    ["an owner list made one record's", { visibility: { owner: "sub", list: true } }, { visibility: { owner: "sub" } }],
+    ["a relation dropped", { visibility: { ...team, relation: ["member", "guest"] } }, { visibility: team }],
+    ["a search class raised", search({ data_class: "internal" }), search({})],
+    ["a type removed beside a raised size", fileKind({ content_types: ["application/pdf", "text/plain"] }), fileKind({ max_bytes: 20 })],
+    ["a union narrowed, reordered or bounded tighter", { input: field({ anyOf: [short, none, { type: "object" }] }) }, { input: field({ anyOf: [none, { type: "string", maxLength: 5 }] }) }],
+    ["a scanner first named beside a raised size", fileKind({ scan: { none: true, reason: "plain text" } }), fileKind({ max_bytes: 20, scan: { scanner: "a" } })],
+    ["a union gone for one of its members", { input: field({ anyOf: [short, none] }) }, { input: field({ type: "string", maxLength: 5 }) }],
+    ["a union first declared", { input: field({}) }, { input: field({ anyOf: [short, none] }) }],
+    ["a visibility declaration gone, which is visibility_dropped", { visibility: team }, { visibility: null }],
+    ["a relation list gained beside a repoint, whose visibility_widened marker holds both values", { visibility: team }, { visibility: { resource: "crm.org", relation: ["member", "guest"], id: "team_id" } }],
+  ])("stays quiet on %s", (_name, before, after) => {
+    expect(classifyRegistryReach([capability(before)], [capability(after)])).toEqual([]);
+  });
+
+  it("takes one marker, which auditRegistryDelta reads and leaves to it", () => {
+    const [previous, current] = [[capability()], [capability({ required_scope: null })]];
+    const [finding] = classifyRegistryReach(previous, current);
+    if (finding === undefined) throw new Error("no finding");
+    const marker = markerFor(finding, { approved_on: "2026-01-05", note: "approved in the change's review" });
+    expect(auditRegistryDeltaReach({ previous, current }).unapproved).toHaveLength(1);
+    expect(auditRegistryDeltaReach({ previous, current, currentMarkers: [marker] }).ok).toBe(true);
+    expect(auditRegistryDelta({ previous, current, currentMarkers: [marker] }).ok).toBe(true);
+
+    // In the base's file it is inert, and on another change it is stale; auditRegistryDelta still holds its digest.
+    expect(auditRegistryDeltaReach({ previous, current, previousMarkers: [marker], currentMarkers: [marker] }).unapproved).toHaveLength(1);
+    expect(auditRegistryDeltaReach({ previous, current: previous, currentMarkers: [marker] }).unmatched).toEqual([marker]);
+    expect(auditRegistryDelta({ previous, current, currentMarkers: [{ ...marker, digest: "0".repeat(16) }] }).corrupt).toHaveLength(1);
+  });
+
+  it("leaves a marker of auditRegistryDelta's own kinds to it", () => {
+    const [previous, current] = [[capability()], [capability({ required_scope: "crm:write" })]];
+    const [finding] = classifyRegistryDelta(previous, current);
+    if (finding === undefined) throw new Error("no finding");
+    const marker = markerFor(finding, { approved_on: "2026-01-05", note: "approved in the change's review" });
+    expect(auditRegistryDeltaReach({ previous, current: previous, currentMarkers: [marker] }).ok).toBe(true);
+  });
+
+  it("fails on a snapshot that is not a registry", () => {
+    expect(auditRegistryDeltaReach({ previous: "{", current: "[]" }).ok).toBe(false);
   });
 });
 

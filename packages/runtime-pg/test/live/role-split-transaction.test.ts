@@ -11,9 +11,9 @@ import { applyMigrations, applyRoleSplit } from "../../src/index.js";
 import { createIsolatedDatabase } from "../../src/test-support/index.js";
 import type { IsolatedDatabase } from "../../src/test-support/index.js";
 import { liveDbConfig } from "./env.js";
+import { runRoles } from "./run-roles.js";
 
-const RUNTIME = "rolesplit_tx_runtime";
-const OWNER = "rolesplit_tx_owner";
+const { RUNTIME, OWNER } = runRoles({ RUNTIME: "rolesplit_tx_runtime", OWNER: "rolesplit_tx_owner" }).roles;
 
 const SPLIT = `CREATE ROLE ${OWNER} NOLOGIN;
 CREATE ROLE ${RUNTIME} NOLOGIN;

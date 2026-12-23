@@ -13,6 +13,7 @@ import { UNAPPROVABLE_KINDS, markerFor, markerMatches, readMarkers } from "./mar
 import type { ApprovalMarker } from "./markers.js";
 import { classifyRegistryDelta, deltaDigest } from "./permissive.js";
 import type { DeltaFinding } from "./permissive.js";
+import { isReachKind } from "./reach-kinds.js";
 import type { Check } from "../check.js";
 
 export interface RegistryDeltaInput {
@@ -61,8 +62,9 @@ export function auditRegistryDelta(input: RegistryDeltaInput): RegistryDeltaVerd
   const unapproved = findings.filter(
     (finding) => UNAPPROVABLE_KINDS.has(finding.kind) || !introduced.some((marker) => markerMatches(marker, finding)),
   );
+  // A marker of a `ReachKind` approves what `auditRegistryDeltaReach` finds, and that check says when it is stale.
   const unmatched = introduced.filter(
-    (marker) => !findings.some((finding) => markerMatches(marker, finding)),
+    (marker) => !isReachKind(marker.kind) && !findings.some((finding) => markerMatches(marker, finding)),
   );
 
   const ok =

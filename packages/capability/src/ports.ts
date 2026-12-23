@@ -162,6 +162,14 @@ export interface UnitOfWork {
    * a primitive or is the object another open unit carries.
    */
   readonly handle: unknown;
+  /**
+   * Runs `work` so that its failure undoes only what `work` did: on a throw
+   * the unit is as it was before, and stays usable. The pipeline reads each
+   * `audit_state` side inside one (`AUD-16`), since on PostgreSQL a failed
+   * statement otherwise aborts the write's transaction. Absent, a reader's
+   * failed statement fails the call.
+   */
+  savepoint?<T>(work: () => Promise<T>): Promise<T>;
   commit(): Promise<void>;
   rollback(): Promise<void>;
 }
@@ -266,8 +274,9 @@ export interface EffectsPort {
    */
   keep?(args: { effect: ExternalEffect; capability: string; correlation_id: string; at: Date; reconcile_until: Date }): Promise<boolean>;
   /**
-   * `CONN-19`. Claims up to `limit` kept intents whose next ask has come,
-   * oldest first, and moves their next ask `retry_seconds` on.
+   * `CONN-19`. Claims up to `limit` kept intents whose next ask has come, in
+   * turns by the actor each was staged for (`ARCH-22k`) and oldest first
+   * within each, and moves their next ask `retry_seconds` on.
    */
   dueReconcile?(args: { now: Date; limit: number; retry_seconds: number }): Promise<readonly KeptIntent[]>;
   /**

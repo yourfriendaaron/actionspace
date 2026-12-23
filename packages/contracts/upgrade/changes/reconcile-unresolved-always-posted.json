@@ -1,0 +1,8 @@
+{
+  "steps": [
+    {
+      "when": "an app that runs the reconciliation drain",
+      "do": "Nothing required. An unobserved send past its reconcile window posts reconcile_unresolved to the requester even when an earlier held_effect notice was posted for it. An inbox of your own must post once per (app, kind, ref_id), as the kernel's does: a resolve that fails is followed by the same post on the next ask."
+    }
+  ]
+}

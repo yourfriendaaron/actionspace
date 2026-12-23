@@ -16,6 +16,16 @@ const fixture = (name: string) => load(new URL(`./fixtures/migrations/${name}/`,
 const one = (sql: string) => checkMigrations([{ file: "0000.sql", sql }]);
 
 describe("checkMigrations", () => {
+  it.each([
+    ["an escape string", String.raw`COMMENT ON TABLE a IS E'the firm\'s`, "';"],
+    ["a nested comment", "/* outer /* inner */", "*/"],
+  ])("reads the statement after %s, and none inside it", (_label, open, close) => {
+    const base = "CREATE TABLE a (id int PRIMARY KEY);";
+    const bad = "CREATE TABLE b (id int PRIMARY KEY, a_id int REFERENCES a (id));";
+    expect(one(`${base} ${open} ${close} ${bad}`).findings.map((f) => f.kind)).toContain("on_delete_missing");
+    expect(one(`${base} ${open} ${bad} ${close}`).findings).toEqual([]);
+  });
+
   it("fails an FK with no ON DELETE, citing DATA-09", () => {
     const verdict = checkMigrations(fixture("no-on-delete"));
     expect(verdict.ok).toBe(false);

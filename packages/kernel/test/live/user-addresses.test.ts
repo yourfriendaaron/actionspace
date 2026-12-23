@@ -27,6 +27,7 @@ import { declareUserAddressCapabilities } from "../../src/capabilities/authoriza
 import { migrateKernel } from "../../src/commands/migrate.js";
 import type { KernelDatabaseRoles } from "../../src/commands/role-split.js";
 import type { KernelDatabase } from "../../src/db-client.js";
+import { createIdentityAssertionStore } from "../../src/db/identity/identity-assertions.js";
 import { createKernelUserStore } from "../../src/db/identity/users.js";
 import { createKernelHandles } from "../../src/db/runtime/units.js";
 import { signInWithProviderToken } from "../../src/identity/sign-in.js";
@@ -34,14 +35,15 @@ import type { ProviderTokenVerifier } from "../../src/identity/provider.js";
 import { KERNEL_SCOPES } from "../../src/identity/scopes.js";
 import { ISSUER } from "../identity-fixture.js";
 import { liveDbConfig } from "../../../runtime-pg/test/live/env.js";
+import { runRoles } from "../../../runtime-pg/test/live/run-roles.js";
 import { runtimeDatabase } from "./runtime-database.js";
 
-const ROLES: KernelDatabaseRoles = {
+const ROLES: KernelDatabaseRoles = runRoles({
   owner: "kernel_addr_live_owner",
   runtime: "kernel_addr_live_runtime",
   operator: "kernel_addr_live_operator",
   readOnly: "kernel_addr_live_readonly",
-};
+}).roles;
 
 const DOMAIN = "fixture.test";
 const JWKS_URI = "https://keys.fixture.test/certs";
@@ -197,7 +199,20 @@ beforeAll(async () => {
 }, 120_000);
 
 afterAll(async () => {
-  await db?.close();
+  await db?.close({ dropRoles: Object.values(ROLES) });
+});
+
+describe("the people a verified address names, as the runtime role", () => {
+  it("reads two of the three who hold it, whatever its case or edges, so more than one is seen and no list is read", async () => {
+    await db.raw(
+      `INSERT INTO kernel.kernel_user (subject, idp_sub, email)
+       VALUES ('usr_shared_c', 'idp-shared-c', 'desk@fixture.test'), ('usr_shared_a', 'idp-shared-a', 'Desk@Fixture.test'),
+              ('usr_shared_b', 'idp-shared-b', ' desk@fixture.test ')`,
+    );
+    const people = await createIdentityAssertionStore(kernelDb).findUsersByEmail("DESK@fixture.test");
+    expect(people.map((person) => person.subject)).toEqual(["usr_shared_a", "usr_shared_b"]);
+    expect(await createIdentityAssertionStore(kernelDb).findUsersByEmail("desk+1@fixture.test")).toEqual([]);
+  });
 });
 
 describe("read_user_addresses, as the runtime role", () => {

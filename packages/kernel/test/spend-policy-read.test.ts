@@ -99,3 +99,16 @@ describe("read_spend_policy", () => {
     });
   });
 });
+
+describe("the spend policy's compare-and-set writes", () => {
+  beforeEach(() => configureFixtureIdentity({ apps: [{ ...NOTES_APP, spendPolicy: true }] }));
+  afterEach(() => resetKernelIdentity());
+
+  it("each declare the 409 a stale expected_revision answers", () => {
+    const registry = new Registry();
+    declareSpendPolicyCapabilities({ now: () => NOW }, registry);
+    for (const name of ["set_spend_policy_default", "set_spend_policy_override", "clear_spend_policy_override", "erase_spend_policy"]) {
+      expect(registry.get(name)?.failure_states?.map((state) => state.status), name).toContain(409);
+    }
+  });
+});

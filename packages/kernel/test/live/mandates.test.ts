@@ -8,6 +8,7 @@
  * the inbox takes the new kinds.
  */
 
+import { randomBytes } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { boundsSchemaSha256, mandateGrantSha256, mandateStanding, mandateStands } from "@yourfriendaaron/capability";
 import type { MandateGrant } from "@yourfriendaaron/capability";
@@ -21,20 +22,26 @@ import type { AgentStore } from "../../src/db/agents/store.js";
 import { createMandateStore } from "../../src/db/agents/mandates.js";
 import type { MandateState, MandateStore, NewMandate } from "../../src/db/agents/mandates.js";
 import { createInboxStore } from "../../src/db/inbox/inbox.js";
-import { loadMandate, mandateChainId } from "../../src/domain/mandates.js";
+import { MANDATE_NAMES, completeMandateReview, loadMandate, mandateChainId, runMandateTick } from "../../src/domain/mandates.js";
+import type { MandateTransaction } from "../../src/domain/mandates.js";
 import { introspectEnvelope, openMitigationEnvelope } from "../../src/domain/envelopes.js";
 import { createGrantStore } from "../../src/db/identity/grants.js";
 import { createServicePrincipalStore } from "../../src/db/identity/protocol.js";
 import { prefixedId } from "../../src/id/ulid.js";
+import { inTransaction } from "../../src/db-client.js";
+import { createKernelLogger } from "../../src/log-events.js";
 import { DEFINITION } from "../agent-fixture.js";
 import { configureFixtureIdentity } from "../identity-fixture.js";
 import { liveDbConfig } from "../../../runtime-pg/test/live/env.js";
+import { runtimeDatabase } from "./runtime-database.js";
 
+const RUN = randomBytes(4).toString("hex");
+/** Cluster-global, so named for this run too: two runs on one server share none, and `close` drops them. */
 const ROLES: KernelDatabaseRoles = {
-  owner: "kernel_mandates_live_owner",
-  runtime: "kernel_mandates_live_runtime",
-  operator: "kernel_mandates_live_operator",
-  readOnly: "kernel_mandates_live_readonly",
+  owner: `kernel_mandates_live_owner_${RUN}`,
+  runtime: `kernel_mandates_live_runtime_${RUN}`,
+  operator: `kernel_mandates_live_operator_${RUN}`,
+  readOnly: `kernel_mandates_live_readonly_${RUN}`,
 };
 
 const NOW = new Date("2026-11-02T09:00:00.000Z");
@@ -258,6 +265,9 @@ describe("the mandate table as the runtime role (as-8wp.3)", () => {
     expect((await mandates.digestsDue(at, day, 50)).map((r) => r.id)).not.toContain(row.id);
     const tomorrow = new Date(day.getTime() + DAY);
     expect((await mandates.digestsDue(tomorrow, tomorrow, 50)).map((r) => r.id)).toContain(row.id);
+    // Revoked after the tick listed it: no digest goes out for it.
+    await mandates.revoke(row.id, GRANTOR, tomorrow);
+    expect(await mandates.markDigestPosted(row.id, tomorrow)).toBe(false);
   });
 
   it("takes the new inbox kinds", async () => {
@@ -286,6 +296,106 @@ describe("the mandate table as the runtime role (as-8wp.3)", () => {
       });
       expect(inserted).toBe(true);
     }
+  });
+});
+
+describe("a mandate's review items (IDN-15c)", () => {
+  const PEOPLE = ["usr_review_grantor", "usr_review_sponsor"] as const;
+  const [REVIEWER, LEAVER] = PEOPLE;
+  let transaction: MandateTransaction;
+  let at = Date.parse("2028-01-03T09:00:00.000Z");
+
+  beforeAll(async () => {
+    for (const subject of PEOPLE) {
+      await db.raw(`INSERT INTO kernel.kernel_user (subject, idp_sub, email) VALUES ($1, $1, $1 || '@fixture.test')`, [subject]);
+    }
+    const pool = runtimeDatabase(db, ROLES.runtime);
+    transaction = (work) =>
+      inTransaction(pool, (tx) =>
+        work({
+          mandates: createMandateStore(tx),
+          agents: createAgentStore(tx),
+          grants: createGrantStore(tx),
+          inbox: createInboxStore(tx),
+          isCloudAgent: async () => false,
+          audit: async () => undefined,
+        }),
+      );
+  });
+
+  const tick = (now: Date) =>
+    runMandateTick({ transaction, logger: createKernelLogger({ write: () => undefined }), reviewDays: 90, app: "kernel", build_stamp: "live" }, now);
+
+  /** A signed mandate over an agent of its own whose review is posted and 14 days overdue: three open items. */
+  async function overdueReview(): Promise<{ row: NewMandate; agent: string; now: Date }> {
+    at += 10 * DAY;
+    const signedAt = new Date(at);
+    const agent = prefixedId("agt", at);
+    await agents.insertAgent({
+      ...(await agents.findAgent(agentId))!,
+      id: agent,
+      name: agent.toLowerCase(),
+      sponsorSub: LEAVER,
+    });
+    const base = await draftRow(signedAt);
+    const grant = {
+      ...base.grant,
+      grantor_sub: REVIEWER,
+      agents: { ...base.grant.agents, agent_ids: [agent] },
+      not_before: signedAt.toISOString(),
+      not_after: new Date(at + 150 * DAY).toISOString(),
+    };
+    const row = { ...base, grant, grantorSub: REVIEWER, createdBy: REVIEWER, agentIds: [agent], notBefore: signedAt, notAfter: new Date(grant.not_after) };
+    await mandates.insert(row);
+    await mandates.sign(row.id, signInput(row, signedAt));
+    await tick(new Date(at + 90 * DAY));
+    await tick(new Date(at + 104 * DAY));
+    expect(await reviewStatuses(row.id)).toEqual(["open", "open", "open"]);
+    return { row, agent, now: new Date(at + 105 * DAY) };
+  }
+
+  const reviewStatuses = async (id: string) =>
+    (await runtime.query(`SELECT status FROM kernel.inbox_item WHERE kind = 'mandate_review' AND ref_id LIKE $1 || ':%'`, [id])).rows.map((raw) => raw["status"]);
+
+  it("closes every item of a review the grantor confirms, a since departed sponsor's among them", async () => {
+    const { row, agent, now } = await overdueReview();
+    const other = await overdueReview();
+    await agents.removeSponsor(agent, now);
+    await transaction((unit) => completeMandateReview(unit, { id: row.id, actorSub: REVIEWER, now, reviewDays: 90 }));
+    expect(await reviewStatuses(row.id)).toEqual(["confirmed", "confirmed", "confirmed"]);
+    expect(await reviewStatuses(other.row.id)).toEqual(["open", "open", "open"]);
+  });
+
+  it("closes the open items of a mandate that is revoked, replaced or expired", async () => {
+    const revoked = await overdueReview();
+    await mandates.revoke(revoked.row.id, LEAVER, revoked.now);
+    expect(await reviewStatuses(revoked.row.id)).toEqual(["refused", "refused", "refused"]);
+
+    const replaced = await overdueReview();
+    const successor = { ...(await draftRow(replaced.now, { id: replaced.row.id, chainId: replaced.row.chainId })), grantorSub: REVIEWER };
+    await mandates.insert(successor);
+    expect(await reviewStatuses(replaced.row.id)).toEqual(["open", "open", "open"]);
+    await transaction(async (unit) => {
+      await unit.mandates.markReplaced(replaced.row.id);
+      await unit.mandates.sign(successor.id, signInput(successor, replaced.now));
+    });
+    expect(await reviewStatuses(replaced.row.id)).toEqual(["lapsed", "lapsed", "lapsed"]);
+
+    const expired = await overdueReview();
+    await tick(expired.row.notAfter);
+    expect(await reviewStatuses(expired.row.id)).toEqual(["lapsed", "lapsed", "lapsed"]);
+    const closers = await db.raw("SELECT DISTINCT resolved_by FROM kernel.inbox_item WHERE kind = 'mandate_review' AND split_part(ref_id, ':', 1) = $1", [expired.row.id]);
+    expect(closers.rows).toEqual([{ resolved_by: MANDATE_NAMES.operator }]);
+  });
+
+  it("posts no review for a mandate that ended after the tick listed it", async () => {
+    at += 200 * DAY;
+    const row = await draftRow(new Date(at));
+    await mandates.insert(row);
+    const due = (await mandates.sign(row.id, signInput(row, new Date(at))))!.reviewDueAt!;
+    await mandates.revoke(row.id, GRANTOR, due);
+    expect(await mandates.markReviewPosted(row.id, due)).toBe(false);
+    expect(await mandates.markReviewOverdue(row.id, due)).toBe(false);
   });
 });
 

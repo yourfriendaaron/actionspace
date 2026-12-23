@@ -13,6 +13,7 @@ import { join, matchesGlob } from "node:path";
 import { fileURLToPath } from "node:url";
 import ts from "typescript";
 import { defineConfig } from "vitest/config";
+import { BaseSequencer, type TestSpecification } from "vitest/node";
 
 // Resolves the capability package and its test helpers, and the agent
 // runtime, its stand-ins and the fault-injection runner an app's test
@@ -145,6 +146,7 @@ const LIVE_ELSEWHERE = ["packages/kernel-fixture/test/sign-in-journey.test.ts"];
 const ISOLATED_TESTS = [
   "packages/capability/test/operator.test.ts",
   "packages/conformance/test/repository.test.ts",
+  "packages/design-system/test/app-build.test.ts",
   "packages/design-system/test/billing-overview-page.test.tsx",
   "packages/design-system/test/calendar-chain.test.tsx",
   "packages/design-system/test/dashboard-page.test.tsx",
@@ -183,8 +185,27 @@ for (const file of globSync(["packages/*/test/**/*.test.{ts,tsx}", "apps/*/test/
   }
 }
 
+/** The environment a test file asks for in its docblock, or "node", every project's default. */
+function environmentOf(file: string): string {
+  return /@vitest-environment\s+([\w-]+)/.exec(readFileSync(file, "utf8"))?.[1] ?? "node";
+}
+
+/**
+ * Vitest's own order, with each project's files of one environment together.
+ * A shared worker (`isolate: false`) ends when the next file in the queue
+ * wants another environment, and its module graph is loaded again by the
+ * worker that replaces it. Grouped, each pool slot replaces its worker once.
+ */
+class EnvironmentsTogether extends BaseSequencer {
+  override async sort(files: TestSpecification[]): Promise<TestSpecification[]> {
+    const byProject = Map.groupBy(await super.sort(files), (spec) => spec.project.name);
+    return [...byProject.values()].flatMap((specs) => [...Map.groupBy(specs, (spec) => environmentOf(spec.moduleId)).values()].flat());
+  }
+}
+
 export default defineConfig({
   test: {
+    sequence: { sequencer: EnvironmentsTogether },
     projects: [
       {
         resolve,

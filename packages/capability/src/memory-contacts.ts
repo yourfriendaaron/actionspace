@@ -22,9 +22,11 @@ import type {
   UnmatchedInboundWrite,
 } from "./contacts.js";
 import type { ContactDrainStore } from "./contact-drain.js";
+import { inTurns } from "./in-turns.js";
 import type { VisibilityPredicate } from "./invocation-context.js";
 import { onMemoryHandleCommit } from "./memory-ports.js";
 import type { UnitHandle } from "./ports.js";
+import { storedText } from "./stored-text.js";
 
 interface ContactRow {
   contact_id: string;
@@ -200,7 +202,8 @@ export function createMemoryContacts(options: { readonly newId?: () => string } 
       return [...inbound.values()].some((row) => row.provider === provider && row.delivery_id === delivery_id);
     },
     async matchSender(_tx, { channel, address }) {
-      return [...addresses.entries()].filter(([, held]) => held.get(channel) === address).map(([contact_id]) => contact_id).sort();
+      const same = (held: string | undefined): boolean => held === address || (channel === "email" && held?.toLowerCase() === address.toLowerCase());
+      return [...addresses.entries()].filter(([, held]) => same(held.get(channel))).map(([contact_id]) => contact_id).sort();
     },
     async recordOptOut(tx, { contact_id, channel, purposes, evidence }) {
       const recordedPurposes = consent.filter((row) => row.contact_id === contact_id && row.channel === channel).map((row) => row.purpose);
@@ -211,13 +214,13 @@ export function createMemoryContacts(options: { readonly newId?: () => string } 
     async recordInbound(tx, write) {
       if (await contactsStore.inboundRecorded(tx, write)) throw new Error("memory contacts: inbound_deliveries is unique on (provider, delivery_id).");
       const ref = `ind_${String((inboundIds += 1))}`;
-      const row = structuredClone(write);
+      const row = storedText(write);
       undoable(tx, () => inbound.set(ref, row), () => inbound.delete(ref));
       return ref;
     },
     async recordUnmatched(tx, write) {
       const ref = `unm_${String((inboundIds += 1))}`;
-      const row = structuredClone(write);
+      const row = storedText(write);
       undoable(tx, () => unmatched.set(ref, row), () => unmatched.delete(ref));
       return ref;
     },
@@ -265,7 +268,7 @@ export function createMemoryContacts(options: { readonly newId?: () => string } 
         kind: message.kind.name,
         contact_id: message.contact_id,
         purpose: message.kind.purpose,
-        parameters: structuredClone(parsed.data),
+        parameters: storedText(parsed.data),
         payload_hash: message.payload_hash,
         staging_capability: origin.capability,
         origin_sub: origin.origin_sub,
@@ -287,7 +290,7 @@ export function createMemoryContacts(options: { readonly newId?: () => string } 
         delivery_outcome: null,
         delivery_at: null,
         confirmed_by_sub: null,
-        preview: message.preview ?? null,
+        preview: storedText(message.preview ?? null),
       };
       undoable(tx, () => messages.set(row.id, row), () => messages.delete(row.id));
       return { outcome: "staged", row };
@@ -378,17 +381,7 @@ export function createMemoryContacts(options: { readonly newId?: () => string } 
       const owed = [...messages.values()]
         .filter((row) => (row.status === "pending" || row.status === "indeterminate") && row.next_attempt_at.getTime() <= now.getTime() && row.expires_at.getTime() > now.getTime() && unheld(row, now))
         .sort((a, b) => a.next_attempt_at.getTime() - b.next_attempt_at.getTime() || a.id.localeCompare(b.id));
-      // `ARCH-22k`: in turns by the person each row was staged for, oldest first within each.
-      const turn = new Map<string, number>();
-      const ranked = owed.map((row) => {
-        const rank = turn.get(row.origin_sub) ?? 0;
-        turn.set(row.origin_sub, rank + 1);
-        return { row, rank };
-      });
-      return ranked
-        .sort((a, b) => a.rank - b.rank || a.row.next_attempt_at.getTime() - b.row.next_attempt_at.getTime() || a.row.id.localeCompare(b.row.id))
-        .slice(0, limit)
-        .map(({ row }) => row);
+      return inTurns(owed, (row) => row.origin_sub).slice(0, limit);
     },
     async expire({ now, limit }) {
       const stale = [...messages.values()]

@@ -122,10 +122,17 @@ export function createLabRegistry(deps: LabRegistryDeps): Registry {
     }
     return slots;
   };
+  /** A refused dispatch rolls the invocation back: the row it was sent for is not kept either. */
+  const drop =
+    (rows: Map<string, unknown>, id: string) =>
+    (err: unknown): never => {
+      rows.delete(id);
+      throw err;
+    };
   /** Files the paper's deposit request once, and after commit, through the dispatch check, sends it to the paper's repository (`CONN-19`). */
   const fileDeposit = async (paper: PaperRow, slots: Record<string, string>, filed_by: string, dispatch: (effect: ExternalEffect) => Promise<void>): Promise<DepositRequestRow> => {
     const { row, inserted } = store.insertDeposit({ id: deps.newId("dep"), paper_id: paper.id, repository_id: paper.repository_id, slots, filed_by, filed_at: deps.now() });
-    if (inserted) await dispatch({ provider: N.deposit_provider, target: row.repository_id, idempotency_key: `deposit:${row.paper_id}` });
+    if (inserted) await dispatch({ provider: N.deposit_provider, target: row.repository_id, idempotency_key: `deposit:${row.paper_id}` }).catch(drop(store.deposits, row.id));
     return row;
   };
   /**
@@ -228,7 +235,7 @@ export function createLabRegistry(deps: LabRegistryDeps): Registry {
           ctx,
         });
         // After commit, through the dispatch check, to the kernel's inbox (`CAP-30c`).
-        if (inserted) await ctx.dispatch({ provider: KERNEL_INBOX_PROVIDER, target: act.id, idempotency_key: `inbox:${act.id}` });
+        if (inserted) await ctx.dispatch({ provider: KERNEL_INBOX_PROVIDER, target: act.id, idempotency_key: `inbox:${act.id}` }).catch(drop(store.stagedActs, act.id));
         return allocationOut(store.allocationAt(allocation.id, deps.now()) ?? allocation, act.id);
       }
       const held = store.holdAllocation(input.allocation_id, { holder_sub: ctx.principal.sub, days: input.days, now: deps.now() });
@@ -300,7 +307,7 @@ export function createLabRegistry(deps: LabRegistryDeps): Registry {
           ctx,
         });
         // After commit, through the dispatch check, to the kernel's inbox (`CAP-30c`).
-        if (inserted) await ctx.dispatch({ provider: KERNEL_INBOX_PROVIDER, target: act.id, idempotency_key: `inbox:${act.id}` });
+        if (inserted) await ctx.dispatch({ provider: KERNEL_INBOX_PROVIDER, target: act.id, idempotency_key: `inbox:${act.id}` }).catch(drop(store.stagedActs, act.id));
         return { deposit_request_id: null, staged_act_id: act.id, paper_id: paper.id, repository_id: paper.repository_id };
       }
       const row = await fileDeposit(paper, slots, ctx.principal.sub, ctx.dispatch);

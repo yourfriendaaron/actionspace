@@ -14,14 +14,15 @@ import type { KernelDatabaseRoles } from "../../src/commands/role-split.js";
 import type { KernelDatabase } from "../../src/db-client.js";
 import { createSpendReportStore } from "../../src/db/runtime/budget-spend-report.js";
 import { liveDbConfig } from "../../../runtime-pg/test/live/env.js";
+import { runRoles } from "../../../runtime-pg/test/live/run-roles.js";
 import { runtimeDatabase } from "./runtime-database.js";
 
-const ROLES: KernelDatabaseRoles = {
+const ROLES: KernelDatabaseRoles = runRoles({
   owner: "kernel_spend_live_owner",
   runtime: "kernel_spend_live_runtime",
   operator: "kernel_spend_live_operator",
   readOnly: "kernel_spend_live_readonly",
-};
+}).roles;
 
 const ALICE = "usr_01JA1ACE000000000000000000";
 
@@ -37,7 +38,7 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
-  await db?.close();
+  await db?.close({ dropRoles: Object.values(ROLES) });
 });
 
 // The bug: an app's spend never reached the kernel, so its spend page could

@@ -21,9 +21,10 @@ import {
   ProblemDetailsSchema,
   lifetimeWithinCeiling,
 } from "../src/index.js";
-// By relative path: this pack must not depend on `@yourfriendaaron/capability`,
-// and test code is never published (`files: ["dist"]`).
+// By relative path, so the schemas are held to capability's source and not to a
+// built `dist/`; test code is never published (`files: ["dist"]`).
 import { STATUS_BY_CODE } from "../../capability/src/index.js";
+import type { AuthzFields } from "../../capability/src/index.js";
 import { JWT_LIFETIME_CEILINGS, KERNEL_ALGORITHMS as RUNTIME_KERNEL_ALGORITHMS } from "../../capability/src/jwt.js";
 
 const REPO = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
@@ -123,6 +124,28 @@ describe("contracts/authz.md", () => {
     const [example] = jsonExamples("authz.md");
     expect(AuthzContextSchema.safeParse({ ...(example as object), claims: "unknown" }).success)
       .toBe(false);
+  });
+
+  /** Every field of the runtime's context, optional ones included: a field added to the type fails the typecheck here until it is set. */
+  type Whole<T> = T extends readonly unknown[] ? T : T extends object ? { [K in keyof T]-?: Whole<NonNullable<T[K]>> } : T;
+  const WHOLE: Whole<AuthzFields> = {
+    principal: { sub: "usr_1", type: "user", email: "alice@acme.example" },
+    acting_for: { sub: "usr_1", type: "user", email: "alice@acme.example" },
+    roles: ["crm.user"],
+    scopes: ["crm:read"],
+    claims: "fresh",
+    envelope_id: "env_01HZZZZZZZZZZZZZZZZZZZZZZZ",
+    token: { jti: "tok_1", iss: "https://os.acme.example", aud: "https://crm.acme.example", exp: 1_746_632_400, iat: 1_746_632_100 },
+  };
+
+  it("accepts a context carrying every field the runtime's AuthzContext has, and returns it whole", () => {
+    expect(AuthzContextSchema.parse(WHOLE)).toEqual(WHOLE);
+  });
+
+  it("refuses a field the runtime's context does not have, at every level", () => {
+    for (const more of [{ tenant: "x" }, { token: { ...WHOLE.token, raw: "x" } }, { principal: { ...WHOLE.principal, name: "x" } }, { acting_for: { ...WHOLE.acting_for, name: "x" } }]) {
+      expect(AuthzContextSchema.safeParse({ ...WHOLE, ...more }).success, JSON.stringify(more)).toBe(false);
+    }
   });
 });
 
@@ -290,6 +313,14 @@ describe("contracts/jwt-claims.md", () => {
     expect(lifetimeWithinCeiling(service, JWT_LIFETIME_CEILINGS)).toBe(false);
   });
 
+  it("refuses a token that expires before it was issued (JWT-05)", () => {
+    const iat = 1_700_000_000;
+    for (const principal_type of ["user", "service", "agent"] as const) {
+      expect(lifetimeWithinCeiling({ iat, exp: iat - 1, principal_type }), principal_type).toBe(false);
+      expect(lifetimeWithinCeiling({ iat, exp: iat - 1, principal_type }, JWT_LIFETIME_CEILINGS), principal_type).toBe(false);
+    }
+  });
+
   it("the delegated example names the effective principal in act (JWT-04)", () => {
     const [, delegated] = jsonExamples("jwt-claims.md");
     const claims = KernelJwtClaimsSchema.parse(delegated);
@@ -336,6 +367,16 @@ describe("contracts/jwt-claims.md", () => {
     const [user] = jsonExamples("jwt-claims.md");
     const wrong = { ...(user as object), principal_type: "service" };
     expect(KernelJwtClaimsSchema.safeParse(wrong).success).toBe(false);
+  });
+
+  it("refuses an envelope_id on a user token, and leaves an agent token without one to the verifier (JWT-04a)", () => {
+    const [user] = jsonExamples("jwt-claims.md") as [Record<string, unknown>];
+    const envelope_id = "env_01HQX9K3M2N4P5R6S7T8V9W0X4";
+    const agent = { ...user, email: undefined, principal_type: "agent" };
+    expect(KernelJwtClaimsSchema.safeParse({ ...user, envelope_id }).error?.issues.map((issue) => issue.path)).toEqual([["envelope_id"]]);
+    expect(KernelJwtClaimsSchema.safeParse({ ...agent, envelope_id }).success).toBe(true);
+    // The kernel's client-credentials grant mints this one.
+    expect(KernelJwtClaimsSchema.safeParse(agent).success).toBe(true);
   });
 });
 

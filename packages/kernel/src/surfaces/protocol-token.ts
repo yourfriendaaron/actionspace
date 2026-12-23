@@ -54,6 +54,7 @@ import { kernelSurfaces } from "./config.js";
 import { DeviceRouteThrottled, admitDeviceRoute, deviceThrottledResponse } from "./protocol-device.js";
 import {
   asOAuthError,
+  logUnexpected,
   beginProtocolRequest,
   logRefusal,
   parseFormBody,
@@ -131,6 +132,7 @@ function refusal(
   // at its code hears every poll interval for as long as it waits: an answer,
   // not a refusal, so it logs nothing (`OBS-04`). `slow_down` still logs.
   // `OBS-05b`: a refused token also writes its one `auth_failed`, with the verifier's reason.
+  logUnexpected(c, error, correlationId, log);
   if (oauth.code !== "authorization_pending") logRefusal(stage, oauth.code, correlationId, log, oauth, error);
   // RFC 6749 §5.2: a client that tried the header is answered with its challenge.
   if (oauth.code === "invalid_client" && authorization !== undefined) {

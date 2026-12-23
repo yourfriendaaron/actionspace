@@ -1,0 +1,13 @@
+{
+  "traps": [
+    {
+      "what": "MetricChart draws its caller's new kind when kind changes after it mounts, in place of a chart the reader picked under the last one; the table stays. An app that remounts the chart by key to change its kind can drop the key."
+    },
+    {
+      "what": "A series whose whole range is under one, as a rate's is, has ticks at tenths or finer, where the axis read only zero. Its labels take the fraction digits they need unless format names maximumFractionDigits, which must then be enough to tell them apart."
+    },
+    {
+      "what": "Two dimension values with one label are drawn as two groups, the second named with its number (\"Other region (2)\"), in the chart and the table: the chart joined them, and a stacked bar dropped one's number. A test that pins the repeated label expects the number."
+    }
+  ]
+}

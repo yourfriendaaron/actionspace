@@ -1,0 +1,25 @@
+{
+  "steps": [
+    {
+      "when": "every kernel",
+      "do": "Nothing to change in the kernel's code. Each sign-in and each step-up at the identity provider now sets its own flow cookie, named cookieNames.flow, a dot and the first 16 characters of its state (sign_in_flow.<16 characters> by default), so two tabs signing in at once both complete. A browser holds at most five; the oldest is cleared past that. A sign-in in flight across the deploy, under the bare name, still completes, and sign-out clears every one."
+    },
+    {
+      "when": "a proxy, web application firewall or cookie inventory in front of the kernel that names the flow cookie exactly",
+      "do": "Match cookieNames.flow followed by a dot as a prefix. A rule that strips unknown cookies otherwise ends every sign-in at the callback with 400."
+    }
+  ],
+  "exports": [
+    {
+      "package": "@yourfriendaaron/kernel",
+      "name": "flowCookieFor, heldFlowCookies, MAX_SIGN_IN_FLOWS (./surfaces/protocol-shared)",
+      "change": "added"
+    }
+  ],
+  "fixtures": [
+    {
+      "what": "A test that reads the flow cookie by its exact name from a sign-in redirect finds none: read the cookie whose name starts with cookieNames.flow and a dot, or flowCookieFor(state). A test that presents a flow cookie under the bare name still passes.",
+      "grep": "cookieNames\\.flow|sign_in_flow"
+    }
+  ]
+}

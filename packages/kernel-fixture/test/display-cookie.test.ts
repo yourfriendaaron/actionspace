@@ -56,6 +56,13 @@ describe("the fixture's sealed display cookie", () => {
     expect(await response.json()).toEqual({ held: null });
   });
 
+  it.each([12, 8, 4])("refuses a tag cut to %i bytes", (length) => {
+    const sealer = createSealer(KEY);
+    const pieces = sealer.seal(SESSION).split(".");
+    pieces[2] = Buffer.from(pieces[2] ?? "", "base64url").subarray(0, length).toString("base64url");
+    expect(sealer.open(pieces.join("."))).toBeUndefined();
+  });
+
   it("refuses a sealed value of another version", () => {
     const sealer = createSealer(KEY);
     const [version, ...rest] = sealer.seal(SESSION).split(".");

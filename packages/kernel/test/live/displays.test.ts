@@ -13,7 +13,7 @@ import { Hono } from "hono";
 import { jwtVerify } from "jose";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createIsolatedDatabase, createRoleOnce } from "@yourfriendaaron/runtime-pg/test-support";
-import { createPgRateLimiter, readMigrations } from "@yourfriendaaron/runtime-pg";
+import { createPgRateLimiter, inTransaction, readMigrations } from "@yourfriendaaron/runtime-pg";
 import type { IsolatedDatabase } from "@yourfriendaaron/runtime-pg/test-support";
 import type { RuntimePgConnection } from "@yourfriendaaron/runtime-pg";
 import { Registry, createInvoker } from "@yourfriendaaron/capability";
@@ -26,7 +26,7 @@ import { declareKernelCapabilities } from "../../src/capabilities/declare.js";
 import type { SqlClient } from "../../src/db-client.js";
 import { createAuthorizationCodeStore, createClientStore, createConsentStore, createRefreshTokenStore, createServicePrincipalStore } from "../../src/db/identity/protocol.js";
 import { createDisplayStore } from "../../src/db/identity/displays.js";
-import { enrollDisplay } from "../../src/domain/displays.js";
+import { enrollDisplay, resumeDisplay, revokeDisplay, suspendDisplay } from "../../src/domain/displays.js";
 import { userCodeDigest } from "../../src/protocol/device.js";
 import { createGrantStore } from "../../src/db/identity/grants.js";
 import { createTokenRetention } from "../../src/db/identity/token-retention.js";
@@ -42,13 +42,15 @@ import type { ProtocolSurfaceDeps } from "../../src/surfaces/protocol-surface.js
 import { APP_AUDIENCE, ISSUER, configureFixtureIdentity } from "../identity-fixture.js";
 import { fixtureSigningKey } from "../client-metadata-fixture.js";
 import { liveDbConfig } from "../../../runtime-pg/test/live/env.js";
+import { runRoles } from "../../../runtime-pg/test/live/run-roles.js";
+import { runtimeDatabase } from "./runtime-database.js";
 
-const ROLES: KernelDatabaseRoles = {
+const ROLES: KernelDatabaseRoles = runRoles({
   owner: "kernel_display_live_owner",
   runtime: "kernel_display_live_runtime",
   operator: "kernel_display_live_operator",
   readOnly: "kernel_display_live_readonly",
-};
+}).roles;
 
 const PERSON = "usr_01DISPLAYLIVEADMIN";
 const CLIENT_ID = "app_01DISPLAYLIVENOTES";
@@ -125,7 +127,7 @@ async function form(path: string, fields: Record<string, string>): Promise<Respo
 }
 
 beforeAll(async () => {
-  db = await createIsolatedDatabase(liveDbConfig, { prefix: "kernel_display", maxConnections: 3 });
+  db = await createIsolatedDatabase(liveDbConfig, { prefix: "kernel_display", maxConnections: 5 });
   for (const role of Object.values(ROLES)) {
     await createRoleOnce(db, `CREATE ROLE ${role} NOLOGIN`);
   }
@@ -225,7 +227,7 @@ afterAll(async () => {
   resetKernelIdentity();
   await runtime?.query("RESET ROLE").catch(() => undefined);
   await runtime?.release();
-  await db?.close();
+  await db?.close({ dropRoles: Object.values(ROLES) });
 });
 
 describe("the display migration", () => {
@@ -382,6 +384,127 @@ describe("a display session over the real stores", () => {
       expect(memory.memory.rows.some((row) => row.action === action && row.result === "success")).toBe(true);
     }
   }, 60_000);
+});
+
+describe("a stopped or replaced display's codes and families over the real stores (IDN-11, JWT-17)", () => {
+  const DEVICE_GRANT = "urn:ietf:params:oauth:grant-type:device_code";
+  const authorize = async () => {
+    const response = await form("/device_authorization", { client_id: CLIENT_ID });
+    expect(response.status).toBe(200);
+    return (await response.json()) as { device_code: string; user_code: string };
+  };
+  const enroll = (userCode: string, displayId?: string, store = displayStore) =>
+    enrollDisplay(store, { userCodeHash: userCodeDigest(userCode)!, name: "Atrium", ...(displayId === undefined ? {} : { displayId }), createdBy: PERSON, now });
+  const redeem = (code: string) => form("/token", { grant_type: DEVICE_GRANT, client_id: CLIENT_ID, client_secret: SECRET, device_code: code });
+  const liveCodes = async (displayId: string) =>
+    Number((await handle.query(`SELECT count(*)::int AS n FROM kernel.display_code WHERE bound_display_id = $1 AND consumed_at IS NULL`, [displayId])).rows[0]?.["n"]);
+
+  it("burns the codes bound to a display when it is rebound, suspended or revoked", async () => {
+    now = new Date(now.getTime() + 120_000);
+    const first = await authorize();
+    const display = await enroll(first.user_code);
+    const second = await authorize();
+    await enroll(second.user_code, display.id);
+    expect((await redeem(first.device_code)).status).toBe(400);
+    expect(await liveCodes(display.id)).toBe(1);
+    await suspendDisplay(displayStore, { displayId: display.id, now });
+    expect(await liveCodes(display.id)).toBe(0);
+    await resumeDisplay(displayStore, { displayId: display.id });
+    const third = await authorize();
+    await enroll(third.user_code, display.id);
+    await revokeDisplay(displayStore, { displayId: display.id, now });
+    expect(await liveCodes(display.id)).toBe(0);
+  });
+
+  const liveFamilies = async (displayId: string) =>
+    Number((await handle.query(`SELECT count(DISTINCT family_id)::int AS n FROM kernel.display_refresh_token WHERE display_id = $1 AND revoked_at IS NULL`, [displayId])).rows[0]?.["n"]);
+
+  /** Redeems `code` with `act` committed between the redemption's two writes, its burn of the code and its insert of the family. */
+  const redeemAround = async (code: string, act: () => Promise<unknown>): Promise<Response> => {
+    const insert = displayStore.insertRefresh.bind(displayStore);
+    const consume = displayStore.consumeCode.bind(displayStore);
+    let writes = 0;
+    const second = async () => {
+      writes += 1;
+      if (writes === 2) await act();
+    };
+    displayStore.insertRefresh = async (token) => {
+      await second();
+      return insert(token);
+    };
+    displayStore.consumeCode = async (id, at) => {
+      await second();
+      return consume(id, at);
+    };
+    try {
+      const answer = await redeem(code);
+      expect(writes).toBe(2);
+      return answer;
+    } finally {
+      displayStore.insertRefresh = insert;
+      displayStore.consumeCode = consume;
+    }
+  };
+
+  it("leaves a replaced or stopped screen no session when the change commits between a redemption's two writes", async () => {
+    now = new Date(now.getTime() + 120_000);
+    const first = await authorize();
+    const display = await enroll(first.user_code);
+    const fresh = await authorize();
+    const replaced = await redeemAround(first.device_code, () => enroll(fresh.user_code, display.id));
+    expect(await liveFamilies(display.id)).toBe(0);
+    expect(await replaced.json()).toMatchObject({ error: "invalid_grant" });
+    const suspended = await redeemAround(fresh.device_code, () => suspendDisplay(displayStore, { displayId: display.id, now }));
+    expect(await liveFamilies(display.id)).toBe(0);
+    expect(await suspended.json()).toMatchObject({ error: "invalid_grant" });
+    // The screen enrolled last signs in.
+    await resumeDisplay(displayStore, { displayId: display.id });
+    const last = await authorize();
+    await enroll(last.user_code, display.id);
+    expect((await redeem(last.device_code)).status).toBe(200);
+  });
+
+  it("ends, on resume, a family still live from before the suspend", async () => {
+    now = new Date(now.getTime() + 120_000);
+    const pair = await authorize();
+    const display = await enroll(pair.user_code);
+    await suspendDisplay(displayStore, { displayId: display.id, now });
+    await displayStore.insertRefresh({
+      id: "tok_01DISPLAYLIVELATE",
+      familyId: "fam_01DISPLAYLIVELATE",
+      rotation: 1,
+      tokenHash: "f".repeat(64),
+      displayId: display.id,
+      clientId: CLIENT_ID,
+      issuedAt: now,
+      expiresAt: new Date(now.getTime() + DAY_MS),
+    });
+    expect(await liveFamilies(display.id)).toBe(1);
+    expect((await resumeDisplay(displayStore, { displayId: display.id })).outcome).toBe("resumed");
+    expect(await liveFamilies(display.id)).toBe(0);
+  });
+
+  it("leaves one code standing when two administrators rebind one display at once", async () => {
+    now = new Date(now.getTime() + 120_000);
+    const first = await authorize();
+    const display = await enroll(first.user_code);
+    const pool = runtimeDatabase(db, ROLES.runtime);
+    const [left, right] = [await authorize(), await authorize()];
+    let second: Promise<unknown> | undefined;
+    let settled = false;
+    await inTransaction(pool, async (tx) => {
+      await enroll(left.user_code, display.id, createDisplayStore(tx));
+      second = inTransaction(pool, (other) => enroll(right.user_code, display.id, createDisplayStore(other))).finally(() => {
+        settled = true;
+      });
+      // Held until the second rebind waits on this one, or finished without waiting.
+      await expect
+        .poll(async () => settled || (await handle.query(`SELECT 1 FROM pg_locks l JOIN pg_stat_activity a ON a.pid = l.pid WHERE NOT l.granted AND l.locktype IN ('transactionid', 'tuple') AND a.datname = current_database()`)).rows.length > 0)
+        .toBe(true);
+    });
+    await second;
+    expect(await liveCodes(display.id)).toBe(1);
+  });
 });
 
 describe("the device-code grant's real window", () => {
@@ -714,4 +837,191 @@ describe("display retention over the real tables", () => {
     expect(await count("display_refresh_token", "family_id = 'dfam_ret_ended'", [])).toBe(0);
     expect(await count("display_refresh_family_revocation", "family_id LIKE 'dfam_ret_%'", [])).toBe(1);
   }, 30_000);
+});
+
+describe("the state each display write requires, in its own statement", () => {
+  const T0 = new Date("2026-11-02T09:00:00.000Z");
+  const T1 = new Date("2026-11-02T10:00:00.000Z");
+  let made = 0;
+
+  const newDisplay = async (): Promise<string> => {
+    made += 1;
+    const id = `dsp_state_${String(made)}`;
+    await displayStore.insertDisplay({ id, name: "Atrium", appId: CLIENT_ID, createdBy: PERSON, createdAt: T0 });
+    return id;
+  };
+  /** One code's row in the state named, its digest the code's own. */
+  const newCode = async (state: { bound?: string; consumedAt?: Date; expiresAt?: Date } = {}): Promise<{ id: string; userHash: string }> => {
+    made += 1;
+    const id = `dc_state_${String(made)}`;
+    const userHash = made.toString(16).padStart(64, "0");
+    await handle.query(
+      `INSERT INTO kernel.display_code (id, device_code_hash, user_code_hash, client_id, app_id, issued_at, expires_at, bound_display_id, consumed_at)
+       VALUES ($1, $2, $3, $4, $4, $5::timestamptz, $6::timestamptz, $7, $8::timestamptz)`,
+      [
+        id,
+        `device_${id}`,
+        userHash,
+        CLIENT_ID,
+        T0.toISOString(),
+        (state.expiresAt ?? new Date("2999-01-01T00:00:00.000Z")).toISOString(),
+        state.bound ?? null,
+        state.consumedAt?.toISOString() ?? null,
+      ],
+    );
+    return { id, userHash };
+  };
+  const token = (displayId: string, familyId: string, rotation = 1) => {
+    made += 1;
+    const id = `rt_state_${String(made)}`;
+    return { id, familyId, rotation, tokenHash: `hash_${id}`, displayId, clientId: CLIENT_ID, issuedAt: T0, expiresAt: new Date(T0.getTime() + 30 * DAY_MS) };
+  };
+  const newToken = async (displayId: string, familyId: string, rotation = 1): Promise<string> => {
+    const row = token(displayId, familyId, rotation);
+    expect(await displayStore.insertRefresh(row)).toBe(true);
+    return row.id;
+  };
+  const revokeRow = (id: string) =>
+    handle.query(`UPDATE kernel.display_refresh_token SET revoked_at = $2::timestamptz, revoked_reason = 'replay' WHERE id = $1`, [id, T0.toISOString()]);
+  const recordRevocation = (family: string) =>
+    handle.query(`INSERT INTO kernel.display_refresh_family_revocation (family_id, reason, revoked_at) VALUES ($1, 'replay', $2::timestamptz)`, [family, T0.toISOString()]);
+  const tokenRow = async (id: string) => (await handle.query("SELECT * FROM kernel.display_refresh_token WHERE id = $1", [id])).rows[0]!;
+  const consumedAt = async (id: string) => (await handle.query("SELECT consumed_at FROM kernel.display_code WHERE id = $1", [id])).rows[0]!["consumed_at"];
+  const reasonOf = async (family: string) =>
+    (await handle.query("SELECT reason, revoked_at FROM kernel.display_refresh_family_revocation WHERE family_id = $1", [family])).rows[0];
+
+  it("suspends once, keeping the first instant, and resumes only what is suspended", async () => {
+    const id = await newDisplay();
+    expect(await displayStore.resumeDisplay(id)).toBe(false);
+    expect(await displayStore.suspendDisplay(id, T0)).toBe(true);
+    expect(await displayStore.suspendDisplay(id, T1)).toBe(false);
+    expect((await displayStore.findDisplay(id))?.suspendedAt).toEqual(T0);
+    expect(await displayStore.resumeDisplay(id)).toBe(true);
+    expect((await displayStore.findDisplay(id))?.suspendedAt).toBeUndefined();
+  });
+
+  it("revokes once, keeping the first instant, and a revoked display is never renamed, suspended or resumed", async () => {
+    const id = await newDisplay();
+    const suspended = await newDisplay();
+    await displayStore.suspendDisplay(suspended, T0);
+    for (const each of [id, suspended]) {
+      expect(await displayStore.revokeDisplay(each, T0)).toBe(true);
+      expect(await displayStore.revokeDisplay(each, T1)).toBe(false);
+      expect((await displayStore.findDisplay(each))?.revokedAt).toEqual(T0);
+      expect(await displayStore.renameDisplay(each, "Lobby")).toBe(false);
+      expect((await displayStore.findDisplay(each))?.name).toBe("Atrium");
+    }
+    expect(await displayStore.suspendDisplay(id, T1)).toBe(false);
+    expect(await displayStore.resumeDisplay(suspended)).toBe(false);
+    expect((await displayStore.findDisplay(suspended))?.suspendedAt).toEqual(T0);
+  });
+
+  it("finds a role by its app as well as its name, and lists only the display's own", async () => {
+    await db.raw(`INSERT INTO kernel.app (id, name, audience) VALUES ('app_state_ledger', 'ledger', 'https://ledger.fixture.test')`);
+    await db.raw(`INSERT INTO kernel.role (id, app_id, name, default_scopes) VALUES ('rol_state_ledger', 'app_state_ledger', 'notes.viewer', '{ledger:read}')`);
+    expect(await displayStore.findRole("notes", "notes.viewer")).toMatchObject({ id: ROLE_ID, appId: CLIENT_ID });
+    expect(await displayStore.findRole("ledger", "notes.viewer")).toMatchObject({ id: "rol_state_ledger", appId: "app_state_ledger" });
+    expect(await displayStore.findRole("notes", "notes.absent")).toBeUndefined();
+    const [mine, other] = [await newDisplay(), await newDisplay()];
+    await displayStore.insertRoleGrant({ displayId: mine, appId: CLIENT_ID, roleId: ROLE_ID, grantedBy: PERSON, grantedAt: T0 });
+    await displayStore.insertRoleGrant({ displayId: other, appId: "app_state_ledger", roleId: "rol_state_ledger", grantedBy: PERSON, grantedAt: T0 });
+    expect((await displayStore.listRoles(mine)).map((role) => role.roleId)).toEqual([ROLE_ID]);
+  });
+
+  it("binds a code only while it is unbound, unspent and unexpired, and finds only such a code", async () => {
+    const [display, other] = [await newDisplay(), await newDisplay()];
+    const fresh = await newCode();
+    expect((await displayStore.findPendingCodeByUserHash(fresh.userHash))?.id).toBe(fresh.id);
+    expect(await displayStore.bindCode(fresh.id, display, now)).toBe(true);
+    expect(await displayStore.bindCode(fresh.id, other, now)).toBe(false);
+    const refused = { bound: fresh, consumed: await newCode({ consumedAt: T0 }), expired: await newCode({ expiresAt: T1 }) };
+    for (const [state, code] of Object.entries(refused)) {
+      expect(await displayStore.findPendingCodeByUserHash(code.userHash), state).toBeUndefined();
+      expect(await displayStore.bindCode(code.id, other, T1), state).toBe(false);
+    }
+  });
+
+  it("consumes a bound code once and an unbound one never", async () => {
+    const bound = await newCode({ bound: await newDisplay() });
+    const unbound = await newCode();
+    expect(await displayStore.consumeCode(unbound.id, T0)).toBe(false);
+    expect(await displayStore.consumeCode(bound.id, T0)).toBe(true);
+    expect(await displayStore.consumeCode(bound.id, T1)).toBe(false);
+    expect(await consumedAt(bound.id)).toEqual(T0);
+  });
+
+  it("adds no token to a family with a revoked member or a recorded revocation", async () => {
+    const display = await newDisplay();
+    await revokeRow(await newToken(display, "dfam_state_member"));
+    expect(await displayStore.insertRefresh(token(display, "dfam_state_member", 2))).toBe(false);
+    await recordRevocation("dfam_state_recorded");
+    expect(await displayStore.insertRefresh(token(display, "dfam_state_recorded"))).toBe(false);
+  });
+
+  it("retires a live token once, keeping its first redemption, and never a revoked one", async () => {
+    const display = await newDisplay();
+    const live = await newToken(display, "dfam_state_retire");
+    expect(await displayStore.retireRefresh(live, T0)).toBe(true);
+    expect(await displayStore.retireRefresh(live, T1)).toBe(false);
+    await displayStore.unretireRefresh(live);
+    expect(await displayStore.retireRefresh(live, T1)).toBe(true);
+    expect(await tokenRow(live)).toMatchObject({ retired_at: T1, last_redeemed_at: T0 });
+    const revoked = await newToken(display, "dfam_state_retire_revoked");
+    await revokeRow(revoked);
+    expect(await displayStore.retireRefresh(revoked, T1)).toBe(false);
+  });
+
+  it("puts a retired token back only while neither it nor its family is revoked", async () => {
+    const display = await newDisplay();
+    const cases = { live: "dfam_state_back", revoked: "dfam_state_back_row", recorded: "dfam_state_back_family" };
+    const ids: Record<string, string> = {};
+    for (const [state, family] of Object.entries(cases)) {
+      ids[state] = await newToken(display, family);
+      await displayStore.retireRefresh(ids[state], T0);
+    }
+    await revokeRow(ids["revoked"]!);
+    await recordRevocation(cases.recorded);
+    for (const id of Object.values(ids)) await displayStore.unretireRefresh(id);
+    expect((await tokenRow(ids["live"]!))["retired_at"]).toBeNull();
+    expect((await tokenRow(ids["revoked"]!))["retired_at"]).toEqual(T0);
+    expect((await tokenRow(ids["recorded"]!))["retired_at"]).toEqual(T0);
+  });
+
+  it("revokes one family whole, the first reason and instant standing", async () => {
+    const display = await newDisplay();
+    const members = [await newToken(display, "dfam_state_family"), await newToken(display, "dfam_state_family", 2)];
+    const other = await newToken(display, "dfam_state_family_other");
+    expect(await displayStore.revokeFamily("dfam_state_family", "replay", T0)).toBe(true);
+    expect(await displayStore.revokeFamily("dfam_state_family", "suspended", T1)).toBe(false);
+    expect(await reasonOf("dfam_state_family")).toEqual({ reason: "replay", revoked_at: T0 });
+    for (const id of members) expect(await tokenRow(id)).toMatchObject({ revoked_at: T0, revoked_reason: "replay" });
+    expect((await tokenRow(other))["revoked_at"]).toBeNull();
+  });
+
+  it("ends every live family and code of one display alone, leaving what already ended as it ended", async () => {
+    const [display, other] = [await newDisplay(), await newDisplay()];
+    const live = await newToken(display, "dfam_state_all_live");
+    const ended = await newToken(display, "dfam_state_all_ended");
+    await displayStore.revokeFamily("dfam_state_all_ended", "replay", T0);
+    const unrecorded = await newToken(display, "dfam_state_all_unrecorded");
+    await revokeRow(unrecorded);
+    const theirs = await newToken(other, "dfam_state_all_theirs");
+    const codes = {
+      live: await newCode({ bound: display }),
+      spent: await newCode({ bound: display, consumedAt: T0 }),
+      theirs: await newCode({ bound: other }),
+      unbound: await newCode(),
+    };
+    expect(await displayStore.revokeDisplayFamilies(display, "suspended", T1)).toBe(1);
+    expect(await reasonOf("dfam_state_all_live")).toEqual({ reason: "suspended", revoked_at: T1 });
+    expect(await tokenRow(live)).toMatchObject({ revoked_at: T1, revoked_reason: "suspended" });
+    expect(await reasonOf("dfam_state_all_ended")).toEqual({ reason: "replay", revoked_at: T0 });
+    for (const id of [ended, unrecorded]) expect(await tokenRow(id)).toMatchObject({ revoked_at: T0, revoked_reason: "replay" });
+    expect(await reasonOf("dfam_state_all_theirs")).toBeUndefined();
+    expect((await tokenRow(theirs))["revoked_at"]).toBeNull();
+    expect(await consumedAt(codes.live.id)).toEqual(T1);
+    expect(await consumedAt(codes.spent.id)).toEqual(T0);
+    expect(await consumedAt(codes.theirs.id)).toBeNull();
+    expect(await consumedAt(codes.unbound.id)).toBeNull();
+  });
 });

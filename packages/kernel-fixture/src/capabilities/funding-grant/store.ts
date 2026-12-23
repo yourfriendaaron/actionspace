@@ -141,6 +141,12 @@ export interface FundingGrantStore {
   readonly changes: PurchaseRequestChange[];
   /** The deliveries the grant manager recorded, by id (`purchase_deliveries`). */
   readonly deliveries: Map<string, DeliveryRow>;
+  /**
+   * The `funding_grant_id` each payee was created on, by payee id
+   * (`migrations/0005_payee_grant.sql`): the money store's payee names none.
+   * A payee without one is governed by the grants whose deliveries pay it.
+   */
+  readonly payeeGrants: Map<string, string>;
   /** Every delivery write, in order. */
   readonly deliveryChanges: DeliveryChange[];
   /** The money acts agents staged, by id. */
@@ -176,6 +182,7 @@ export function createFundingGrantStore(): FundingGrantStore {
   const relations: RelationRow[] = [];
   const changes: PurchaseRequestChange[] = [];
   const deliveries = new Map<string, DeliveryRow>();
+  const payeeGrants = new Map<string, string>();
   const deliveryChanges: DeliveryChange[] = [];
   const moneyActs = new Map<string, MoneyActRow>();
   const settle = <T extends { status: HoldStatus }>(row: T, change: { status: Exclude<HoldStatus, "staged">; at: Date; by?: string }): T => ({
@@ -192,6 +199,7 @@ export function createFundingGrantStore(): FundingGrantStore {
     relations,
     changes,
     deliveries,
+    payeeGrants,
     deliveryChanges,
     moneyActs,
     insertPurchaseRequest(input) {
@@ -211,6 +219,10 @@ export function createFundingGrantStore(): FundingGrantStore {
       return row;
     },
     stageMoneyAct(row) {
+      // A staged act past its deadline lapsed: it no longer holds its operation.
+      for (const [id, act] of moneyActs) {
+        if (act.status === "staged" && act.deadline.getTime() <= row.staged_at.getTime()) moneyActs.set(id, settle(act, { status: "lapsed", at: row.staged_at }));
+      }
       const same = [...moneyActs.values()].filter((act) => act.operation_id === row.operation_id);
       const open = same.find((act) => act.status === "staged");
       if (open !== undefined) return open.payload_hash === row.payload_hash ? open : undefined;

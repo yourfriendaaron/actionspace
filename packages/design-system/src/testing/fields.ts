@@ -28,15 +28,26 @@ interface FieldLabel {
   readonly textContent: string | null;
 }
 
+/** The text of the elements the field's `aria-labelledby` names, in its order; `undefined` when it names none that render. */
+function labelledBy(field: TextField): string | undefined {
+  const ids = field.getAttribute("aria-labelledby")?.split(/\s+/) ?? [];
+  if (ids.length === 0) return undefined;
+  const root = (field as unknown as { getRootNode(): FieldContainer }).getRootNode();
+  const named = [...root.querySelectorAll("[id]")] as { readonly id: string; readonly textContent: string | null }[];
+  const texts = ids.flatMap((id) => named.find((one) => one.id === id)?.textContent?.trim() ?? []);
+  return texts.length === 0 ? undefined : texts.join(" ");
+}
+
 /**
- * The input or textarea in `container` a person finds by `label`: its
- * `aria-label`, its `<label for>` or the label around it. Throws when none
- * renders, naming the label.
+ * The input or textarea in `container` a person finds by `label`: the text
+ * its `aria-labelledby` names, its `aria-label`, its `<label for>` or the label
+ * around it, the first of them it has. Throws when none renders, naming the label.
  */
 export function fieldLabelled(container: FieldContainer, label: string): TextField {
   const labels = [...container.querySelectorAll("label")] as FieldLabel[];
   for (const field of container.querySelectorAll("input, textarea") as Iterable<TextField>) {
     const named =
+      labelledBy(field) ??
       field.getAttribute("aria-label") ??
       labels.find((one) => field.id !== "" && one.htmlFor === field.id)?.textContent ??
       field.closest("label")?.textContent;
@@ -54,10 +65,29 @@ function valueSetter(field: TextField): ((value: string) => void) | undefined {
   return undefined;
 }
 
+/** Whether the browser gives the field a person's keystrokes: not disabled, by itself or its fieldset, nor read-only. */
+function takesKeystrokes(field: TextField): boolean {
+  if (field.getAttribute("disabled") !== null || field.getAttribute("readonly") !== null) return false;
+  // A disabled fieldset disables all it holds but what is in its first legend (HTML, "fieldset").
+  interface Holder {
+    readonly localName: string;
+    readonly parentElement: Holder | null;
+    readonly children: Iterable<Holder>;
+    getAttribute(name: string): string | null;
+  }
+  let inside = field as unknown as Holder;
+  for (let holder = inside.parentElement; holder !== null; inside = holder, holder = holder.parentElement) {
+    if (holder.localName !== "fieldset" || holder.getAttribute("disabled") === null) continue;
+    if ([...holder.children].find((child) => child.localName === "legend") !== inside) return false;
+  }
+  return true;
+}
+
 /**
  * Types `text` into `field`, one keystroke per character, as a browser
  * delivers each: the platform's value setter, then a bubbling `input`,
- * inside React's `act`. The test sets `IS_REACT_ACT_ENVIRONMENT`.
+ * inside React's `act`. Throws at a keystroke the field cannot take, disabled or
+ * read-only, since no person could type it. The test sets `IS_REACT_ACT_ENVIRONMENT`.
  */
 export async function typeInto(field: TextField, text: string): Promise<void> {
   const { act } = await import("react");
@@ -66,6 +96,7 @@ export async function typeInto(field: TextField, text: string): Promise<void> {
   };
   const setter = valueSetter(field);
   for (const character of text) {
+    if (!takesKeystrokes(field)) throw new Error("the field is disabled or read-only, so it takes no keystroke");
     act(() => {
       setter?.call(field, field.value + character);
       field.dispatchEvent(new view.Event("input", { bubbles: true }) as never);

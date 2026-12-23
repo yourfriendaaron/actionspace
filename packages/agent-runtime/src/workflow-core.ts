@@ -18,10 +18,10 @@
  * goes behind `patched()` and passes the replay check over the committed
  * histories (`test/histories/`) before it lands (`ARCH-21c`).
  */
-import { ParentClosePolicy, condition, defineSignal, patched, proxyActivities, setHandler, startChild } from "@temporalio/workflow";
+import { CancellationScope, ParentClosePolicy, condition, defineSignal, isCancellation, patched, proxyActivities, setHandler, startChild } from "@temporalio/workflow";
 import type { HandoffRecord } from "@yourfriendaaron/capability";
 import type { AgentTaskActivities } from "./activities.js";
-import { boundReply, whatRemains, whatWasDone, whyStopped } from "./bound-reply.js";
+import { boundReply, whatRemains, whatWasDone, whyStopped, withUnreadTriggers } from "./bound-reply.js";
 import { ListSets } from "./list-sets.js";
 import { toolNameOf } from "./harness.js";
 import { AGENT_RUNTIME_NAMES } from "./names.js";
@@ -80,6 +80,23 @@ export const CLOSING_ROUND_PATCH = "as-btur.5-closing-round";
  * task recorded before it keeps slice-1 entries for its whole life.
  */
 export const TRANSCRIPT_STORE_PATCH = "transcript-store-v1";
+
+/**
+ * `patched()` id of the bounded model round: a round's retries end at the
+ * task's deadline, and a stop or take-over does not wait for them. It is read
+ * once, after the task's start.
+ */
+export const BOUNDED_ROUND_PATCH = "bounded-model-round-v1";
+
+/** `patched()` id of the late trigger: a task whose last word came after a trigger it had not read reads it, or hands it to a person. */
+export const LATE_TRIGGER_PATCH = "late-trigger-v1";
+
+/** One run of an activity, and its retries, which only a caller's own bound ends. */
+const ACTIVITY_RUN_MS = 120_000;
+const ACTIVITY_OPTIONS = {
+  startToCloseTimeout: ACTIVITY_RUN_MS,
+  retry: { initialInterval: "1 second", backoffCoefficient: 2, maximumInterval: "1 minute" },
+} as const;
 
 /**
  * An app's own steps around the loop. Each runs inside the workflow, so it
@@ -174,14 +191,11 @@ type RoundCall = { readonly name: string; readonly call?: ToolCall };
 
 export function makeAgentTask(extensions: AgentTaskExtensions = {}, options: AgentTaskOptions = {}) {
   return async function agentTask(spec: AgentTaskSpec): Promise<TaskEnd> {
-    const acts = proxyActivities<AgentTaskActivities>({
-      startToCloseTimeout: "2 minutes",
-      retry: { initialInterval: "1 second", backoffCoefficient: 2, maximumInterval: "1 minute" },
-    });
+    const acts = proxyActivities<AgentTaskActivities>(ACTIVITY_OPTIONS);
     // An act's own refusals come back as results; what it throws is retried, then bounded.
     const actWithLimit = proxyActivities<AgentTaskActivities>({
-      startToCloseTimeout: "2 minutes",
-      retry: { initialInterval: "1 second", backoffCoefficient: 2, maximumInterval: "1 minute", maximumAttempts: 8 },
+      ...ACTIVITY_OPTIONS,
+      retry: { ...ACTIVITY_OPTIONS.retry, maximumAttempts: 8 },
     }).act;
 
     const startedAt = Date.now();
@@ -220,16 +234,29 @@ export function makeAgentTask(extensions: AgentTaskExtensions = {}, options: Age
       if (stop !== undefined) return { kind: "stopped", by_sub: stop.by_sub };
       return undefined;
     };
-    const end = async (result: TaskEnd): Promise<TaskEnd> => {
+    /** Triggers taken into the history that no answered round has read yet. */
+    const unanswered: TriggerRef[] = [];
+    /** `result` with the triggers the task never read: they go to the person with the rest, since no later drain sends them again. */
+    const naming = (result: TaskEnd): TaskEnd => {
+      if (result.kind !== "handed_off" && result.kind !== "taken_over") return result;
+      const unread = [...unanswered, ...pending];
+      if (unread.length === 0 || !patched(LATE_TRIGGER_PATCH)) return result;
+      return "handoff" in result ? { ...result, handoff: withUnreadTriggers(result.handoff, unread) } : { ...result, unread };
+    };
+    const end = async (ended: TaskEnd): Promise<TaskEnd> => {
+      const result = naming(ended);
       // Workers whose end has not come back are terminated with this task; its end releases them (`IDN-14e`, `CAP-32`).
       const open_worker_task_ids = startedWorkers.filter((worker) => worker.entry.end === undefined).map((worker) => worker.task_id);
       await acts.endTask({ spec, end: result, started_at_ms: startedAt, rounds: round, ...(open_worker_task_ids.length === 0 ? {} : { open_worker_task_ids }) });
       return result;
     };
-    const handOff = (reason: HandoffReason, handoff?: HandoffRecord): Promise<TaskEnd> =>
-      end({ kind: "handed_off", reason, handoff: handoff ?? boundReply(spec, reason, history) });
+    const handOff = (reason: HandoffReason, own?: HandoffRecord): Promise<TaskEnd> =>
+      end({ kind: "handed_off", reason, handoff: own ?? boundReply(spec, reason, history) });
     const takeTriggers = (): void => {
-      for (const trigger of pending.splice(0)) history.push({ kind: "trigger", trigger });
+      for (const trigger of pending.splice(0)) {
+        history.push({ kind: "trigger", trigger });
+        unanswered.push(trigger);
+      }
     };
 
     // The task starts on its trigger: `signalWithStart` delivers it before the first step.
@@ -239,8 +266,34 @@ export function makeAgentTask(extensions: AgentTaskExtensions = {}, options: Age
     const first = pending[0];
     await acts.beginTask({ spec, trigger_id: first?.trigger_id ?? "none" });
     takeTriggers();
+    // What the task starts on is its ask, not news.
+    unanswered.length = 0;
     // `ARCH-21c`: from here the task's turns and tool results are transcript rows, and its history holds their ids.
     const records = (options.recordsTranscript ?? (() => patched(TRANSCRIPT_STORE_PATCH)))();
+    // Read once, as the transcript's is: a task recorded before the patch retries a round without a bound for its whole life.
+    const boundsRound = patched(BOUNDED_ROUND_PATCH);
+    /**
+     * One model round held to the task's own limits: its retries end at the
+     * deadline, and a person's stop or take-over ends the wait for it at once.
+     * A run already on a worker finishes there, and the ledger books its spend.
+     */
+    const boundedRound = (request: Parameters<AgentTaskActivities["modelRound"]>[0]) =>
+      CancellationScope.cancellable(async () => {
+        const { modelRound } = proxyActivities<AgentTaskActivities>({
+          ...ACTIVITY_OPTIONS,
+          // A round begun before the deadline still gets one whole run.
+          scheduleToCloseTimeout: Math.max(deadline - Date.now(), ACTIVITY_RUN_MS),
+        });
+        try {
+          return await Promise.race([modelRound(request), condition(() => control() !== undefined).then(() => "interrupted" as const)]);
+        } catch (err) {
+          // The workflow itself was cancelled: that is not this round's failure.
+          if (isCancellation(err)) throw err;
+          return "out_of_time" as const;
+        } finally {
+          CancellationScope.current().cancel();
+        }
+      });
     // `MCP-32`: each tool's list sets, followed across its reads; an act over a set not read whole is refused.
     const listSets = new ListSets();
     /** A tool result into the history: by its row's id once recorded, whole before the patch. */
@@ -277,7 +330,7 @@ export function makeAgentTask(extensions: AgentTaskExtensions = {}, options: Age
       let offered: string[] = [];
       for (let attempt = 0; ; attempt += 1) {
         step += 1;
-        ({ outcome, offered } = await acts.modelRound({
+        const request = {
           spec,
           round,
           attempt,
@@ -285,7 +338,14 @@ export function makeAgentTask(extensions: AgentTaskExtensions = {}, options: Age
           history,
           ...(records ? { record: true as const } : {}),
           ...(closing ? { closing: true as const } : {}),
-        }));
+        };
+        if (!boundsRound) ({ outcome, offered } = await acts.modelRound(request));
+        else {
+          const answer = await boundedRound(request);
+          if (answer === "interrupted") break;
+          if (answer === "out_of_time") return handOff("wall_clock_limit");
+          ({ outcome, offered } = answer);
+        }
         if (outcome.kind !== "model_failed") break;
         if (attempt + 1 >= spec.model_backoff.max_attempts) break;
         const delay = Math.min(spec.model_backoff.initial_seconds * 2 ** attempt, spec.model_backoff.max_seconds) * 1000;
@@ -302,6 +362,7 @@ export function makeAgentTask(extensions: AgentTaskExtensions = {}, options: Age
       // The record the task was started for is gone: it hands off before any model call, naming ids only.
       if (outcome.kind === "subject_erased") return handOff("subject_erased", subjectHandoff(spec, outcome.subject, history));
 
+      unanswered.length = 0;
       // A slice-1 turn is kept whole; a recorded one by its row's id, its calls' tools and operation ids, and its wait.
       const turn: HarnessTurn | undefined = outcome.kind === "turn" ? outcome.turn : undefined;
       const turnId = outcome.kind === "recorded_turn" ? outcome.transcript_id : undefined;
@@ -319,6 +380,18 @@ export function makeAgentTask(extensions: AgentTaskExtensions = {}, options: Age
       // An empty finish on the closing round answers through the bound reply, never a blank summary.
       const blank = turn?.kind === "finish" ? turn.summary.trim() === "" : outcome.kind === "recorded_turn" && outcome.blank === true;
       if (closing && turnKind === "finish" && blank) return handOff("round_limit");
+      // A trigger that arrived while the model gave its last word is one that word never saw. The drain has marked
+      // it dispatched and starts no ended task again, so the task reads it in another round before it ends.
+      if ((turnKind === "finish" || turnKind === "handoff") && control() === undefined && pending.length > 0 && patched(LATE_TRIGGER_PATCH)) {
+        if (round < spec.limits.max_rounds && Date.now() < deadline) {
+          takeTriggers();
+          // `MCP-32`: a set read before the trigger may have changed with it.
+          listSets.clear();
+          continue;
+        }
+        // No round is left: a person gets the trigger, with the agent's own handoff when that was its last word.
+        if (turnKind === "finish") return handOff(round >= spec.limits.max_rounds ? "round_limit" : "wall_clock_limit");
+      }
       switch (turnKind) {
         case "finish":
           return end(turn?.kind === "finish" ? { kind: "completed", summary: turn.summary } : { kind: "completed", transcript_id: turnId ?? "" });

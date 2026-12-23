@@ -202,6 +202,36 @@ describe("the billing overview page", () => {
     expect(blank.textContent).toContain("Billing overview");
   });
 
+  it("keeps a panel's answer when reading it again fails for a passing reason, and lets it go when the app refuses the reader", async () => {
+    const base = argsOf("Overview")["fetch"] as typeof globalThis.fetch;
+    let status = 200;
+    let refused = 0;
+    const answering = (async (input: string | URL | Request, init?: RequestInit) => {
+      if (status === 200 || new URL(input instanceof Request ? input.url : input).pathname !== "/v1/billing/collection") return base(input, init);
+      refused += 1;
+      return new Response("{}", { status, headers: { "x-correlation-id": `req-${String(status)}` } });
+    }) as typeof globalThis.fetch;
+    const el = await rendered({ ...argsOf("Overview"), fetch: answering });
+    const readAgain = async (next: number): Promise<void> => {
+      status = next;
+      const before = refused;
+      await act(async () => {
+        // The query cache reads again when the page is shown again.
+        const shown = globalThis as unknown as { window: { dispatchEvent(event: unknown): void }; Event: typeof Event };
+        shown.window.dispatchEvent(new shown.Event("visibilitychange", { bubbles: true }));
+      });
+      await waitForRender(() => expect(refused).toBeGreaterThan(before));
+      await idle(el);
+    };
+    await readAgain(503);
+    expect(el.querySelector('[data-cf="collection-rate"]')).not.toBeNull();
+    await readAgain(403);
+    await waitForRender(() => expect(el.textContent).toContain("req-403"));
+    expect(el.querySelector('[data-cf="collection-rate"]')).toBeNull();
+    await readAgain(503);
+    expect(el.querySelector('[data-cf="collection-rate"]')).toBeNull();
+  });
+
   it("shows one empty state in place of the panels when the filters leave nothing", async () => {
     const el = await rendered(argsOf("NothingMatches"));
     expect(el.textContent).toContain("No invoices matching these filters");

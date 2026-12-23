@@ -7,6 +7,7 @@
  * all. `connectionsOf` hands such a database to `createPgDomainHandles`.
  */
 
+import { commitOn } from "./commit.js";
 import type { Queryable, RuntimePgConnection } from "./types.js";
 
 /** One connection, held until its owner says it is done with it. */
@@ -51,7 +52,8 @@ export async function beginTransaction(db: PgDatabase): Promise<PgTransaction> {
     if (ended) return;
     ended = true;
     try {
-      await connection.client.query(command);
+      if (command === "COMMIT") await commitOn(connection.client);
+      else await connection.client.query(command);
     } catch (error) {
       if (command === "COMMIT") {
         // A failed COMMIT can leave the connection mid-transaction; end it before
@@ -101,6 +103,14 @@ const SAVEPOINT = "SAVEPOINT enclosed_unit";
 const RELEASE = "RELEASE SAVEPOINT enclosed_unit";
 const ROLLBACK_TO = "ROLLBACK TO SAVEPOINT enclosed_unit";
 
+/** What a unit sends for its own savepoint (`UnitOfWork.savepoint`): one name, as units end theirs in stack order too. */
+export const UNIT_SAVEPOINT = {
+  take: "SAVEPOINT unit_part",
+  release: "RELEASE SAVEPOINT unit_part",
+  rollback: "ROLLBACK TO SAVEPOINT unit_part",
+} as const;
+const UNIT_SAVEPOINT_STATEMENTS: readonly string[] = Object.values(UNIT_SAVEPOINT);
+
 /** The role and the named settings as they stand, one row per name. */
 const SAVE_STATE = "SELECT name, current_setting(name, true) AS value FROM unnest($1::text[]) AS name";
 /** Each named setting put back, transaction-local, as `SET LOCAL` would. */
@@ -113,8 +123,8 @@ const RESTORE_STATE = "SELECT set_config(name, value, true) FROM unnest($1::text
  *
  * Each `connect()` lends the enclosing connection; on it, the exact `BEGIN`,
  * `COMMIT` and `ROLLBACK` a unit sends become `SAVEPOINT`, `RELEASE` and
- * `ROLLBACK TO`. Any other transaction-control statement is refused, as is a
- * unit ending out of order: one connection holds one stack of savepoints, so
+ * `ROLLBACK TO`, and a unit's own savepoint passes through. Any other
+ * transaction-control statement is refused, as is a unit ending out of order: one connection holds one stack of savepoints, so
  * units may nest but never interleave. A connection released inside its
  * savepoint rolls back to it.
  *
@@ -196,7 +206,8 @@ export function enclosedIn(
             await end(ending, verb === "COMMIT" ? "release" : "rollback");
             return { rows: [] };
           }
-          if (TRANSACTION_CONTROL.test(text)) {
+          // A savepoint inside the unit's own is on the same stack, and the unit ends it first.
+          if (TRANSACTION_CONTROL.test(text) && !(unit !== undefined && UNIT_SAVEPOINT_STATEMENTS.includes(text))) {
             throw new Error(`the enclosed connection refuses "${verb.split(/\s+/)[0] ?? ""}" here`);
           }
           return outer.query(text, values);

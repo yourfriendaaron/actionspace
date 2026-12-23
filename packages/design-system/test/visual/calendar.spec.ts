@@ -49,6 +49,17 @@ test.beforeEach(async ({ page }) => {
   await eventNamed(page, "9:00 AM Standup").waitFor();
 });
 
+test("an event's hint stays while the pointer rests on it, and Escape puts it away", async ({ page }) => {
+  // Catches a hint the pointer passes through to the grid beneath, which then takes it away before it is read.
+  await eventNamed(page, "9:00 AM Standup").hover();
+  const hint = page.locator(".as-ds-calendar__hint");
+  const at = await centre(hint);
+  await page.mouse.move(at.x, at.y, { steps: 12 });
+  await expect.poll(() => page.locator(".as-ds-calendar__hint:hover").count()).toBe(1);
+  await page.keyboard.press("Escape");
+  await expect(hint).toHaveCount(0);
+});
+
 test("dragging an event an hour later moves it there and offers Undo", async ({ page }) => {
   // Catches a drag that FullCalendar shows but never hands to onEventChange, or that the revert snaps back for good.
   const standup = eventNamed(page, "9:00 AM Standup");

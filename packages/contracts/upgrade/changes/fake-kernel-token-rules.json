@@ -1,0 +1,22 @@
+{
+  "steps": [
+    {
+      "when": "every app",
+      "do": "Nothing to change in the app's code. fakeKernelOAuth (@yourfriendaaron/capability/testing) now refuses at /token and /revoke what the kernel refuses: a body not sent as application/x-www-form-urlencoded, a code five minutes old, and a code redeemed twice, whose whole refresh family it ends."
+    }
+  ],
+  "fixtures": [
+    {
+      "what": "A test answered 401 invalid_client by the fake's /token or /revoke sends its form under another content type, or none: send application/x-www-form-urlencoded, as the kernel requires. The app's own client has the same defect if the call is its own.",
+      "grep": "fakeKernelOAuth"
+    },
+    {
+      "what": "A test whose clock moves five minutes or more between approve() and the callback is answered invalid_grant: move the clock after the callback, or approve again.",
+      "grep": "\\.approve\\("
+    },
+    {
+      "what": "A test that redeems one code twice and goes on with the first answer's refresh token is answered invalid_grant, and revokedFamilies() counts one more: the replay ended the family. Approve a new code for each exchange.",
+      "grep": "revokedFamilies|grant_type.{1,4}authorization_code"
+    }
+  ]
+}

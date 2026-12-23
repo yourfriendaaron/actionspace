@@ -7,7 +7,7 @@
  * rotates it under `operator:cold-start`, its audit row committed with it.
  */
 
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { createIsolatedDatabase, createRoleOnce } from "@yourfriendaaron/runtime-pg/test-support";
 import type { IsolatedDatabase } from "@yourfriendaaron/runtime-pg/test-support";
 import { createHash } from "node:crypto";
@@ -19,29 +19,32 @@ import { createStaticCredential } from "../../src/adapters/static-credential/cre
 import { declareSigningKeyCapabilities } from "../../src/capabilities/signing-keys/signing-keys.js";
 import { migrateKernel } from "../../src/commands/migrate.js";
 import type { KernelDatabaseRoles } from "../../src/commands/role-split.js";
+import { reconcileAsMigrationOwner } from "../../src/commands/reconcile.js";
 import { runRotateSigningKey } from "../../src/commands/rotate-signing-key.js";
 import { declareKernelCapabilities } from "../../src/capabilities/declare.js";
 import { configureKernelComposition, resetKernelComposition } from "../../src/composition.js";
 import { inTransaction } from "../../src/db-client.js";
-import type { KernelDatabase } from "../../src/db-client.js";
+import type { KernelDatabase, SqlClient } from "../../src/db-client.js";
 import { SIGNING_KEY_ROTATION_LOCK } from "../../src/db/identity/keys.js";
 import { createKernelHandles } from "../../src/db/runtime/units.js";
 import { createSigningKeyService, createSigningKeyStore } from "../../src/domain/signing-keys.js";
 import type { SigningKeysView } from "../../src/domain/signing-keys.js";
 import { resetKernelIdentity } from "../../src/identity/policy.js";
 import { KERNEL_SCOPES } from "../../src/identity/scopes.js";
+import { hashClientSecret } from "../../src/protocol/oauth.js";
 import { configureKernelSurfaces, resetKernelSurfaces } from "../../src/surfaces/config.js";
 import { fixtureSurfacesConfig } from "../client-metadata-fixture.js";
-import { ISSUER, configureFixtureIdentity } from "../identity-fixture.js";
+import { APP_AUDIENCE, ISSUER, configureFixtureIdentity } from "../identity-fixture.js";
 import { liveDbConfig } from "../../../runtime-pg/test/live/env.js";
+import { runRoles } from "../../../runtime-pg/test/live/run-roles.js";
 import { runtimeDatabase } from "./runtime-database.js";
 
-const ROLES: KernelDatabaseRoles = {
+const ROLES: KernelDatabaseRoles = runRoles({
   owner: "kernel_keys_live_owner",
   runtime: "kernel_keys_live_runtime",
   operator: "kernel_keys_live_operator",
   readOnly: "kernel_keys_live_readonly",
-};
+}).roles;
 
 const KEY = Buffer.alloc(32, 7);
 const ADMIN = "usr_01KKEYSLIVEADM1N00000000A";
@@ -119,7 +122,7 @@ afterAll(async () => {
   resetKernelComposition();
   resetKernelSurfaces();
   resetKernelIdentity();
-  await db?.close();
+  await db?.close({ dropRoles: Object.values(ROLES) });
 });
 
 describe("rotate_signing_key, as the runtime role", () => {
@@ -247,5 +250,48 @@ describe("the daily rotation beside an administrator's", () => {
     const row = (await service().keys()).find((key) => key.keyId === active)!;
     await createSigningKeyStore(kernelDb).setStatus(row.id, "retired", new Date(now.getTime() + 60_000));
     expect((await statuses())[active]).toBe("revoked");
+  });
+});
+
+describe("the reconcile, as the migration owner", () => {
+  it("keeps the redirect list a client registration commits while it runs", async () => {
+    const run = await db.connect();
+    const operator = await db.connect();
+    try {
+      await reconcileAsMigrationOwner(run);
+      let registration: Promise<unknown> | undefined;
+      let registered = false;
+      const racing: SqlClient = {
+        query: async (text, values) => {
+          // The run has read the notes row and is about to write it.
+          if (registration === undefined && text.includes("UPDATE kernel.app") && values?.includes(APP_AUDIENCE) === true) {
+            registration = operator
+              .query(`SELECT * FROM kernel.register_web_client('notes', ARRAY['https://app.fixture.test/new'], $1, NULL)`, [
+                hashClientSecret("a-registered-client-secret"),
+              ])
+              .then(() => void (registered = true));
+            await vi.waitFor(
+              async () =>
+                expect(
+                  registered ||
+                    (await db.raw(`SELECT 1 FROM pg_locks l JOIN pg_stat_activity a ON a.pid = l.pid WHERE NOT l.granted AND a.datname = current_database()`))
+                      .rows.length > 0,
+                ).toBe(true),
+              { timeout: 10_000, interval: 50 },
+            );
+          }
+          return run.query(text, values);
+        },
+      };
+      await reconcileAsMigrationOwner(racing);
+      await registration;
+      expect(registered).toBe(true);
+      expect((await db.raw(`SELECT redirect_uris FROM kernel.app WHERE name = 'notes'`)).rows).toEqual([
+        { redirect_uris: ["https://app.fixture.test/new"] },
+      ]);
+    } finally {
+      await operator.release();
+      await run.release();
+    }
   });
 });

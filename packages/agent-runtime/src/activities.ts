@@ -68,6 +68,7 @@ import type {
 } from "@yourfriendaaron/capability";
 import type { Tracer } from "@opentelemetry/api";
 import { AGENT_ACT_SURFACE, TOOL_NAME_SHAPE, offeredTools, toolNameOf } from "./harness.js";
+import { withUnreadTriggers } from "./bound-reply.js";
 import type { Harness } from "./harness.js";
 import { AGENT_RUNTIME_NAMES } from "./names.js";
 import { listSetReadOf } from "./list-sets.js";
@@ -884,7 +885,7 @@ export function createAgentTaskActivities(deps: AgentTaskActivityDeps): AgentTas
         case "handed_off": {
           reason = end.reason;
           // The agent's own handoff after the patch is its transcript row; one an erasure removed hands off ids only.
-          const handoff = "handoff" in end ? await withPlan(spec, end.handoff) : await handoffOf(spec, end.transcript_id);
+          const handoff = "handoff" in end ? await withPlan(spec, end.handoff) : withUnreadTriggers(await handoffOf(spec, end.transcript_id), end.unread ?? []);
           await deps.store.setStatus({ task_id: spec.task_id, status: "handed_off", at, handoff });
           // The post holds the handoff the kernel accepts: each field within its cap, the rendered text within its own.
           const fitted = fitHandoff(handoff);

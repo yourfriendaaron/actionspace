@@ -1084,7 +1084,12 @@ describe("step 7, the AUD-16 state digest", () => {
     expect(rec.rows[0]?.result).toBe("success");
     expect(rec.rows[0]).not.toHaveProperty("before");
     expect(rec.rows[0]).toHaveProperty("after");
-    expect(rec.logs.map((l) => l.event)).toContain("audit_state_side_failed");
+    expect(rec.logs).toContainEqual(
+      expect.objectContaining({
+        event: "audit_state_side_failed",
+        fields: expect.objectContaining({ side: "before", error_name: "Error", error_message: "the reader reached for a row that was not there" }),
+      }),
+    );
   });
 
   it("omits a side whose declared field is missing from the record", async () => {

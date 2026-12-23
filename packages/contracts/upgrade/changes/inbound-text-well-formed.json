@@ -1,0 +1,8 @@
+{
+  "steps": [
+    {
+      "when": "an app that serves a channel provider's webhook",
+      "do": "Nothing required. An inbound message whose sender or text holds U+0000 is recorded with it replaced by U+FFFD; PostgreSQL refused the write, so the whole delivery answered 500, an opt-out in it included."
+    }
+  ]
+}

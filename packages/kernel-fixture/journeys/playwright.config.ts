@@ -8,8 +8,11 @@
  * wait on the spec's real-clock spans (a hidden tab's 20 s, a new build's
  * 31 s idle, a display's session polls), which three groups wait out together
  * in the time of the longest instead of one after another. Each group's
- * timing bounds are the spec's deadlines, seconds above what a run beside the
- * other tiers takes.
+ * timing bounds are the spec's deadlines, seconds above what a run takes. No
+ * live tier runs on the same database server meanwhile: a change read answers
+ * below the oldest open transaction of the whole server
+ * (`change-marks.ts` in runtime-pg), so one another run holds delays every
+ * screen's update here past its deadline.
  *
  * The journeys hold screens to committed baselines, so the browser is the
  * pinned Playwright image's, the one the design system's visual tier renders

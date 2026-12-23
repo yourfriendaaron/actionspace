@@ -259,6 +259,7 @@ describe("mountApp", () => {
       </form>
     );
   }
+  const neverPasses = () => false;
   const signOutForms = [
     { form: "the header's Sign out", render: () => <AppHeader brand={{ name: "Invoices", href: "/" }} signOutAction="/auth/logout" />, selector: "form.as-ds-app-header__sign-out" },
     { form: "an app's own Sign out form calling endSession from ./live", render: () => <OwnSignOut />, selector: "#own-sign-out" },
@@ -270,13 +271,13 @@ describe("mountApp", () => {
     act(() => {
       mountApp({ productName: "Invoices", timeZone: "UTC", render });
     });
-    thisTab.prefetchKey(["billing.payees", "pay_7"], async () => "payee 7");
+    thisTab.prefetchKey(["billing.payees", "pay_7"], async () => "payee 7", neverPasses);
     await vi.waitFor(() => {
       expect(thisTab.peekResource(thisTab.resourceHash(["billing.payees", "pay_7"]))).toBeDefined();
     });
     const other = await anotherTab();
     const kept = async (): Promise<void> => {
-      other.prefetchKey(["billing.invoices", "inv_1"], async () => "invoice 1");
+      other.prefetchKey(["billing.invoices", "inv_1"], async () => "invoice 1", neverPasses);
       await vi.waitFor(() => {
         expect(other.peekResource(other.resourceHash(["billing.invoices", "inv_1"]))).toBeDefined();
       });
@@ -294,8 +295,8 @@ describe("mountApp", () => {
     // before the notice, which a channel delivers a task later, reaches it.
     page.dispatchEvent(new page.Event("pagehide"));
     const loader = async (): Promise<string> => "invoice 1";
-    other.prefetchKey(["billing.invoices", "inv_1"], loader);
-    await other.readResource(["billing.invoices", "inv_1"], loader).answer;
+    other.prefetchKey(["billing.invoices", "inv_1"], loader, neverPasses);
+    await other.readResource(["billing.invoices", "inv_1"], loader, neverPasses).answer;
     expect(other.peekResource(other.resourceHash(["billing.invoices", "inv_1"]))).toBeDefined();
     await vi.waitFor(() => {
       expect(other.peekResource(other.resourceHash(["billing.invoices", "inv_1"]))).toBeUndefined();
@@ -945,6 +946,16 @@ describe("mountApp's boot data", () => {
     await load(fromThePage);
     await vi.waitFor(() => expect(shown()).toBe("from the network"));
     expect(mine()).toContain(path);
+  });
+
+  // Catches a tab that stays open after its session ended answering the next person's first read from the page's old block.
+  it("reads from the network once the session has ended, though the page holds an unread answer", async () => {
+    const unread = "/v1/setup?load=unread";
+    await load((at) => ({ ...fromThePage(at), [unread]: { team: "the ended session's" } }));
+    await vi.waitFor(() => expect(shown()).toBe("from the page"));
+    act(() => live.endSession());
+    await expect(browserApiClient().get(unread)).resolves.toEqual({ team: "from the network" });
+    expect(requested).toContain(unread);
   });
 
   // Catches a hostile value in the boot data running as script or reaching the screen altered (SEC-07).

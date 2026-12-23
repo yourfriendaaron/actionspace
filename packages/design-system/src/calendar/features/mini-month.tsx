@@ -17,6 +17,7 @@ import { useId, useMemo, useState, type KeyboardEvent, type ReactNode } from "re
 import { useFocusOnceRendered } from "../../focus.js";
 import { formatInZone } from "../../zone.js";
 import { LOCALE, addMonths, dayLabel, monthGrid, monthOf, stepFor, viewTitle, type CalendarView, type Weekday } from "../days.js";
+import { useHeldKeyAnnounce } from "../held-key.js";
 import type { CalendarFeature, RailPanel } from "./types.js";
 
 /** The panel's name, and its disclosure's text when the calendar is narrow. */
@@ -71,11 +72,12 @@ function MiniMonth({ day, today, days, view, weekStart, navigate, announce }: Mi
   const grid = useMemo(() => weeksOf(monthGrid(shown, weekStart)), [shown, weekStart]);
   const drawn = useMemo(() => new Set(days), [days]);
 
+  const announceMonth = useHeldKeyAnnounce(announce);
   /** Moves the month by whole months, the focused day with it, and says the month it shows. */
   const step = (months: number): void => {
     const to = addMonths(focused, months);
     setFocused(to);
-    announce(viewTitle("month", [], monthOf(to)));
+    announceMonth(viewTitle("month", [], monthOf(to)));
   };
 
   const onKeyDown = (event: KeyboardEvent<HTMLTableElement>): void => {

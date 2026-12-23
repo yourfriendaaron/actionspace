@@ -217,7 +217,8 @@ export interface InviteOutcome {
 
 /**
  * Invites an address to one app role. A person the kernel already holds at the
- * address is granted the role at once (`granted`), beside any role they hold;
+ * address is given the role at once (`granted`), in place of any other they
+ * hold on the app;
  * anyone else gets an invite, made or renewed, redeemed at their next sign-in.
  * A person who already holds the role is a `409`; with no invite domain
  * configured the kernel cannot tell a sign-in address, so every invite is a
@@ -303,7 +304,9 @@ export async function dismissAccessRequest(
  * The bookkeeping a role change owes the plane, run in the change's unit: a
  * grant consumes the person's invite to the app and clears their mark on it;
  * a revoke that leaves them no role on the app marks them removed, by whom and
- * when.
+ * when. The unit holds the person's lock (`lockPerson`) from before the change:
+ * two revokes that each still saw the other's role would leave no mark, and an
+ * automatic grant reads that mark to know an administrator removed them.
  */
 export async function settleAccessChange(
   stores: AuthorizationStores,
@@ -571,8 +574,9 @@ interface Rows {
  * The listing from the store's rows. Waiting: the latest sign-in per person
  * and app, for a person who holds no role on the app, is not marked removed
  * from it, and was not dismissed since that sign-in. Removed: a removal mark
- * on an app the person holds no role in. `q` narrows the people and invited
- * rows by name or address.
+ * on an app the person holds no role in. A kernel administrator is in
+ * neither: this page changes nothing for them (`403`), so it asks nothing about
+ * them. `q` narrows the people and invited rows by name or address.
  */
 function assemble(apps: AuthorizationApp[], rows: Rows, resourceApp: ResourceApp, q?: string): AuthorizationListing {
   const order = new Map(apps.map((app, index) => [app.name, index]));
@@ -614,7 +618,7 @@ function assemble(apps: AuthorizationApp[], rows: Rows, resourceApp: ResourceApp
   const waiting: AuthorizationWaiting[] = [];
   for (const [key, signIn] of latest) {
     const person = people.get(signIn.subject);
-    if (person === undefined || held.has(key)) continue;
+    if (person === undefined || person.kernelAdmin || held.has(key)) continue;
     const mark = marks.get(key);
     if (mark?.removedAt !== undefined) continue;
     if (mark?.dismissedAt !== undefined && mark.dismissedAt.getTime() >= signIn.at.getTime()) continue;
@@ -631,7 +635,7 @@ function assemble(apps: AuthorizationApp[], rows: Rows, resourceApp: ResourceApp
   const removed: AuthorizationRemoved[] = [];
   for (const mark of rows.marks) {
     const person = people.get(mark.subject);
-    if (person === undefined || !order.has(mark.appName)) continue;
+    if (person === undefined || person.kernelAdmin || !order.has(mark.appName)) continue;
     if (mark.removedAt === undefined || mark.removedBy === undefined) continue;
     if (held.has(`${mark.subject}\u0000${mark.appName}`)) continue;
     removed.push({
@@ -753,7 +757,7 @@ export interface RedeemedInvite {
  * invite whose app or role the kernel no longer holds is left in place for an
  * admin to cancel, so a stale invite never refuses a sign-in.
  *
- * - The address is locked `FOR SHARE` first, so a redemption waits behind a
+ * - The address is locked first, so a redemption waits behind a
  *   removal of the person (`removeAllAccess`) and reads after it commits.
  * - An invite grants only when this unit consumed it: one a removal cancelled
  *   grants nothing.
@@ -806,7 +810,7 @@ export interface AppliedAutomaticGrant {
  * declaration naming the domain of the person's address grants its role once
  * per person, at their first sign-in after it exists.
  *
- * - The address is locked `FOR SHARE` first, as `redeemInvites` does, so it
+ * - The address is locked first, as `redeemInvites` does, so it
  *   waits behind a removal of the person (`removeAllAccess`) and reads after
  *   it commits.
  * - The spent mark is written before anything is granted, and a declaration

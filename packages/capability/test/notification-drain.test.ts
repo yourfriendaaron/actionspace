@@ -175,6 +175,22 @@ describe("delivery (NTF-08)", () => {
     h.logger.expectEvent("connector_call_failed", { status: 429, retry_after_seconds: 900, will_retry: true });
   });
 
+  it("waits out the vendor's wait on an unobserved send's retry too, under the same key, and never past the horizon", async () => {
+    const h = harness({ send_timeout_seconds: 0.02 });
+    const id = h.stage();
+    h.provider.respond("hang", { outcome: "unavailable", status: 429, retry_after_seconds: 7200 }, { outcome: "unavailable", status: 429, retry_after_seconds: 30 * 24 * 3600 });
+    await h.run();
+    h.advance(notificationBackoffSeconds(1) * 1000);
+    expect(await h.run()).toMatchObject({ indeterminate: 1 });
+    expect(h.store.row(id)).toMatchObject({ status: "indeterminate", next_attempt_at: new Date(h.at().getTime() + 7200_000) });
+
+    h.advance(7200_000);
+    await h.run();
+    expect(h.store.row(id).next_attempt_at).toEqual(new Date(T0.getTime() + NOTIFICATION_DRAIN.retry_horizon_seconds * 1000));
+    expect(h.provider.calls).toHaveLength(3);
+    expect(new Set(h.provider.calls.map((call) => call.idempotency_key)).size).toBe(1);
+  });
+
   it("quarantines a 422, keeps the row, and never sends it again", async () => {
     const h = harness();
     const id = h.stage();
@@ -285,6 +301,34 @@ describe("delivery (NTF-08)", () => {
     h.logger.expectEvent("notification_quarantined", { notification_id: gone, reason: "kind_undeclared" });
     h.logger.expectEvent("notification_quarantined", { notification_id: bad, reason: "parameters_invalid" });
     expect(h.provider.calls).toEqual([]);
+  });
+
+  it("quarantines a row whose kind's own code throws, and sends the rows after it (NTF-08a)", async () => {
+    const broken = defineNotificationKind({
+      ...awaits,
+      name: "billing.invoice_disputed",
+      render: (p) => {
+        throw new TypeError(`cannot read ${p.submitter_name}`);
+      },
+    });
+    const h = harness({}, { usr_bob: ADDRESS }, { kinds: [awaits, broken] });
+    const bad = h.stage({ kind: broken });
+    const good = h.stage();
+    expect(await h.run()).toMatchObject({ quarantined: 1, sent: 1 });
+    expect(h.store.row(good).status).toBe("sent");
+    expect(h.store.row(bad).status).toBe("quarantined");
+    h.logger.expectEvent("notification_quarantined", { notification_id: bad, reason: "render_threw" });
+    expectNoContent(h.logger);
+  });
+
+  it("takes due rows in turns by the person each was staged for, so one person's backlog holds no one else's (ARCH-22k)", async () => {
+    const h = harness({ batch: 4 }, { usr_bob: ADDRESS, usr_carol: "carol@example.test" });
+    const backlog = Array.from({ length: 6 }, () => h.stage({ origin_sub: "usr_ada" }));
+    h.advance(1000);
+    const other = h.stage({ origin_sub: "usr_bea", recipient_sub: "usr_carol" });
+    expect(await h.run()).toMatchObject({ sent: 4 });
+    expect(h.store.row(other).status).toBe("sent");
+    expect(backlog.map((id) => h.store.row(id).status)).toEqual(["sent", "sent", "sent", "pending", "pending", "pending"]);
   });
 
   it("resolves addresses in batches of at most the lookup's limit", async () => {
@@ -522,9 +566,60 @@ describe("an agent-staged notification passes the live check before it is sent (
     expect(h.store.row(id).status).toBe("failed");
     expect(h.provider.calls).toEqual([]);
     expect(inbox.items).toEqual([
-      expect.objectContaining({ kind: "held_effect", app: "billing", ref_id: `notification:${id}`, recipient_sub: REQUESTER_SUB, agent_sub: AGENT_SUB }),
+      expect.objectContaining({ kind: "held_effect", app: "billing", ref_id: `notification:${id}:refused`, recipient_sub: REQUESTER_SUB, agent_sub: AGENT_SUB }),
     ]);
     expectNoContent(h.logger, JSON.stringify(inbox.items));
+  });
+
+  it("tells a person who was told a notification is held, once more, when its envelope ends or it expires unsent", async () => {
+    const HELD = "A billing.invoice_awaits_approval notification is held: the cloud agent is paused.";
+    for (const ending of ["envelope", "expiry"] as const) {
+      const envelope = memoryEnvelope();
+      const inbox = memoryInbox();
+      const h = harness({}, undefined, { envelope, inbox, app: "billing" });
+      const id = h.stage({ agent: AGENT });
+      envelope.pause();
+      await h.run();
+      for (let check = 0; check < 2; check += 1) {
+        h.advance(NOTIFICATION_DRAIN.held_inbox_after_seconds * 1000);
+        await h.run();
+      }
+      expect(inbox.items.map((item) => [item.ref_id, item.rendered])).toEqual([[`notification:${id}`, HELD]]);
+
+      if (ending === "envelope") {
+        await envelope.revoke({ envelope_id: ENVELOPE_ID, reason: "take_over", correlation_id: "cor_revoke" });
+        h.advance(NOTIFICATION_DRAIN.held_recheck_seconds * 1000);
+      } else h.advance(7 * 24 * 3600 * 1000);
+      inbox.unreachable = true;
+      expect(await h.run()).toMatchObject({ held: 1, failed: 0, expired: 0 });
+      inbox.unreachable = false;
+      h.advance(NOTIFICATION_DRAIN.held_recheck_seconds * 1000);
+      expect(await h.run()).toMatchObject(ending === "envelope" ? { failed: 1 } : { expired: 1 });
+      expect(await h.run()).toMatchObject({ failed: 0, expired: 0 });
+      expect(inbox.items.slice(1).map((item) => [item.ref_id, item.recipient_sub, item.rendered])).toEqual([
+        [
+          `notification:${id}:refused`,
+          REQUESTER_SUB,
+          ending === "envelope"
+            ? "A billing.invoice_awaits_approval notification is held: the agent's authority for it has ended, so it will not be sent."
+            : "A billing.invoice_awaits_approval notification that was held ran out of time. It will not be sent.",
+        ],
+      ]);
+      expect(inbox.items[1]!.deadline.getTime()).toBeGreaterThan(h.at().getTime());
+      expect(h.provider.calls).toEqual([]);
+    }
+  });
+
+  it("tells nobody that a notification ran out of time when nobody was told it was held", async () => {
+    const envelope = memoryEnvelope();
+    const inbox = memoryInbox();
+    const h = harness({}, undefined, { envelope, inbox, app: "billing" });
+    h.stage({ agent: AGENT, kind: { name: awaits.name, ttl_seconds: 60 } });
+    envelope.pause();
+    expect(await h.run()).toMatchObject({ held: 1 });
+    h.advance(61_000);
+    expect(await h.run()).toMatchObject({ expired: 1 });
+    expect(inbox.items).toEqual([]);
   });
 
   it("holds an agent-staged row when no envelope port is wired or the kernel cannot be reached", async () => {

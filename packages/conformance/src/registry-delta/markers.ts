@@ -10,15 +10,20 @@ import { stableStringify } from "../snapshot.js";
 import { parseJson } from "./entries.js";
 import { DELTA_KINDS } from "./permissive.js";
 import type { DeltaFinding, DeltaKind } from "./permissive.js";
+import { REACH_KINDS } from "./reach-kinds.js";
+import type { ReachKind, RegistryReachFinding } from "./reach-kinds.js";
 
 /** Kinds whose fix is in the declaration, never a marker: a marker naming one is refused. */
 export const UNAPPROVABLE_KINDS: ReadonlySet<DeltaKind> = new Set<DeltaKind>(["metric_meaning_moved"]);
-const APPROVABLE_KINDS = (Object.keys(DELTA_KINDS) as DeltaKind[]).filter((kind) => !UNAPPROVABLE_KINDS.has(kind));
+const APPROVABLE_KINDS = [
+  ...(Object.keys(DELTA_KINDS) as DeltaKind[]).filter((kind) => !UNAPPROVABLE_KINDS.has(kind)),
+  ...(Object.keys(REACH_KINDS) as ReachKind[]),
+];
 
 export const ApprovalMarkerSchema = z
   .object({
     capability: z.string().min(1),
-    kind: z.enum(APPROVABLE_KINDS as [DeltaKind, ...DeltaKind[]]),
+    kind: z.enum(APPROVABLE_KINDS as [DeltaKind | ReachKind, ...(DeltaKind | ReachKind)[]]),
     path: z.string().min(1),
     from: z.unknown(),
     to: z.unknown(),
@@ -31,7 +36,7 @@ export const ApprovalMarkerSchema = z
 
 export type ApprovalMarker = z.infer<typeof ApprovalMarkerSchema>;
 
-export function markerMatches(marker: ApprovalMarker, finding: DeltaFinding): boolean {
+export function markerMatches(marker: ApprovalMarker, finding: DeltaFinding | RegistryReachFinding): boolean {
   return (
     marker.capability === finding.capability &&
     marker.kind === finding.kind &&
@@ -42,7 +47,7 @@ export function markerMatches(marker: ApprovalMarker, finding: DeltaFinding): bo
 }
 
 export function markerFor(
-  finding: DeltaFinding,
+  finding: DeltaFinding | RegistryReachFinding,
   approval: { approved_on: string; note: string },
 ): ApprovalMarker {
   return {

@@ -174,7 +174,7 @@ export interface AgentStore {
   findActReservation?(id: string): Promise<ActReservationRow | undefined>;
   /** The reservation a mitigation envelope was opened for; `undefined` for any other envelope. */
   mitigationReservationOf?(envelopeId: string): Promise<string | undefined>;
-  /** Every mitigation envelope opened for the reservation, oldest first. */
+  /** Every mitigation envelope opened for the reservation, oldest first; the reservation is held for the rest of the transaction, so one open runs at a time. */
   mitigationEnvelopesOf?(reservationId: string): Promise<AgentEnvelopeRow[]>;
   insertMitigationEnvelope?(row: AgentEnvelopeRow, reservationId: string): Promise<void>;
   /**
@@ -478,9 +478,12 @@ export function createAgentStore(client: SqlClient): AgentStore {
 
     // An agent paused already keeps its pause and its reason; a draft or retired agent has no next act to stop.
     async pauseAllActive(at) {
+      // In id order, as a pause by definition takes them.
       const result = await client.query(
         `UPDATE kernel.cloud_agent SET paused_at = $1::timestamptz, pause_reason = 'paused'
-          WHERE lifecycle = 'active' AND paused_at IS NULL
+          WHERE id IN (
+            SELECT id FROM kernel.cloud_agent WHERE lifecycle = 'active' AND paused_at IS NULL
+             ORDER BY id FOR UPDATE)
          RETURNING *`,
         [at.toISOString()],
       );
@@ -627,6 +630,8 @@ export function createAgentStore(client: SqlClient): AgentStore {
     },
 
     async mitigationEnvelopesOf(reservationId) {
+      // Two opens of one act wait on each other: the later reads the envelope the earlier founded.
+      await client.query(`SELECT id FROM kernel.agent_ledger_reservation WHERE id = $1 FOR UPDATE`, [reservationId]);
       const result = await client.query(
         `SELECT id, agent_id, mode, request_id, mandate_id, parent_envelope_id, tenant, capabilities, read_set, expires_at, created_at,
                 revoked_at, revoked_reason

@@ -11,6 +11,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Window } from "happy-dom";
 
+import { ANNOUNCE_HOLD_MS } from "../src/announce.js";
 import { ANNOUNCE_CLEAR_MS, AnnouncerProvider, DesignSystemRefusal, StreamingReply } from "../src/index.js";
 import type { StreamingReplyProps } from "../src/index.js";
 
@@ -49,7 +50,7 @@ function render(props: StreamingReplyProps): void {
     );
   });
   act(() => {
-    vi.advanceTimersByTime(ANNOUNCE_CLEAR_MS);
+    vi.advanceTimersByTime(ANNOUNCE_CLEAR_MS + ANNOUNCE_HOLD_MS);
   });
 }
 

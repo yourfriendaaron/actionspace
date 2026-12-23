@@ -107,6 +107,9 @@ describe("resealExternal", () => {
   });
 });
 
+/** One line of a key body, base64 of made-up bytes. */
+const KEY_LINE = "MIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSjAgEAAoIBAQC7acme0123456789";
+
 describe("redactSecrets", () => {
   const jwt = fakeJwt();
   const basic = Buffer.from(`app:${PASSWORD}`).toString("base64");
@@ -141,6 +144,63 @@ describe("redactSecrets", () => {
     ],
   ])("removes %s", (_name, input, expected) => {
     expect(redactSecrets(input)).toBe(expected);
+  });
+
+  const pem = (label: string, newline: string) => `-----BEGIN ${label}-----${newline}${KEY_LINE}${newline}${KEY_LINE}${newline}-----END ${label}-----`;
+
+  it.each([
+    ["a PEM private key", `parse failed: ${pem("PRIVATE KEY", "\n")} at line 1`, "parse failed: [REDACTED] at line 1"],
+    ["a PEM key with escaped newlines", `read ${pem("RSA PRIVATE KEY", "\\n")} here`, "read [REDACTED] here"],
+    ["a PEM key cut off before its end", `read ${pem("EC PRIVATE KEY", "\n").slice(0, 60)}`, "read [REDACTED]"],
+    ["a PEM key cut off, its newlines escaped", `read ${pem("PRIVATE KEY", "\\n").slice(0, 100)}`, "read [REDACTED]"],
+    ["a JSON value holding an escaped quote", JSON.stringify({ password: `a"${PASSWORD}`, id: "frm_01" }), '{"password":[REDACTED],"id":"frm_01"}'],
+    ["a JSON value ending in a backslash", JSON.stringify({ password: `${PASSWORD}\\`, id: "frm_01" }), '{"password":[REDACTED],"id":"frm_01"}'],
+    ["a quoted value cut off before its end", `body {"password":"two words ${PASSWORD}`, 'body {"password":[REDACTED]'],
+  ])("removes %s whole and nothing else", (_name, input, expected) => {
+    expect(redactSecrets(input)).toBe(expected);
+  });
+
+  it("removes a secret from JSON carried inside JSON, at each depth", () => {
+    let body = JSON.stringify({ password: `a"b\\${PASSWORD} c`, id: "frm_01" });
+    for (let depth = 1; depth <= 3; depth += 1) {
+      body = JSON.stringify({ body });
+      const out = redactSecrets(body);
+      expect(out).not.toContain(PASSWORD);
+      expect(out).toContain("frm_01");
+    }
+  });
+
+  it.each([
+    ["a public certificate", `-----BEGIN CERTIFICATE-----\n${KEY_LINE}\n-----END CERTIFICATE-----`],
+    ["a sentence naming the PEM header", 'expected "-----BEGIN PRIVATE KEY-----" at the start of the key, got an empty file'],
+    ["quotes and backslashes around no secret", String.raw`path "C:\Users\app" and {\"name\":\"Acme \\\"North\\\"\"} at 10:30`],
+  ])("keeps %s", (_name, text) => {
+    expect(redactSecrets(text)).toBe(text);
+  });
+
+  it.each([
+    ["quotes", '"'],
+    ["quotes after a secret key", `password="a\\" `],
+    ["backslashes", "\\"],
+    ["backslashes after secret keys", 'token=\\\\\\"'],
+    ["PEM headers with no end", "-----BEGIN PRIVATE KEY-----"],
+    ["secret words in one run", "token"],
+    ["token starts with no dots", "-eyJa"],
+    ["dotted words", "a."],
+    ["spaces after a secret word", "token  "],
+  ])("reads a megabyte of %s in time that grows with its length", (_name, piece) => {
+    const long = piece.repeat(Math.ceil(2 ** 20 / piece.length));
+    const short = long.slice(0, long.length / 16);
+    // real time: the subject is how the work grows with the text, compared with itself.
+    const took = (text: string, times: number) => {
+      const from = performance.now();
+      for (let n = 0; n < times; n += 1) redactSecrets(text);
+      return performance.now() - from;
+    };
+    took(short, 4);
+    const best = (text: string, times: number) => Math.min(...[1, 2, 3].map(() => took(text, times)));
+    // The same characters either way: equal when linear, sixteen times when quadratic.
+    expect(best(long, 1) / best(short, 16)).toBeLessThan(5);
   });
 
   it("removes key=value password forms", () => {

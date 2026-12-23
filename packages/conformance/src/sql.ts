@@ -31,7 +31,10 @@ export const isQname = (text: string): boolean => QNAME_WHOLE.test(text.trim());
  * blanked to `''` and each body is pushed to `bodies`; with `keepLiterals`
  * both stay as written, for a reader of the statements a body or literal runs.
  * `blanks` takes each blank in the order it stands: a literal's text, or a
- * body's.
+ * body's. Block comments nest, and a backslash escapes the character after it
+ * in an `E'...'` string and nowhere else; the blank takes the `E` with it. An
+ * escape that spells a character (`\n`, `\x41`) reads as the letter after the
+ * backslash.
  */
 export function stripSql(sql: string, bodies?: string[], options: { keepLiterals?: boolean; blanks?: SqlBlank[] } = {}): string {
   const keep = options.keepLiterals === true;
@@ -43,19 +46,33 @@ export function stripSql(sql: string, bodies?: string[], options: { keepLiterals
     if (ch === "-" && next === "-") {
       while (i < sql.length && sql[i] !== "\n") i += 1;
     } else if (ch === "/" && next === "*") {
-      const end = sql.indexOf("*/", i + 2);
-      i = end === -1 ? sql.length : end + 2;
+      let depth = 0;
+      do {
+        if (sql.startsWith("/*", i)) {
+          depth += 1;
+          i += 2;
+        } else if (sql.startsWith("*/", i)) {
+          depth -= 1;
+          i += 2;
+        } else i += 1;
+      } while (depth > 0 && i < sql.length);
       out += " ";
     } else if (ch === "'") {
       const start = i;
+      const escapes = /(?:^|[^\w$"\u0080-\uffff])[eE]$/.test(sql.slice(Math.max(0, i - 2), i));
       i += 1;
       while (i < sql.length) {
         if (sql[i] === "'" && sql[i + 1] === "'") i += 2;
+        else if (escapes && sql[i] === "\\") i += 2;
         else if (sql[i] === "'") break;
         else i += 1;
       }
       i += 1;
-      if (!keep) options.blanks?.push({ body: false, text: sql.slice(start + 1, i - 1).replaceAll("''", "'") });
+      if (!keep) {
+        const text = sql.slice(start + 1, i - 1).replaceAll("''", "'");
+        options.blanks?.push({ body: false, text: escapes ? text.replace(/\\(.)/gs, "$1") : text });
+        if (escapes) out = out.slice(0, -1);
+      }
       out += keep ? sql.slice(start, i) : "''";
     } else if (ch === '"') {
       const end = sql.indexOf('"', i + 1);

@@ -6,8 +6,10 @@
  * its buckets with the kernel's own `planAgentLedgerReservation`, then checks
  * and books every one in one synchronous step, so concurrent callers never
  * pass a limit together. It is idempotent on `operation_id`: a repeat with
- * another payload is `Conflict` (`CAP-31a`). Settle and release are
- * idempotent on `reservation_id`; `recover` releases what its deadline plus
+ * another payload is `Conflict` (`CAP-31a`), and one with a later deadline
+ * holds the reservation until an hour past it. Settle and release are
+ * idempotent on `reservation_id`, and a settle in a currency the reservation
+ * never booked is `Conflict` and moves nothing; `recover` releases what its deadline plus
  * the recovery window has passed, as the kernel's drain does, except a
  * reservation marked indeterminate (`DATA-14`). A money act books its
  * direction's buckets and settles to the vendor's total, as the kernel does
@@ -108,7 +110,7 @@ export interface MemoryAgentLedger extends Omit<MemoryModelSpendLedger, "reserve
   /** A grantor's or organisation's budget, as `set_agent_budget` writes it. */
   setAgentBudget(budget: AgentBudgetRow): void;
   setMandate(mandate: MemoryAgentLedgerMandate): void;
-  /** Opens an orchestrator task's bucket, as the fleet's worker allowance does. */
+  /** Opens an orchestrator task's bucket, as the fleet's worker allowance does; a second of its window kind and currency, whatever its day, opens and widens nothing. */
   openTaskBucket(task_id: string, bucket: AgentTaskBucketRow): void;
   /** Every bucket of a kind and subject. */
   buckets(kind: AgentLedgerBucketKind, subject: string): readonly MemoryAgentLedgerBucket[];
@@ -183,7 +185,9 @@ export function createMemoryAgentLedger(options: {
     },
 
     openTaskBucket(task_id, bucket) {
-      taskBuckets.set(task_id, [...(taskBuckets.get(task_id) ?? []), { ...bucket }]);
+      const open = taskBuckets.get(task_id) ?? [];
+      if (open.some((held) => held.window_kind === bucket.window_kind && held.currency === bucket.currency)) return;
+      taskBuckets.set(task_id, [...open, { ...bucket }]);
     },
 
     bucket(agent_sub, currency, window_day) {
@@ -210,6 +214,8 @@ export function createMemoryAgentLedger(options: {
       const currency = first?.[0] ?? AGENT_LEDGER_COUNT_CURRENCY;
       const amount_micro = first?.[1] ?? 0;
       const payload_hash = input.kind === "act" ? input.payload_hash : undefined;
+      const deadline = input.kind === "sandbox" ? input.wall_clock_deadline : input.kind === "act" ? input.effect_deadline : input.round_deadline;
+      const release_after = new Date(deadline.getTime() + MODEL_SPEND_RECOVERY_WINDOW_SECONDS * 1000);
       const existing = byOperation.get(input.operation_id);
       if (existing !== undefined) {
         const found = byId.get(existing)!;
@@ -222,7 +228,11 @@ export function createMemoryAgentLedger(options: {
         if (!same) throw new Conflict("operation_reused", "this operation id was reserved with another payload");
         if (found.state === "settled") throw new Conflict("operation_settled", "this business operation already took effect");
         // A released one books afresh below, checked against every bucket as a first reserve is.
-        if (found.state === "reserved") return { ok: true, reservation_id: existing };
+        if (found.state === "reserved") {
+          // The repeat's call runs after it, so the hold outlasts the later deadline; an earlier one moves nothing.
+          if (found.release_after < release_after) byId.set(existing, { ...found, release_after });
+          return { ok: true, reservation_id: existing };
+        }
       }
       const now = options.now();
       // An act names its mandate; a model round or sandbox run books under its envelope's (`CAP-18b`).
@@ -305,7 +315,6 @@ export function createMemoryAgentLedger(options: {
         held[i]!.reserved_micro += planned.amount_micro;
         held[i]!.reserved_count += planned.count;
       });
-      const deadline = input.kind === "sandbox" ? input.wall_clock_deadline : input.kind === "act" ? input.effect_deadline : input.round_deadline;
       const reservation_id = newId();
       byOperation.set(input.operation_id, reservation_id);
       byId.set(reservation_id, {
@@ -317,7 +326,7 @@ export function createMemoryAgentLedger(options: {
         currency,
         amount_micro,
         window_day: utcDay(now),
-        release_after: new Date(deadline.getTime() + MODEL_SPEND_RECOVERY_WINDOW_SECONDS * 1000),
+        release_after,
         state: "reserved",
         kind,
         ...(input.task_id === undefined ? {} : { task_id: input.task_id }),
@@ -350,6 +359,9 @@ export function createMemoryAgentLedger(options: {
       }
       if (total !== undefined && total.currency !== found.currency) {
         throw new Conflict("currency_mismatch", "the vendor's total is in another currency than the reservation");
+      }
+      if (args.amounts?.some((a) => a.amount_micro > 0 && a.currency !== found.currency && !reserved.has(a.currency)) === true) {
+        throw new Conflict("currency_mismatch", "a settled amount is in a currency the reservation never booked");
       }
       const settled =
         total !== undefined

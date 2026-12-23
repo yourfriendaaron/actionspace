@@ -24,9 +24,11 @@
  *   way to sign-in, and an error would flash for nothing.
  */
 import { Button, Link, Stack, Tile } from "@carbon/react";
-import { createContext, useCallback, useContext, useEffect, useEffectEvent, useMemo, useState, type DependencyList, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useEffectEvent, useMemo, useRef, useState, type DependencyList, type ReactNode } from "react";
 import { errorCodes, stateForCode, type ErrorCode } from "../error-codes.js";
-import { peekResource, prefetchKey, readResource, resourceHash, watchResource } from "../live/resources.js";
+import { invalidateResources, onReadAgain, peekResource, prefetchKey, readResource, resourceHash, sessionEnds, watchResource } from "../live/resources.js";
+import { useSessionEnd } from "../live/use-session-end.js";
+import { pollWhenVisible } from "../poll.js";
 import { ScreenState } from "../states.js";
 import { ApiError, SignInRedirect, failureOf } from "./api.js";
 import { isBootData, isRestore } from "./boot-data.js";
@@ -169,6 +171,35 @@ export type Resource<T> = ResourceState<T> & {
   answersAsk: boolean;
 };
 
+/** The codes that withdraw an answer whatever the status, such as one a gateway relayed as a 502. */
+const WITHDRAWING_CODES: ReadonlySet<string> = new Set(["invalid_token", "forbidden", "not_found", "gone"]);
+/** The codes of a call that got no usable answer: unreached, past its deadline, or a body cut off. */
+const UNANSWERED_CODES: ReadonlySet<string> = new Set(["service_unavailable", "gateway_timeout_upstream", "bad_gateway_upstream"]);
+
+/**
+ * Whether a read failed for a reason that passes (the network, a deadline, a
+ * 429, a 5xx), so what is on screen is still the reader's to see. A 401, 403
+ * or 404, and a failure that does not say what it is, is none: it may mean
+ * the reader lost access.
+ */
+function passes(thrown: unknown): boolean {
+  if (thrown instanceof DOMException) return thrown.name === "TimeoutError";
+  if (!(thrown instanceof ApiError) || WITHDRAWING_CODES.has(thrown.code)) return false;
+  return thrown.status === 408 || thrown.status === 429 || thrown.status >= 500 || (thrown.status < 300 && UNANSWERED_CODES.has(thrown.code));
+}
+
+/** The first retry's window behind held data; `pollWhenVisible` doubles it for its draw, and each failure in a row doubles it again. */
+const RETRY_MS = 10_000;
+const MAX_RETRY_MS = 5 * 60_000;
+
+/** One roll per failure, so every reader of one shared load retries together and shares the next. */
+const rolls = new WeakMap<object, number>();
+function rollOf(thrown: object): number {
+  const roll = rolls.get(thrown) ?? Math.random();
+  rolls.set(thrown, roll);
+  return roll;
+}
+
 /** Any thrown value as an `ApiError`, so the error state always has one to show. */
 function asApiError(thrown: unknown): ApiError {
   if (thrown instanceof ApiError) return thrown;
@@ -204,13 +235,34 @@ export interface ResourceOptions {
   key?: readonly unknown[];
 }
 
-/** A run's outcome, with the ask it answered; `booted` when the page's boot data answered it. */
-type Settled<T> = { run: number; ask: DependencyList; booted: boolean } & (
+/** Reads that failed in a row behind data still shown, and the wait before the next. */
+interface Retry {
+  failures: number;
+  roll: number;
+  retryAfterMs: number | undefined;
+}
+
+/** A run's outcome, with the ask and key it answered; `booted` when the page's boot data answered it, `retry` when the run failed and an earlier answer stands; `restored` once the page came back from the back/forward cache, when the session it was read under may be over. */
+type Settled<T> = { run: number; ask: DependencyList; hash: string | undefined; booted: boolean; retry?: Retry; restored?: boolean } & (
   | { state: "ready"; data: T; error: undefined }
   | { state: "error"; data: undefined; error: ApiError }
 );
 
 const LOADING = { state: "loading", data: undefined, error: undefined } as const;
+
+/**
+ * A failed run's outcome: the answer on screen when the failure passes and
+ * that answer is this ask's, read since the page was last shown, to be read
+ * again; the error otherwise.
+ */
+function failed<T>(held: Settled<T> | undefined, asked: { run: number; ask: DependencyList; hash: string | undefined }, thrown: unknown): Settled<T> {
+  if (held?.state === "ready" && held.restored !== true && held.hash === asked.hash && sameDeps(held.ask, asked.ask) && passes(thrown)) {
+    const seconds = thrown instanceof ApiError ? thrown.retryAfterSeconds : undefined;
+    const retry = { failures: (held.retry?.failures ?? 0) + 1, roll: rollOf(thrown as object), retryAfterMs: seconds === undefined ? undefined : seconds * 1_000 };
+    return { ...held, run: asked.run, retry };
+  }
+  return { ...asked, state: "error", data: undefined, error: asApiError(thrown), booted: false };
+}
 
 /** What the cache keeps for a keyed read: the loader's answer and whether the page's boot data gave it. */
 interface Kept {
@@ -230,7 +282,7 @@ function keptSettled<T>(hash: string | undefined, ask: DependencyList, run: numb
   const kept = hash === undefined ? undefined : peekResource(hash);
   if (kept === undefined) return undefined;
   const { data, booted } = kept.value as Kept;
-  return { run: kept.fresh && mayAnswer ? run : EARLIER_RUN, ask, booted, state: "ready", data: data as T, error: undefined };
+  return { run: kept.fresh && mayAnswer ? run : EARLIER_RUN, ask, hash, booted, state: "ready", data: data as T, error: undefined };
 }
 
 /** The loader as the cache runs it: its answer with whether the page's boot data gave it. */
@@ -244,12 +296,12 @@ function keeping<T>(loader: (signal: AbortSignal) => Promise<T>): (signal: Abort
  * prefetch is still fresh or a load for the key is in flight. A screen whose
  * `useResource` takes the same key and mounts within 10 s shows the answer
  * with no loading state and no second read; one that mounts while it runs
- * joins it. A failed prefetch keeps nothing, and the key is not prefetched
+ * joins it. A failed prefetch adds nothing, and the key is not prefetched
  * again for 10 s, so a pointer passing over a link again does not repeat a
  * failing read.
  */
 export function prefetchResource<T>(key: readonly unknown[], loader: (signal: AbortSignal) => Promise<T>): void {
-  prefetchKey(key, keeping(loader));
+  prefetchKey(key, keeping(loader), passes);
 }
 
 /**
@@ -258,8 +310,14 @@ export function prefetchResource<T>(key: readonly unknown[], loader: (signal: Ab
  * dropped. Until the first answer the state is loading. Once ready, every
  * later read (a reload, a change of deps) keeps the last data on screen with
  * `refreshing` true until it settles, so a refetch never swaps the screen for
- * loading and unmounts what it shows (`DSN-22`); a read that fails then shows
- * its error, and a read after an error is loading again. A screen showing a
+ * loading and unmounts what it shows (`DSN-22`). One that then fails for a
+ * reason that passes (an `ApiError` for no answer, a 408, a 429 or a 5xx)
+ * keeps the data too, when it answers the same ask, and reads again by
+ * itself with `pollWhenVisible`'s backoff, showing nothing of it (`DSN-15`).
+ * Any other failure of it (a 401, 403 or 404, or an error the loader threw
+ * that is no `ApiError`) takes the data off the screen at once and shows the
+ * error, as a failed first read does; a read after an error is loading
+ * again. A screen showing a
  * different record keys the screen on its id, so the old record's data never
  * stands in for the new one's. Every answer carries the ask it answered
  * (`answers`: the deps, or `options.ask`), and `answersAsk` says whether it
@@ -268,7 +326,9 @@ export function prefetchResource<T>(key: readonly unknown[], loader: (signal: Ab
  *
  * Data the page's boot data answered (`boot-data.ts`: the loader's `GET`
  * passed its signal, or the loader returned the answer itself) is read again
- * when the page comes back from the back/forward cache, the same way.
+ * when the page comes back from the back/forward cache, the same way, except
+ * that any failure of that read shows its error: the session the data was
+ * read under may be over.
  *
  * With `options.key` the read goes through the page's shared cache
  * (`live/resources.ts`): readers of one key share the load in flight, and a
@@ -277,8 +337,15 @@ export function prefetchResource<T>(key: readonly unknown[], loader: (signal: Ab
  * a prefetch fetched it within 10 s; a change of deps under the same key
  * always reads. A write through the API client or the live change read marks
  * the key stale, and every mounted reader reads again behind its data; a
- * keyed read is also read again on a back/forward cache restore and when the
- * session ends in another tab. A failed or aborted read is never kept.
+ * keyed read is also read again on a back/forward cache restore. A failed or
+ * aborted read is never kept; a failure that passes leaves the answer kept
+ * before it.
+ *
+ * When the session ends, every read, keyed or not, is loading again before
+ * any render, so no screen holds the ended session's answer: one another tab
+ * ended is read again at once, and one this page ended waits for the page to
+ * leave, or for the session to answer after all. A read that only failed
+ * leaves the other reads' answers where they are.
  */
 export function useResource<T>(
   loader: (signal: AbortSignal) => Promise<T>,
@@ -295,24 +362,26 @@ export function useResource<T>(
   // fresh answer settled as it started, which reads nothing: only the first run and a change of key may be one.
   // A change of deps under the same key, a reload, an invalidation or a restore always reads.
   const [first] = useState(() => keptSettled<T>(hash, ask, 0, true));
-  const [seen, setSeen] = useState<{ deps: DependencyList; ask: DependencyList; hash: string | undefined; run: number; answered: boolean }>({
+  const [seen, setSeen] = useState<{ deps: DependencyList; ask: DependencyList; hash: string | undefined; run: number; answered: boolean; stopped: boolean; ends: number }>(() => ({
     deps: watched,
     ask,
     hash,
     run: 0,
     answered: first?.run === 0,
-  });
+    stopped: false,
+    ends: sessionEnds(),
+  }));
   const [settled, setSettled] = useState<Settled<T> | undefined>(first);
   if (!sameDeps(seen.deps, watched)) {
     const next = seen.run + 1;
     // A key with an answer kept shows it at once rather than another ask's data.
     const kept = keptSettled<T>(hash, ask, next, hash !== seen.hash);
-    setSeen({ deps: watched, ask, hash, run: next, answered: kept?.run === next });
+    setSeen({ deps: watched, ask, hash, run: next, answered: kept?.run === next, stopped: false, ends: seen.ends });
     if (kept !== undefined) setSettled(kept);
   }
   const run = seen.run;
   const reload = useCallback(() => {
-    setSeen((current) => ({ ...current, run: current.run + 1, answered: false }));
+    setSeen((current) => ({ ...current, run: current.run + 1, answered: false, stopped: false }));
   }, []);
   // `loader` is new on every render; the run says when its inputs change.
   const load = useEffectEvent(loader);
@@ -325,7 +394,9 @@ export function useResource<T>(
     const window = pageWindow();
     if (!rereadOnRestore || window === undefined) return undefined;
     const reread = (event: unknown): void => {
-      if (isRestore(event)) setSeen((current) => ({ ...current, run: current.run + 1, answered: false }));
+      if (!isRestore(event)) return;
+      setSettled((held) => (held === undefined ? held : { ...held, restored: true }));
+      setSeen((current) => ({ ...current, run: current.run + 1, answered: false, stopped: false }));
     };
     window.addEventListener("pageshow", reread);
     return () => {
@@ -340,15 +411,49 @@ export function useResource<T>(
     return watchResource(current, reload);
   }, [hash, reload]);
 
+  /** The unkeyed read in flight. */
+  const reading = useRef<AbortController>(undefined);
+  // An answer read under a session that ended is taken off the screen, and one still being read is let go. The page another
+  // tab signed out reads again at once; the one leaving for sign-in waits, since its read could still be answered under the old session.
+  useSessionEnd((readAgain) => {
+    // Now, not at the next render: an answer landing before it would be shown. A keyed read's load went with the cache.
+    reading.current?.abort();
+    setSettled(undefined);
+    setSeen((current) => ({ ...current, run: current.run + 1, answered: false, stopped: !readAgain, ends: sessionEnds() }));
+  });
+  useEffect(() => onReadAgain(() => setSeen((current) => (current.stopped ? { ...current, run: current.run + 1, stopped: false } : current))), []);
+
+  // A read that failed behind the data shown is read again after a backoff: a keyed one by every reader of the key, as one load.
+  const retry = settled?.run === run ? settled.retry : undefined;
+  useEffect(() => {
+    if (retry === undefined) return undefined;
+    let waited = false;
+    return pollWhenVisible(
+      () => {
+        if (waited) {
+          if (hash === undefined) reload();
+          else invalidateResources((held) => resourceHash(held) === hash);
+          return Promise.resolve({ ok: true });
+        }
+        // The poll reads as it starts; the run that failed stands for that read, so its first act is the wait after it.
+        waited = true;
+        return Promise.resolve(retry.retryAfterMs === undefined ? { ok: false } : { ok: false, retryAfterMs: retry.retryAfterMs });
+      },
+      { intervalMs: Math.min(RETRY_MS * 2 ** (retry.failures - 1), MAX_RETRY_MS), maxBackoffMs: MAX_RETRY_MS, random: () => retry.roll },
+    );
+  }, [retry, hash, reload]);
+
   // `seen` is a new object exactly when the run changes, so this runs once per run, with the deps it reads for.
   useEffect(() => {
-    const asked = { run: seen.run, ask: seen.ask };
+    // A session that ended since this run began has the next run, already asked for, read or wait in its place.
+    if (seen.stopped || seen.ends !== sessionEnds()) return undefined;
+    const asked = { run: seen.run, ask: seen.ask, hash: seen.hash };
     const current = keyNow();
     if (current !== undefined) {
       // The answer must still be fresh: a write or the live change read may have marked it stale since the render.
       if (seen.answered && peekResource(resourceHash(current))?.fresh === true) return undefined;
       let left = false;
-      const joined = readResource(current, keeping((signal) => load(signal)));
+      const joined = readResource(current, keeping((signal) => load(signal)), passes);
       joined.answer.then(
         (value) => {
           if (left) return;
@@ -357,7 +462,7 @@ export function useResource<T>(
         },
         (thrown: unknown) => {
           if (left || thrown instanceof SignInRedirect) return;
-          setSettled({ ...asked, state: "error", data: undefined, error: asApiError(thrown), booted: false });
+          setSettled((held) => failed(held, asked, thrown));
         },
       );
       return () => {
@@ -366,6 +471,7 @@ export function useResource<T>(
       };
     }
     const controller = new AbortController();
+    reading.current = controller;
     load(controller.signal).then(
       (data) => {
         if (controller.signal.aborted) return;
@@ -373,7 +479,7 @@ export function useResource<T>(
       },
       (thrown: unknown) => {
         if (controller.signal.aborted || thrown instanceof SignInRedirect) return;
-        setSettled({ ...asked, state: "error", data: undefined, error: asApiError(thrown), booted: false });
+        setSettled((held) => failed(held, asked, thrown));
       },
     );
     return () => {
@@ -384,6 +490,6 @@ export function useResource<T>(
   // The current run's outcome, else the last ready data while the current run reads behind it.
   const refreshing = settled !== undefined && settled.run !== run && settled.state === "ready";
   if (settled === undefined || (settled.run !== run && !refreshing)) return { ...LOADING, reload, refreshing: false, answers: undefined, answersAsk: false };
-  const { run: _settledRun, booted: _booted, ask: answers, ...current } = settled;
+  const { run: _settledRun, booted: _booted, hash: _hash, retry: _retry, restored: _restored, ask: answers, ...current } = settled;
   return { ...current, reload, refreshing, answers, answersAsk: sameDeps(answers, seen.ask) };
 }

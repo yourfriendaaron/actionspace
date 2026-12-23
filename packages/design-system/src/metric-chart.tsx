@@ -102,6 +102,7 @@ import {
   formatBucket,
   formatMetricValue,
   isEmptySeries,
+  dimensionLabels,
   metricRows,
   type MetricDimensionLabels,
   type MetricEmptyCopy,
@@ -131,7 +132,7 @@ export type MetricShown =
   | { state: ScreenStateDescriptor; result?: never };
 
 export type MetricChartProps = MetricShown & {
-  /** The chart kind shown first. */
+  /** The chart kind shown until the reader picks another, and shown again when it changes, unless they are on the table. */
   kind: MetricChartKind;
   /**
    * The chart kinds the reader may switch between, in the switch's order,
@@ -204,19 +205,45 @@ export function monthTicks(result: MetricResult, locale: string | undefined, sho
 }
 
 /**
- * The left axis's ticks: whole numbers from zero, at most about five, on a
- * 1, 2 or 5 step. A count has no half, so no tick falls between whole numbers.
+ * The left axis's ticks: from zero, at most about five, on a 1, 2 or 5 step.
+ * A count has no half, so no tick falls between whole numbers unless the whole
+ * range is under one, as a rate's is, where whole numbers would leave only zero.
  */
 export function wholeTicks(values: readonly (number | null)[]): number[] {
   const present = values.filter((value): value is number => value !== null && Number.isFinite(value));
   const low = Math.min(0, ...present);
   const high = Math.max(0, ...present);
-  const raw = Math.max(1, (high - low) / 5);
+  const span = high - low;
+  const raw = span > 0 && span < 1 ? span / 5 : Math.max(1, span / 5);
   const magnitude = 10 ** Math.floor(Math.log10(raw));
-  const step = Math.max(1, Math.ceil(([1, 2, 5, 10].find((m) => m * magnitude >= raw) ?? 10) * magnitude));
+  const step = ([1, 2, 5, 10].find((m) => m * magnitude >= raw) ?? 10) * magnitude;
+  // Tenths have no exact binary form: each count of steps and each tick is read to 12 digits.
+  const exact = (value: number): number => Number(value.toPrecision(12));
   const ticks: number[] = [];
-  for (let tick = Math.ceil(low / step) * step; tick <= high; tick += step) ticks.push(tick);
+  // Adding zero turns a -0 into 0.
+  for (let count = Math.ceil(exact(low / step)) + 0; count <= exact(high / step); count += 1) ticks.push(exact(count * step));
   return ticks;
+}
+
+/** The most fraction digits a tick label takes: a tick is exact to 12 digits. */
+const TICK_MAX_DIGITS = 12;
+
+/**
+ * How the left axis writes its ticks: as the page prints the metric, with the
+ * fraction digits that tell each tick from the next where that would write two
+ * alike. A caller that names its own `maximumFractionDigits` keeps them.
+ */
+export function tickWriter(ticks: readonly number[], locale?: string, format?: MetricFormat): (tick: number) => string {
+  const writer =
+    (own: MetricFormat | undefined) =>
+    (tick: number): string =>
+      formatMetricValue(tick, locale, own);
+  let write = writer(format);
+  if (format?.maximumFractionDigits !== undefined) return write;
+  for (let digits = 3; digits <= TICK_MAX_DIGITS && new Set(ticks.map(write)).size < ticks.length; digits += 1) {
+    write = writer({ ...format, maximumFractionDigits: digits });
+  }
+  return write;
 }
 
 /**
@@ -314,10 +341,8 @@ export function toneScale(result: MetricResult, dimension: MetricDimensionLabels
   const tone = dimension?.tone;
   if (dimension === undefined || tone === undefined) return undefined;
   const scale: Record<string, string> = {};
-  for (const row of result.series) {
-    if (row.dimension === undefined) continue;
-    const value = row.dimension;
-    scale[chartText(dimension.label(value))] = TONE_COLOR[oneOf("MetricChart", "dimension.tone", METRIC_TONES, tone(value))];
+  for (const [value, label] of dimensionLabels(result.series, dimension)) {
+    scale[chartText(label)] = TONE_COLOR[oneOf("MetricChart", "dimension.tone", METRIC_TONES, tone(value))];
   }
   return scale;
 }
@@ -349,7 +374,8 @@ function MetricGraph(props: {
   const leftTicks = stacked
     ? wholeTicks(keys.map((key) => rows.reduce((sum, row) => (row.period === key ? sum + (row.value ?? 0) : sum), 0)))
     : valueTicks;
-  const leftWidth = Math.max(0, ...leftTicks.map((tick) => printed(tick).length)) * TICK_CHAR_PX;
+  const writeTick = tickWriter(leftTicks, locale, format);
+  const leftWidth = Math.max(0, ...leftTicks.map((tick) => writeTick(tick).length)) * TICK_CHAR_PX;
   const fitting = width === undefined ? keys : fittingTicks(keys, grain, width - PLOT_INSET_PX - leftWidth, tickLabels);
   const thinned = fitting.length < keys.length ? fitting : undefined;
   const months = grain === "month" ? monthTicks(result, locale, thinned) : undefined;
@@ -377,7 +403,7 @@ function MetricGraph(props: {
         ticks: {
           // A stacked bar's top is its parts together, which the axis must reach.
           ...(stacked ? {} : { values: valueTicks }),
-          formatter: (tick: number | Date | string) => (typeof tick === "number" ? printed(tick) : String(tick)),
+          formatter: (tick: number | Date | string) => (typeof tick === "number" ? writeTick(tick) : String(tick)),
         },
       },
     },
@@ -566,7 +592,13 @@ export function MetricChart(props: MetricChartProps): ReactNode {
   }
   const size = oneOf("MetricChart", "size", METRIC_CHART_SIZES, props.size ?? "md");
   const firstView = oneOf("MetricChart", "view", METRIC_VIEWS, props.view ?? "chart");
-  const [shown, setShown] = useState<Shown>(firstView === "table" ? "table" : kind);
+  // What the reader picked, and the `kind` it was picked under: a chart picked under another kind gives way to
+  // the caller's new one, and the table stays.
+  const [picked, setPicked] = useState<{ shown: Shown; under: MetricChartKind } | undefined>(undefined);
+  if (picked !== undefined && picked.shown !== "table" && picked.under !== kind) setPicked({ shown: kind, under: kind });
+  const first: Shown = picked === undefined && firstView === "table" ? "table" : kind;
+  const kept = picked !== undefined && (picked.shown === "table" || (picked.under === kind && kinds.includes(picked.shown)));
+  const shown: Shown = kept ? picked.shown : first;
   const drawn = props.state === undefined && shown !== "table" ? props.result : undefined;
   const holder = useRef<HTMLDivElement>(null);
   useRedrawOnFonts(holder, drawn, shown);
@@ -603,8 +635,8 @@ export function MetricChart(props: MetricChartProps): ReactNode {
             lowContrast
             selectedIndex={options.findIndex((option) => option.name === shown)}
             onChange={({ name }) => {
-              const picked = options.find((option) => option.name === name);
-              if (picked !== undefined) setShown(picked.name);
+              const option = options.find((each) => each.name === name);
+              if (option !== undefined) setPicked({ shown: option.name, under: kind });
             }}
           >
             {options.map((option) => (

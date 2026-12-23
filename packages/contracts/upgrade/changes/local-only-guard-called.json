@@ -1,0 +1,10 @@
+{
+  "goes_red": [
+    {
+      "id": "checkLocalOnlyGuardCalled",
+      "kind": "conformance",
+      "what": "A script that loads @yourfriendaaron/dev-stack by require and never calls assertLocalOnly before its first act, or that calls it with databases: [], is refused; checkLocalOnlyScripts reads both as guarded (SEC-20).",
+      "silencer": "Call assertLocalOnly({ manifest, databases }) ahead of the script's first act and name each database URL it opens, or \"none\" where it opens none. A script that owes no guard loads the package with an import and gets a notOwed or fixture entry with its reason."
+    }
+  ]
+}
