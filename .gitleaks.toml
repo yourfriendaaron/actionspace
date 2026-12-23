@@ -16,15 +16,3 @@ title = "actionspace secret scan"
 [extend]
 # Extend, not replace: a replacement silently stops receiving upstream detections.
 useDefault = true
-
-[[allowlists]]
-description = "Two made-up key texts in the redaction test, in the one commit that adds them; the test proves such text is hidden or kept. review-by: 2027-01-31"
-targetRules = ["generic-api-key", "private-key"]
-condition = "AND"
-commits = ["d32742cb291d4047d8e77d4a2ee74d5cfdd1fc85"]
-paths = ['''^packages/capability/test/external-and-redact\.test\.ts$''']
-regexTarget = "line"
-regexes = [
-  '''const KEY_LINE = "MIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSjAgEAAoIBAQC7acme0123456789";''',
-  '''a sentence naming the PEM header''',
-]
